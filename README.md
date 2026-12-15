@@ -16,7 +16,7 @@ This project is a preservation effort. One of the earliest collaborative virtual
 
 The easiest way to try VWorlds is to download a pre-built release. No Visual Studio or build tools required.
 
-1. Download the latest release from [Releases](https://github.com/cmoski/vworlds-revival/releases)
+1. Download the latest release from [Releases](https://github.com/cmoski/vworlds-revival-pub/releases)
 2. Extract the zip anywhere
 3. Run `install.bat` as Administrator — this registers the COM DLLs, sets up registry paths, and installs the VC++ runtime if you don't have it
 4. Run `launch.bat` to enter the Gallery world
