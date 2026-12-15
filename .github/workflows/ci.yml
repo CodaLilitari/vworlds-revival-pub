@@ -1,0 +1,78 @@
+name: CI
+
+# Builds every push and pull request, so a change that breaks the build shows
+# up at once. Releases are still made by build-release.yml from version tags.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (Win32 ${{ matrix.config }})
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Release, Debug]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Install MFC/ATL components
+        run: |
+          & "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vs_installer.exe" modify `
+            --installPath "C:\Program Files\Microsoft Visual Studio\2022\Enterprise" `
+            --add Microsoft.VisualStudio.Component.VC.ATLMFC `
+            --quiet --norestart --wait 2>$null
+        shell: pwsh
+        continue-on-error: true
+
+      - name: Configure CMake (Win32/x86)
+        run: cmake -B build -G "Visual Studio 17 2022" -A Win32 -DVWORLDS_BUILD_GRAPHICS=ON
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake --build build --config ${{ matrix.config }} -- /m /fl1 "/flp1:logfile=$env:GITHUB_WORKSPACE\build-warnings.log;warningsonly;NoSummary"
+
+      - name: Summarize warnings
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path build-warnings.log) {
+            $lines = Select-String -Path build-warnings.log -Pattern 'warning (C|LNK|MSB|MIDL)\d+'
+            $codes = $lines | ForEach-Object { if ($_.Line -match 'warning ((C|LNK|MSB|MIDL)\d+)') { $Matches[1] } }
+            "### Win32 ${{ matrix.config }}: $($lines.Count) warnings" >> $env:GITHUB_STEP_SUMMARY
+            "| Code | Count |" >> $env:GITHUB_STEP_SUMMARY
+            "| --- | ---: |" >> $env:GITHUB_STEP_SUMMARY
+            $codes | Group-Object | Sort-Object Count -Descending | Select-Object -First 15 |
+              ForEach-Object { "| $($_.Name) | $($_.Count) |" >> $env:GITHUB_STEP_SUMMARY }
+          }
+
+      - name: Upload warnings log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-warnings-win32-${{ matrix.config }}
+          path: build-warnings.log
+          if-no-files-found: ignore
+
+      - name: Upload binaries
+        if: matrix.config == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vworlds-win32-release
+          path: |
+            build/Release/*.dll
+            build/Release/*.exe
