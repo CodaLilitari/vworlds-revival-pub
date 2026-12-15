@@ -1,5 +1,7 @@
 # VWorlds Revival
 
+> **CodaLilitari fork.** This fork of [cmoski/vworlds-revival-pub](https://github.com/cmoski/vworlds-revival-pub) adds modernization, fixes and quality-of-life work; see [FORK.md](FORK.md). Upstream merging is welcome. The license is unchanged: the Microsoft Research Source License.
+
 **Microsoft Virtual Worlds v1.5 (February 2000)** — modernized to build and run on Windows 11 with Visual Studio 2022.
 
 ## The Story
