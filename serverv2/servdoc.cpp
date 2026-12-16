@@ -854,7 +854,7 @@ void CServerV2Doc::OnCloseDocument()
 
 
 
-UINT CALLBACK MyOFNHookProc(HWND hdlg,      // handle to child dialog window
+UINT_PTR CALLBACK MyOFNHookProc(HWND hdlg,      // handle to child dialog window
 			UINT uiMsg,     // message identifier
 			WPARAM wParam,  // message parameter
 			LPARAM lParam   // message parameter

@@ -13,7 +13,7 @@ IMPLEMENT_OBJECTPROPERTY(COCXProxyObject)
 /////////////////////////////////////////////////////////////////////////////
 // Cvwocx
 
-HRESULT WINAPI CustomQI(void* pv, REFIID riid, LPVOID* ppv, DWORD dw)
+HRESULT WINAPI CustomQI(void* pv, REFIID riid, LPVOID* ppv, DWORD_PTR dw)
 {
 
 	COCXProxyObject * pProxy = ( COCXProxyObject *) pv;

@@ -230,7 +230,7 @@ protected:
 class IMyMessageFramerCallback
 {
 public:
-	virtual void FramedMessage(ULONG ulCookie, BYTE *pBuffer, ULONG ulSizeOfBuffer, COMBLK *pCallback) = 0;			
+	virtual void FramedMessage(ULONG_PTR ulCookie, BYTE *pBuffer, ULONG ulSizeOfBuffer, COMBLK *pCallback) = 0;			
 };
 
 class CMyMessageFramer
@@ -243,7 +243,7 @@ public:
 	
 	~CMyMessageFramer();
 
-	void FrameData(ULONG ulCookie, BYTE *pBuffer, ULONG ulNumberOfBytesTransferred);
+	void FrameData(ULONG_PTR ulCookie, BYTE *pBuffer, ULONG ulNumberOfBytesTransferred);
 
 private:
 	//callback
@@ -366,7 +366,7 @@ public:
 	void OnSendCompletion(SmartPtr<CConnection> &pThis, int iWinsockError, DWORD ulNumberOfBytesTransferred){};
 
 //IMessageFramerCallback
-	void FramedMessage(ULONG ulCookie, BYTE *pBuffer, ULONG ulSizeOfBuffer, COMBLK *pComblk);			
+	void FramedMessage(ULONG_PTR ulCookie, BYTE *pBuffer, ULONG ulSizeOfBuffer, COMBLK *pComblk);			
 
 // Helper
 	void GetStatistics(long *plNoAsyncSendsInWinsockQueue);

@@ -19,7 +19,9 @@
 //  database classes
 #ifndef _UNICODE
 #include <afxdb.h>			// MFC database classes
-#include <afxdao.h>			// MFC DAO database classes
+#ifndef _WIN64
+#include <afxdao.h>
+#endif			// MFC DAO database classes
 #endif //_UNICODE
 
 #define _ATL_ALLOW_DEPRECATED_FUNCTIONS

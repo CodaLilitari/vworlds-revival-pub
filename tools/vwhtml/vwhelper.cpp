@@ -165,9 +165,9 @@ HRESULT CVWHtmlHelperObject::GetPtrsFromContainer()
 			// Set the client and arg
 			// Note: make sure they've got the right interfaces; otherwise this control could
 			// be used to gain uncontrolled access to objects from an unfriendly web page
-			unsigned long ul;
+			ULONG_PTR ul;
 			CComQIPtr<IVWClient, &IID_IVWClient> pClient;
-			ul = strtoul(cstringAnchor.Mid(1, i-1), NULL, 16);
+			ul = (ULONG_PTR)_strtoui64(cstringAnchor.Mid(1, i-1), NULL, 16);
 			if (ul!=0)
 			{
 				pClient = (IUnknown *) (void *) ul;
@@ -179,7 +179,7 @@ HRESULT CVWHtmlHelperObject::GetPtrsFromContainer()
 				m_pclient = NULL;
 
 			CComQIPtr<IDispatch, &IID_IDispatch> pdispArg;
-			ul = strtoul(cstringAnchor.Mid(i+1, cstringAnchor.GetLength()-i-1), NULL, 16);
+			ul = (ULONG_PTR)_strtoui64(cstringAnchor.Mid(i+1, cstringAnchor.GetLength()-i-1), NULL, 16);
 			if (ul!=0)
 			{
 				pdispArg = (IUnknown *) (void *) ul;

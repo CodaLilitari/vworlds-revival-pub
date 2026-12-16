@@ -144,7 +144,7 @@ STDMETHODIMP CVWServer::Accept(int iPort, int iOptionalCallbackWindowHandle)
 	Request req;
 	OSVERSIONINFO osvi;
 
-	m_hCallbackWindowHandle = (HWND) iOptionalCallbackWindowHandle;
+	m_hCallbackWindowHandle = (HWND)(INT_PTR) iOptionalCallbackWindowHandle;
 
 	// verify platform before we do any communication
 	osvi.dwOSVersionInfoSize=sizeof(OSVERSIONINFO);
@@ -3117,7 +3117,7 @@ HRESULT	CVWServer::FireOnConnect(IVWCommConnection *pconn)
 
 	START_EVENT(CVWServer, DVWServerEvents)
 
-            hr = pEvent->OnConnect((DWORD) (void *) pconn);
+            hr = pEvent->OnConnect((DWORD)(DWORD_PTR) pconn);
 
 	FINISH_EVENT()
 
@@ -3130,7 +3130,7 @@ HRESULT	CVWServer::FireOnDisconnect(IVWCommConnection *pconn)
 
 	START_EVENT(CVWServer, DVWServerEvents)
 
-            hr = pEvent->OnDisconnect((DWORD) (void *) pconn);
+            hr = pEvent->OnDisconnect((DWORD)(DWORD_PTR) pconn);
 
 	FINISH_EVENT()
 
@@ -3143,7 +3143,7 @@ HRESULT	CVWServer::FireOnEnterWorld(IVWCommConnection *pconn, CString& strWorld)
 
 	START_EVENT(CVWServer, DVWServerEvents)
 
-            hr = pEvent->OnEnterWorld((DWORD) (void *) pconn, CComBSTR(strWorld));
+            hr = pEvent->OnEnterWorld((DWORD)(DWORD_PTR) pconn, CComBSTR(strWorld));
 
 	FINISH_EVENT()
 
@@ -3169,7 +3169,7 @@ HRESULT	CVWServer::FireOnLeaveWorld(IVWCommConnection *pconn, CString& strWorld)
 
 	START_EVENT(CVWServer, DVWServerEvents)
 
-            hr = pEvent->OnLeaveWorld((DWORD) (void *) pconn, CComBSTR(strWorld));
+            hr = pEvent->OnLeaveWorld((DWORD)(DWORD_PTR) pconn, CComBSTR(strWorld));
 
 	FINISH_EVENT()
 
@@ -3195,7 +3195,7 @@ HRESULT	CVWServer::FireOnCommError(IVWCommConnection *pconn)
 
 	START_EVENT(CVWServer, DVWServerEvents)
 
-            hr = pEvent->OnCommError((DWORD) (void *) pconn);
+            hr = pEvent->OnCommError((DWORD)(DWORD_PTR) pconn);
 
 	FINISH_EVENT()
 
@@ -3295,7 +3295,7 @@ HRESULT	CVWServer::FireOnCommMessage(IVWCommConnection *pconn, CString& strMessa
 
 	START_EVENT(CVWServer, DVWServerEvents)
 
-            hr = pEvent->OnCommMessage((DWORD) (void *) pconn, CComBSTR(strMessage));
+            hr = pEvent->OnCommMessage((DWORD)(DWORD_PTR) pconn, CComBSTR(strMessage));
 
 	FINISH_EVENT()
 

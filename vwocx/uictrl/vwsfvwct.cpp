@@ -1498,7 +1498,7 @@ ERROR_ENCOUNTERED:
 	return hr;
 }
 
-void CVWSelfVwCtrl::OnTimer(UINT nIDEvent)
+void CVWSelfVwCtrl::OnTimer(UINT_PTR nIDEvent)
 {
 	DWORD dwVisibleImage, dwImageFrame;
 

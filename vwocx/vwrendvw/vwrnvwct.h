@@ -339,7 +339,7 @@ protected:
 	CMap <CString, const char*, IThing*, IThing*> m_DoneMethodMap;
 	HANDLE					m_hInterpMutex;
 	float					m_fInterpTime;
-	void OnTimer(UINT nProperty);
+	void OnTimer(UINT_PTR nProperty);
 	//Interpolation helpers
 	void ULongSubtract(unsigned long lNum1, unsigned long lNum2, unsigned long * lNum3);
 	void ULongAdd(unsigned long lNum1, unsigned long lNum2, unsigned long * lNum3);

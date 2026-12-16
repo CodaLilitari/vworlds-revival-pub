@@ -32,7 +32,7 @@ CString CDataExchanger::GlobalDump()
 
 CString CDataExchanger::Dump()
 {
-	CString out = "=============CDataExchanger: "+str((long)this)+".\r\n";
+	CString out; out.Format("=============CDataExchanger: 0x%p.\r\n", (void*)this);
 	out +="  This connection: "+m_pThisConnection->Dump()+"\r\n";
 	switch(m_Type)
 	{
@@ -179,7 +179,7 @@ CMessageFramer::~CMessageFramer()
 	}
 }
 
-void CMessageFramer::FrameData(ULONG ulCookie, IMessageFramerCallback * pCallback, BYTE *pBuffer, ULONG ulNumberOfBytesTransferred)
+void CMessageFramer::FrameData(ULONG_PTR ulCookie, IMessageFramerCallback * pCallback, BYTE *pBuffer, ULONG ulNumberOfBytesTransferred)
 {
 	//process all data.
 	while(ulNumberOfBytesTransferred>0)
@@ -735,7 +735,7 @@ int CConnection::_Initialize(HANDLE hIoPort, ICallback *pCallback, ReceiveMode r
 	m_ConnectType =  ct_EMPTY;
 
 	// advise the IO Completion Port of new file or socket.
-	HANDLE h = CreateIoCompletionPort((HANDLE)m_hSocket, hIoPort, (ULONG) &m_RequestMsg, 0 );
+	HANDLE h = CreateIoCompletionPort((HANDLE)m_hSocket, hIoPort, (ULONG_PTR) &m_RequestMsg, 0 );
 	if(h==0)
 		return GetLastError();
 	else return 0;
@@ -1044,7 +1044,7 @@ int CConnection::_ProcessReceivedMessage(CDataExchanger *pData)
 		else if(m_RcvMode == recv_Framed)
 		{
 			_FireOnDataAvailable(SmartPtr<CConnection>(this), pData->m_buffer, lNumberOfBytesTransferred);
-			m_MessageFramer.FrameData((ULONG)this, this, pData->m_buffer, lNumberOfBytesTransferred);
+			m_MessageFramer.FrameData((ULONG_PTR)this, this, pData->m_buffer, lNumberOfBytesTransferred);
 		}
 		else 
 			ASSERT(0);

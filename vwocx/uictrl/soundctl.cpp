@@ -1694,7 +1694,7 @@ HRESULT CVwsoundCtrl::CloseMapping(void *pvMapping)
 }
 
 
-void CVwsoundCtrl::OnTimer(UINT nIDEvent) 
+void CVwsoundCtrl::OnTimer(UINT_PTR nIDEvent) 
 {
 	CVWViewCtrl::OnTimer(nIDEvent);
 	switch (nIDEvent)

@@ -209,7 +209,7 @@ STDMETHODIMP CVWHtmlObject::ShowHTMLEx( BSTR bstrName,
 	// if not safe mode, calculate the search parameter
 	if (bSafeMode == VARIANT_FALSE)
 	{
-		strHelper.Format("#%0X_%0X", (int) m_pclient, (int) pdispArg);
+		strHelper.Format("#%llX_%llX", (unsigned long long)(ULONG_PTR) m_pclient, (unsigned long long)(ULONG_PTR) pdispArg);
 	}
 
 	// calculate temporary file name
@@ -360,7 +360,7 @@ HRESULT CVWHtmlObject::PrepareWindow(	BSTR bstrName,
 	CComBSTR bstrFinalName = bstrName;
 	CHtmlWnd *pwndHtml;
 	CWnd *pwndParent;
-	HWND hwnd = (HWND) (void *) nWnd;
+	HWND hwnd = (HWND)(INT_PTR) nWnd;
 	CString strTitle(bstrTitle);
 
 	AFX_MANAGE_STATE(AfxGetStaticModuleState( ));

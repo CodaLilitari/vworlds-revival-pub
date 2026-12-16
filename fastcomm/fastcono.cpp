@@ -57,7 +57,7 @@ CMyMessageFramer::~CMyMessageFramer()
 	}
 };
 
-void CMyMessageFramer::FrameData(ULONG ulCookie, BYTE *pBuffer, ULONG ulNumberOfBytesTransferred)
+void CMyMessageFramer::FrameData(ULONG_PTR ulCookie, BYTE *pBuffer, ULONG ulNumberOfBytesTransferred)
 {
 	//process all data.
 	while(ulNumberOfBytesTransferred>0)
@@ -315,10 +315,10 @@ void CFastCommConnection::OnDataAvailable(SmartPtr<CConnection> &pThis, BYTE *pB
 {
 	ASSERT(pThis == m_pConnector);
 
-	m_Framer.FrameData((ULONG)(CConnection *)pThis, pBuffer, ulSize);
+	m_Framer.FrameData((ULONG_PTR)(CConnection *)pThis, pBuffer, ulSize);
 }
 
-void CFastCommConnection::FramedMessage(ULONG cookie, BYTE *pBuffer, ULONG ulSize, COMBLK *pComBlk)
+void CFastCommConnection::FramedMessage(ULONG_PTR cookie, BYTE *pBuffer, ULONG ulSize, COMBLK *pComBlk)
 {	
 	ASSERT(m_pConnector && m_pFastCommObject && m_pCommSite);
 

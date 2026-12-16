@@ -107,7 +107,7 @@ BOOL CEditorListCtrl::DeleteAllItems()
 
 // GetItemData
 // overidden so we can verify that nItem is valid
-DWORD CEditorListCtrl::GetItemData( int nItem )
+DWORD_PTR CEditorListCtrl::GetItemData( int nItem )
 {
 	if ((nItem < GetItemCount()) && (nItem >= 0))
 		return CListCtrl::GetItemData(nItem);
@@ -578,7 +578,7 @@ void CEditorListCtrl::OnLButtonDown(UINT nFlags, CPoint point)
 	CListCtrl::OnLButtonDown(nFlags, point);
 }
 
-void CEditorListCtrl::OnTimer(UINT nIDEvent) 
+void CEditorListCtrl::OnTimer(UINT_PTR nIDEvent) 
 {
 	if(nIDEvent == TIMER_ID)
 	{

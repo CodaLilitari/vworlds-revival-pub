@@ -914,6 +914,13 @@ endif()
 
 add_library(vworlds_d3drm INTERFACE)
 if(VWORLDS_IS_X64)
+    # Modern Windows SDK dxguid.lib omits Direct3DRM IIDs/CLSIDs; provide
+    # selectany definitions for x64 targets.
+    add_library(d3drm_x64_guids STATIC compat/d3drm_guids.cpp)
+    set_target_properties(d3drm_x64_guids PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+    target_include_directories(d3drm_x64_guids PRIVATE "${D3DRM_INCLUDE_DIR}")
+    target_link_libraries(vworlds_d3drm INTERFACE d3drm_x64_guids)
+
     if(TARGET d3drm)
         target_link_libraries(vworlds_d3drm INTERFACE d3drm)
     else()
@@ -1118,6 +1125,7 @@ add_dependencies(vwmm vworlds_midl)
 # _D3DTYPES_H_, _D3D9TYPES_H_, __dxgitype_h__ guards before MFC includes.
 # /SAFESEH:NO needed for legacy x86 D3DRM import libraries (not valid on x64)
 if(NOT VWORLDS_IS_X64)
+    target_link_directories(vwmm PRIVATE ${D3DRM_LIB_DIR})
     target_link_options(vwmm PRIVATE /SAFESEH:NO)
 endif()
 # D3DRM-only headers (d3drm.h, d3drmobj.h, d3drmdef.h, d3drmwin.h) come from
@@ -1256,6 +1264,7 @@ target_precompile_headers(vwstudio PRIVATE
 )
 
 if(NOT VWORLDS_IS_X64)
+    target_link_directories(vwstudio PRIVATE ${D3DRM_LIB_DIR})
     target_link_options(vwstudio PRIVATE /SAFESEH:NO)
 endif()
 
@@ -1342,6 +1351,7 @@ target_precompile_headers(vwrendvw PRIVATE
 )
 
 if(NOT VWORLDS_IS_X64)
+    target_link_directories(vwrendvw PRIVATE ${D3DRM_LIB_DIR})
     target_link_options(vwrendvw PRIVATE /SAFESEH:NO)
 endif()
 
@@ -1460,6 +1470,7 @@ target_precompile_headers(wdbtest PRIVATE
 )
 
 if(NOT VWORLDS_IS_X64)
+    target_link_directories(wdbtest PRIVATE ${D3DRM_LIB_DIR})
     target_link_options(wdbtest PRIVATE /SAFESEH:NO)  # legacy x86 D3DRM import lib, as vwmm
 endif()
 

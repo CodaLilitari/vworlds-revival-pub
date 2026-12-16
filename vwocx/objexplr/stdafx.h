@@ -21,7 +21,9 @@
 // Delete the two includes below if you do not wish to use the MFC
 //  database classes
 #include <afxdb.h>			// MFC database classes
-#include <afxdao.h>			// MFC DAO database classes
+#ifndef _WIN64
+#include <afxdao.h>
+#endif			// MFC DAO database classes
 
 #define _ATL_ALLOW_DEPRECATED_FUNCTIONS
 #include <atlbase.h>

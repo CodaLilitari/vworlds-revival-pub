@@ -94,7 +94,7 @@ void GlobEdVw::OnDestroy()
 	CEditView::OnDestroy();
 }
 
-void GlobEdVw::OnTimer(UINT nIDEvent) 
+void GlobEdVw::OnTimer(UINT_PTR nIDEvent) 
 {
 	CEdit& ctl = GetEditCtrl( );
 	DWORD queueSize,totalReq,dwTotalConnections;
