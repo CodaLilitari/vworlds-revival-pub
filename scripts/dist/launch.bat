@@ -1,7 +1,7 @@
 @echo off
-REM VWorlds Revival - Launch a world
+REM VWorlds Revival - Launch a world (renderhost.exe)
 REM Usage: launch.bat [worldname]
-REM Available: Gallery, Home, Landscape, Office, DesktopWorld
+REM Available: Gallery, Home, Landscape, Office, Spuck, DesktopWorld
 setlocal
 
 set WORLD=%~1
@@ -12,8 +12,14 @@ set BIN=%ROOT%bin
 set WORLDS=%ROOT%worlds
 set SCRIPTS=%ROOT%scripts
 
+REM Detect x86 vs x64 from PE header of vwsystem.dll
+set ARCH=x86
+set CSCRIPT=C:\Windows\SysWOW64\cscript.exe
+for /f "usebackq delims=" %%a in (`powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes('%BIN%\vwsystem.dll');$o=[BitConverter]::ToInt32($b,60);if([BitConverter]::ToUInt16($b,$o+4)-eq 0x8664){'x64'}else{'x86'}" 2^>nul`) do set ARCH=%%a
+if /i "%ARCH%"=="x64" set CSCRIPT=C:\Windows\System32\cscript.exe
+
 echo ============================================
-echo   VWorlds Revival: %WORLD%
+echo   VWorlds Revival: %WORLD% (%ARCH%)
 echo ============================================
 echo.
 
@@ -25,15 +31,21 @@ timeout /t 1 /nobreak >nul
 REM Create world if .vwc doesn't exist
 if not exist "%WORLDS%\%WORLD%.vwc" (
     echo Creating %WORLD%...
+    cd /d "%BIN%"
     if /i "%WORLD%"=="DesktopWorld" (
-        cd /d "%BIN%"
-        C:\Windows\SysWOW64\cscript.exe /nologo "%SCRIPTS%\create_desktopworld.vbs"
+        "%CSCRIPT%" /nologo "%SCRIPTS%\create_desktopworld.vbs"
     ) else (
-        cd /d "%BIN%"
-        C:\Windows\SysWOW64\cscript.exe /nologo "%SCRIPTS%\create_allworlds.vbs" %WORLD%
+        "%CSCRIPT%" /nologo "%SCRIPTS%\create_allworlds.vbs" %WORLD%
+        if not exist "%WORLDS%\%WORLD%.vwc" (
+            if exist "%SCRIPTS%\py\create_allworlds.py" (
+                echo Falling back to Python world creator...
+                python "%SCRIPTS%\py\create_allworlds.py" %WORLD% --save
+            )
+        )
     )
     if not exist "%WORLDS%\%WORLD%.vwc" (
         echo ERROR: Failed to create world %WORLD%
+        echo Make sure install.bat was run as Administrator.
         pause
         exit /b 1
     )
@@ -49,7 +61,7 @@ echo   Controls:
 echo     Arrow keys / mouse drag - Navigate
 echo     Right-click objects - Context menu
 echo     Ctrl+S - Save world
-echo     Command Window - Type VBScript commands
+echo     Command Window - Type VBScript or JavaScript commands
 echo.
 "%BIN%\renderhost.exe" --autoconnect --server localhost --world %WORLD% --user Explorer --avatar alice.spr --cmdwin
 

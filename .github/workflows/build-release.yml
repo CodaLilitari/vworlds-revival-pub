@@ -11,7 +11,24 @@ permissions:
 
 jobs:
   build:
+    name: Package (${{ matrix.variant }})
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: win32-classic
+            cmake_arch: Win32
+            arch_tag: x86
+            d3drm_backend: legacy
+          - variant: win32-sdl3
+            cmake_arch: Win32
+            arch_tag: x86
+            d3drm_backend: sdl3
+          - variant: x64-sdl3
+            cmake_arch: x64
+            arch_tag: x64
+            d3drm_backend: sdl3
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,81 +46,94 @@ jobs:
         shell: pwsh
         continue-on-error: true
 
-      - name: Configure CMake (Win32/x86)
-        run: cmake -B build -G "Visual Studio 17 2022" -A Win32 -DVWORLDS_BUILD_GRAPHICS=ON
+      - name: Configure CMake (${{ matrix.variant }})
+        run: >
+          cmake -B build -G "Visual Studio 17 2022"
+          -A ${{ matrix.cmake_arch }}
+          -DVWORLDS_BUILD_GRAPHICS=ON
+          -DVWORLDS_D3DRM_BACKEND=${{ matrix.d3drm_backend }}
 
-      - name: Build Release
-        run: cmake --build build --config Release
+      - name: Build Release (${{ matrix.variant }})
+        run: cmake --build build --config Release -- /m
 
-      - name: Stage distribution
-        run: |
-          mkdir dist\bin
-          mkdir dist\worlds
-          mkdir dist\scripts
-
-          :: Binaries
-          copy build\Release\*.dll dist\bin\
-          copy build\Release\*.exe dist\bin\
-          copy third_party\d3drm_legacy\x86\bin\d3drm.dll dist\bin\
-
-          :: Content (sprites, models, SDK, HTML client)
-          :: Exclude AC/Dungeon content from release (kept in source tree only)
-          xcopy /E /I /Q content dist\content /EXCLUDE:content\_exclude.txt
-
-          :: Batch launchers in root
-          copy scripts\dist\*.bat dist\
-
-          :: World creation scripts
-          copy scripts\create_allworlds.vbs dist\scripts\
-          copy scripts\create_desktopworld.vbs dist\scripts\
-        shell: cmd
-
-      - name: Create release zip
-        run: |
-          Compress-Archive -Path dist\* -DestinationPath VWorlds-Revival-${{ github.ref_name }}.zip
+      - name: Stage and verify portable zip
         shell: pwsh
+        run: |
+          $zipPath = "release_out/VWorlds-Revival-${{ github.ref_name }}-${{ matrix.variant }}.zip"
+          python scripts/dist/stage_release.py `
+            --build-dir build/Release `
+            --variant "${{ matrix.variant }}" `
+            --out-dir dist/stage `
+            --zip $zipPath `
+            --version "${{ github.ref_name }}"
+          if ($LASTEXITCODE -ne 0) { throw "stage_release.py failed" }
 
-      - name: Upload build artifacts
+      - name: Build Windows NSIS installer
+        shell: pwsh
+        run: |
+          $makensis = (Get-Command makensis.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+          if (-not $makensis -and (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          }
+          if (-not $makensis) {
+            choco install nsis -y --no-progress
+            $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          }
+          $stageAbs = (Resolve-Path "dist/stage").Path
+          $outAbs = Join-Path (Resolve-Path "release_out").Path "VWorlds-Setup-${{ github.ref_name }}-${{ matrix.variant }}.exe"
+          & $makensis `
+            "/DVERSION=${{ github.ref_name }}" `
+            "/DVARIANT=${{ matrix.variant }}" `
+            "/DARCH=${{ matrix.arch_tag }}" `
+            "/DSTAGE_DIR=$stageAbs" `
+            "/DOUT_FILE=$outAbs" `
+            "scripts\dist\vworlds.nsi"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $outAbs)) { throw "NSIS build failed" }
+
+      - name: Upload release package artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: VWorlds-Revival
-          path: dist/
+          name: VWorlds-Revival-${{ matrix.variant }}
+          path: |
+            release_out/*.zip
+            release_out/*.exe
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release packages
+        uses: actions/download-artifact@v7
+        with:
+          path: release_assets
+          merge-multiple: true
 
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
-          files: VWorlds-Revival-*.zip
+          files: |
+            release_assets/*.zip
+            release_assets/*.exe
           body: |
             ## VWorlds Revival ${{ github.ref_name }}
 
-            Microsoft Virtual Worlds v1.5 (2000) modernized for Windows 11 + Visual Studio 2022.
+            Microsoft Virtual Worlds v1.5 (2000) modernized for Windows 11 + Visual Studio 2022 (Win32 Classic, Win32 SDL3, and native 64-bit x64 SDL3).
 
-            ### Quick Start
+            ### Packages Included
+            - **`VWorlds-Revival-${{ github.ref_name }}-x64-sdl3.zip`** & **`VWorlds-Setup-${{ github.ref_name }}-x64-sdl3.exe`** — Native 64-bit (x64) build with clean-room 64-bit SDL3 `d3drm.dll` (`VWORLDS_RENDER_MODE=classic|modern`), `d2d.dll`, `webclient-wv2.exe` (Edge WebView2 + `content/Client-WV2/`), and QuickJS-ng + VBScript→JS transpiler.
+            - **`VWorlds-Revival-${{ github.ref_name }}-win32-sdl3.zip`** & **`VWorlds-Setup-${{ github.ref_name }}-win32-sdl3.exe`** — 32-bit (x86) build with clean-room 32-bit SDL3 `d3drm.dll` for side-by-side comparison.
+            - **`VWorlds-Revival-${{ github.ref_name }}-win32-classic.zip`** & **`VWorlds-Setup-${{ github.ref_name }}-win32-classic.exe`** — Classic 32-bit (x86) build with Microsoft's legacy `d3drm.dll`, `d2d.dll`, and all blank-view fixes.
+
+            ### Quick Start (Portable Zip)
             1. Extract the zip anywhere
-            2. Run `install.bat` as Administrator (registers COM DLLs + sets registry paths)
-            3. Run `launch.bat` to start the Gallery world
-            4. Run `launch.bat DesktopWorld` for the full lobby experience
-
-            ### What's included
-            - Pre-built x86 binaries (9 COM DLLs including d2d.dll + 4 executables)
-            - d3drm.dll legacy Direct3D Retained Mode runtime
-            - Full content: sprites, 3D models, avatar graphics, SDK world kits
-            - World creation scripts (Gallery, Home, Landscape, Office, DesktopWorld)
-            - Launcher batch files (single-user, multi-user)
-            - Source code available in the repository
+            2. Run `install.bat` as Administrator (auto-detects x86/x64, registers all 9 COM DLLs including `d2d.dll`, and writes registry paths)
+            3. Run `launch_webclient_wv2.bat` for the modern Edge WebView2 client (`Gallery`, `Home`, `Landscape`, `Office`, `Spuck`, `DesktopWorld`), `launch.bat` for MFC `renderhost.exe`, or `launch_webclient.bat` for the classic 1999 IE client
+            4. Run `uninstall.bat` as Administrator before removing or relocating the folder
 
             ### Requirements
-            - Windows 10/11 (x64 — runs as 32-bit)
-            - [Visual C++ 2022 Redistributable (x86)](https://aka.ms/vs/17/release/vc_redist.x86.exe)
-            - Administrator privileges for install (COM registration + registry)
-
-            ### Features
-            - 5 renderable 3D worlds with real geometry from the original SDK
-            - Multi-user: multiple clients connect to same server, see each other
-            - Object Explorer with live property editing
-            - Command Window (live VBScript console)
-            - Bone animation (the original 1999 Spuck skeletal system, rebuilt as Actor exemplar)
-            - Sound playback (DirectSound)
-            - World persistence (Ctrl+S save/load)
-            - Studio editing tools (translate, rotate, scale, boundaries)
+            - Windows 10/11 (x64)
+            - [Visual C++ 2022 Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe) for x64 builds, or [(x86)](https://aka.ms/vs/17/release/vc_redist.x86.exe) for Win32 builds (`install.bat` offers auto-install)
+            - Microsoft Edge WebView2 Runtime (pre-installed on Windows 11) for `webclient-wv2.exe`
+            - Administrator privileges for COM registration
