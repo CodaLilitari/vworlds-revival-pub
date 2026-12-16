@@ -78,3 +78,18 @@ set. Any `FAIL` line names the count that disagrees. Texture
 correctness itself (the stub returns no texture) still needs the GUI
 check: load a `.wdb` world in the client and confirm textured faces
 render.
+
+## 6. Agent hooks (`tools/agent/`, `scripts/agent_smoke.vbs`)
+
+Full steps are in `docs/agent-hooks.md` ("Manual live steps"). In short:
+probe mode must print `BOUNDARY OK`; `local` mode against a created
+world must print `PASS agent smoke (local)`; then the two-client
+check (bridge + renderhost on one local server) must show each side
+the other's Say and movement. Falsifier: the bridge's
+`vworlds_wait` never returns a `said` event for the human's chat —
+client sinks then do not surface tells, and speech reception must
+not be claimed until a client-side forwarding tool exists.
+Headless evidence so far (fake world only): `--selftest` PASS and
+9 unit tests OK from `tools/agent/`; probe mode reached a
+previously registered test build's COM client, and `net` mode with
+no server running failed at `Connect 0x8004050D`, as expected.
