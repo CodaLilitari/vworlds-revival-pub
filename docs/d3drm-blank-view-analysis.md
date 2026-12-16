@@ -1,5 +1,7 @@
 # Blank White 3D View Root-Cause Analysis
 
+> **Update (16 December 2026 — Fixed & Live-Verified):** All root causes identified below have been fixed and live-verified on Windows 11 Build 26300 (300% DPI): `d2d.dll` (`D2D.Direct2DRM.1`) is built, packaged, and registered on both Win32 and x64, `CreateGraphicsTools` degrades gracefully if unregistered, and all five `vwrend3d`/`vwrendrt`/High-DPI bugs are resolved (`FORK.md`). Both classic IE (`webclient.exe`) and 64-bit Edge WebView2 (`webclient-wv2.exe`) now render textured 3D worlds cleanly.
+
 **Target:** `renderhost.exe` and `webclient.exe` showing a blank white 3D viewport (`0 / 24,192` non-white pixels) with hardware acceleration ON or OFF on Windows 11 build 26300 (300% display scaling, NVIDIA GPU), while `d3drm_probe` / `d3drm_cube` renders a spinning cube cleanly on the same machine.
 
 ---

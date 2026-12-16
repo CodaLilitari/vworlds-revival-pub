@@ -2,7 +2,7 @@
 
 > **CodaLilitari fork.** This fork of [cmoski/vworlds-revival-pub](https://github.com/cmoski/vworlds-revival-pub) adds modernization, fixes and quality-of-life work; see [FORK.md](FORK.md). Upstream merging is welcome. The license is unchanged: the Microsoft Research Source License.
 
-**Microsoft Virtual Worlds v1.5 (February 2000)** — modernized to build and run on Windows 11 with Visual Studio 2022.
+**Microsoft Virtual Worlds v1.5 (February 2000)** — modernized to build and run on Windows 11 (both classic 32-bit Win32 and native 64-bit x64) with Visual Studio 2022, an optional clean-room SDL3 `d3drm.dll` (Classic & Modern Direct3D 12), Microsoft Edge WebView2 HTML5/ES6 clients, and embedded QuickJS-ng scripting.
 
 ## The Story
 
@@ -18,10 +18,10 @@ This project is a preservation effort. One of the earliest collaborative virtual
 
 The easiest way to try VWorlds is to download a pre-built release. No Visual Studio or build tools required.
 
-1. Download the latest release from [Releases](https://github.com/cmoski/vworlds-revival-pub/releases)
+1. Download a pre-built release from upstream [Releases](https://github.com/cmoski/vworlds-revival-pub/releases), or grab the latest multi-arch CI portable zips (`win32-classic`, `win32-sdl3`, `x64-sdl3`) or Windows NSIS installer from this fork's [Actions](https://github.com/CodaLilitari/vworlds-revival-pub/actions)
 2. Extract the zip anywhere
-3. Run `install.bat` as Administrator — this registers the COM DLLs, sets up registry paths, and installs the VC++ runtime if you don't have it
-4. Run `launch.bat` to enter the Gallery world
+3. Run `install.bat` as Administrator — this registers the COM DLLs (auto-detecting 32-bit vs. 64-bit PE architecture, including `d2d.dll`), sets up registry paths, and checks the VC++ runtime
+4. Run `launch_webclient_wv2.bat` (modern Edge WebView2 client), `launch.bat` (`renderhost.exe`), or `launch_webclient.bat` (classic 1999 IE client) to enter the Gallery world
 5. Run `launch.bat DesktopWorld` for the full lobby with music garden
 6. Run `launch_multiuser.bat` to test two clients seeing each other
 
@@ -30,16 +30,19 @@ No need to install Visual Studio, configure CMake, or register anything manually
 ## What Works
 
 - **5 renderable 3D worlds** — Gallery, Home, Landscape, Office, DesktopWorld with original SDK geometry
-- **Multi-user** — multiple clients connect to the same server and see each other in real-time
-- **3D rendering** — Direct3D Retained Mode via app-local d3drm.dll, textured .x models, sprite avatars
+- **Win32 (classic) & native x64 (64-bit) builds** — full 64-bit PE32+ port of all COM servers, `d2d.dll`, clients, and server (`0` `C4311`/`C4312`/`C4302` warnings) alongside the intact 32-bit classic build
+- **Multi-user** — multiple clients (Win32, x64, Classic IE, Edge WebView2, `renderhost`, and AI agents) connect to the same server and see each other in real-time
+- **3D rendering (Legacy D3DRM + Clean-Room SDL3 `d3drm.dll`)** — classic Direct3D Retained Mode via app-local `d3drm.dll`, or the clean-room Win32/x64 SDL3 `d3drm.dll` façade (`d3drm_sdl3/`) offering both **Classic** software look and **Modern** SDL3 GPU (Direct3D 12) rendering (`VWORLDS_RENDER_MODE=modern`), plus `d2d.dll` (`D2D.Direct2DRM.1`) fixing the blank white 3D view on clean Windows 11 installs
+- **Modern Edge WebView2 clients & Classic IE clients** — all three interfaces (**Basic**, **Authoring**, **MUD**) run both in the original 1999 IE host (`webclient.exe` / `content/Client/`) and in the modern Edge WebView2 HTML5/ES6 host (`webclient-wv2.exe` / `content/Client-WV2/`)
+- **VBScript & embedded QuickJS-ng scripting** — live Command Window (`World.Global.DefaultRoom.Fog = True`), in-world `IActiveScript` VBScript, plus an embedded QuickJS-ng (`vwscript_js/`) runtime with a recursive-descent VBScript→JS transpiler (passing 35/35 in-world `.vbs`/`.scr` modules) and Python WSH utility replacements (`scripts/py/`)
 - **Object Explorer** — tree view + live property editing of all world objects
-- **Command Window** — live VBScript console (`World.Global.DefaultRoom.Fog = True` changes the 3D view)
-- **World persistence** — Ctrl+S saves to .vwc checkpoint files, worlds reload on restart
+- **World persistence** — Ctrl+S saves to `.vwc` checkpoint files, worlds reload on restart
 - **Sound** — DirectSound playback, ambient room audio, 3D positional sound
 - **Studio editing tools** — translate, rotate, scale objects, boundary editing
-- **Bone animation** — the original 1999 "Spuck" skeletal system partially rebuilt as the Actor exemplar
-- **Chat** — cross-client messaging via Say/Tell events
-- **Three HTML clients** — Basic (end-user), Authoring (world-building), and MUD (text-only)
+- **Bone animation** — the original 1999 "Spuck" skeletal system rebuilt as the Actor exemplar
+- **Chat** — cross-client messaging via Say/Tell events (including fixed Classic IE `ChatHist.htm` and `mudchat.vbs` via `uictrl.odl`)
+- **AI agent MCP bridge** — `tools/agent/` (`vworlds_*` MCP tools) and `scripts/agent_smoke.vbs` for live presence, speech, walking, portals, and property access over COM (see [docs/agent-hooks.md](docs/agent-hooks.md))
+- **Security hardening & fuzzing** — hostile-input bounds/overflow/DoS hardening across marshalling, FastComm, VWComm, ODB, `.wdb`, and `.x` loaders, verified with Clang libFuzzer + ASan/LSan/UBSan (see [docs/security-hardening.md](docs/security-hardening.md))
 - **Directory service** — local world listing on port 7002, no LDAP dependency
 
 ## Three Clients
@@ -66,7 +69,25 @@ Twenty-six years after someone at Microsoft Research wrote the joint system and 
 
 ## Screenshots
 
-*Coming soon*
+All screenshots below were captured live on Windows 11 Build 26300 (300% DPI scaling) against running V-Worlds servers (see [FORK.md](FORK.md) and [docs/runtime-retest-2026-12.md](docs/runtime-retest-2026-12.md)).
+
+### Classic 1999 IE Client vs. 64-bit Edge WebView2 Client (`Home`)
+
+| Classic Win32 IE Basic Client (`webclient.exe` + legacy `d3drm.dll`) | 64-bit Edge WebView2 Basic Client (`webclient-wv2.exe` + SDL3 GPU D3D12) |
+| --- | --- |
+| ![Classic Win32 IE Basic Client on Home](docs/images/vworlds-classic-ie-basic-home.png) | ![64-bit Edge WebView2 Basic Client on Home](docs/images/vworlds-x64-wv2-basic-home.png) |
+
+### 64-bit Edge WebView2 MUD (Live Two-Client Chat) & Authoring Client
+
+| 64-bit WebView2 MUD Client (`Gallery` — live two-client `OnTell` speech) | 64-bit WebView2 Authoring Client (World Explorer, Inspector & QuickJS-ng Console) |
+| --- | --- |
+| ![64-bit WebView2 MUD Client live two-client chat](docs/images/vworlds-x64-wv2-mud-two-client.png) | ![64-bit WebView2 Authoring Client](docs/images/vworlds-x64-wv2-authoring.png) |
+
+### Clean-Room SDL3 `d3drm.dll` Renderer: Classic vs. Modern GPU (`Home`)
+
+| SDL3 `d3drm.dll` Classic Mode (`242` colors, nearest-neighbor) | SDL3 `d3drm.dll` Modern Mode (`12,429` colors, SDL3 GPU Direct3D 12) |
+| --- | --- |
+| ![SDL3 d3drm.dll Classic Mode on Home](docs/images/vworlds-sdl3-classic-home.png) | ![SDL3 d3drm.dll Modern Direct3D 12 Mode on Home](docs/images/vworlds-sdl3-modern-home.png) |
 
 ## Building from Source
 
@@ -189,14 +210,16 @@ Major changes required to compile a 2000-era COM/ATL/MFC codebase with modern MS
 - Removed SDK headers (issperr.h, wpapi.h) — inlined or substituted
 - MIDL strictness fixes (`[in,out]` to `[in]` for non-double-indirect)
 - Old headers (`fstream.h` to `<fstream>`)
-- Safe CRT warnings suppressed (108 calls — proper migration pending)
+- Safe CRT migration completed across 44 first-party files (`0` C-runtime `C4996` warnings remain; `_CRT_SECURE_NO_WARNINGS` scoped strictly to vendored `d2d/jpeglib`)
+- 64-bit (`x64`) pointer-width hardening across 70 files (`0` `C4311`/`C4312`/`C4302` warnings)
 
 ## Requirements
 
-- **Windows 10/11** (x64 — runs as 32-bit)
-- **Visual C++ 2022 Redistributable (x86)** — [download](https://aka.ms/vs/17/release/vc_redist.x86.exe)
+- **Windows 10/11** — runs natively as **64-bit (`x64-sdl3`)** or **32-bit (`win32-classic` / `win32-sdl3`)**
+- **Visual C++ 2022 Redistributable** — [x64](https://aka.ms/vs/17/release/vc_redist.x64.exe) for native 64-bit builds, [x86](https://aka.ms/vs/17/release/vc_redist.x86.exe) for 32-bit builds
+- **Microsoft Edge WebView2 Runtime** (pre-installed on Windows 11) — required for `webclient-wv2.exe`
 - **Administrator privileges** for installation (COM registration + registry paths)
-- **Hardware-accelerated graphics** recommended (software rendering may work but is slow)
+- **Hardware-accelerated graphics** recommended for `VWORLDS_RENDER_MODE=modern` (Direct3D 12 via SDL3 GPU); classic software mode works without hardware D3D
 
 ## Attribution
 

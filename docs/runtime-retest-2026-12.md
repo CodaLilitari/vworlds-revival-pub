@@ -1,5 +1,17 @@
 # Runtime retest for `swarm/vworlds-fixes` (December 2026)
 
+> **Status (16 December 2026 — 6/6 PASS on Windows 11 Build 26300):** All six checks below were subsequently executed live on Windows 11 Build 26300 across `win32-classic`, `win32-sdl3`, and `x64-sdl3` (commits through `f2b1461` / `ab1160e`; see [`FORK.md`](../FORK.md) under *Live Windows 11 retest (Phase 3)*):
+> 1. **`vwprops.dll` registration:** PASS (`regsvr32` exit `0` across all 9/9 Win32 and 9/9 x64 COM DLLs).
+> 2. **Spuck actor methods:** PASS (`s.InitializeActor` creates 6 joints, `s.SetJointRotation` rotates `RightArm`, joints-less `PlayAnimation` fails as designed; blank 3D view root cause fixed via `d2d.dll` + `vwrend3d`/`vwrendrt`).
+> 3. **MUD client chat box (`webclient.exe`):** PASS — after adding `_DVwcliocx` / `_DVwcliocxEvents` / `coclass Vwcliocx` to `vwocx/uictrl/uictrl.odl` (`f2b1461`), IE binds `objClient_OnUIEvent`, `txtChat` enables, and `MUDReport` prints live `SAY` lines.
+> 4. **Basic client chat history (`webclient.exe`):** PASS — with `uictrl.odl` fixed (`f2b1461`), `ChatHist.htm` displays `Welcome to Home!` and live chat lines alongside textured 3D rendering.
+> 5. **`.wdb` native reader:** PASS (Museum corpus + 23/23 hostile `wdbtest.exe` cases + live textured rendering).
+> 6. **Agent hooks & live two-client `OnTell`:** PASS — `scripts/agent_smoke.vbs` (`probe` & `net`), live two-client `IVWClientSite::OnUIEvent("OnTell")` speech delivery proved POSITIVE, plus `tools/agent/` (`--selftest` + 9/9 tests) and `scripts/py/tests` (7/7).
+>
+> The original retest procedure and falsifiers written before the live run are preserved below for repeatability.
+
+---
+
 These checks need an installed build (`install.bat` as Administrator,
 COM registration, GUI). They were **not** run by the agent that made
 the fixes: no elevation was available headlessly, and no live/GUI pass

@@ -36,12 +36,42 @@
                 <tr>
                     <td class="NormalTextLightBack" valign="Top">
                     <br>
-                    Screenshots of the modernized VWorlds running on Windows 11 with Visual Studio 2022.
-                    All rendering uses the original Direct3D Retained Mode runtime.<br>
+                    Screenshots of the modernized VWorlds running live on Windows 11 Build 26300 (300% DPI),
+                    comparing the classic 32-bit IE / legacy Direct3D Retained Mode client with the 64-bit
+                    Edge WebView2 client and clean-room SDL3 <code>d3drm.dll</code> (Classic &amp; Modern Direct3D 12).<br>
                     <br>
-                    <i>Screenshots coming soon. To contribute screenshots, open a
-                    <a class="LinkSmall" href="https://github.com/cmoski/vworlds-revival-pub/issues">GitHub issue</a>
-                    or <a class="LinkSmall" href="https://github.com/cmoski/vworlds-revival-pub/discussions">discussion</a>.</i><br>
+                    <table border="0" cellpadding="8" cellspacing="0" width="100%">
+                        <tr>
+                            <td width="50%" valign="top" align="center">
+                                <a href="images/vworlds-classic-ie-basic-home.png"><img src="images/vworlds-classic-ie-basic-home.png" alt="Classic Win32 IE Basic Client on Home" width="100%" style="max-width:600px; border:1px solid #999999;"></a><br>
+                                <span style="font-size:11px; color:#333333;"><b>Classic Win32 IE Basic Client</b> &mdash; <code>webclient.exe</code> + legacy <code>d3drm.dll</code> on <code>Home</code> with live <code>ChatHist.htm</code></span>
+                            </td>
+                            <td width="50%" valign="top" align="center">
+                                <a href="images/vworlds-x64-wv2-basic-home.png"><img src="images/vworlds-x64-wv2-basic-home.png" alt="64-bit Edge WebView2 Basic Client on Home" width="100%" style="max-width:600px; border:1px solid #999999;"></a><br>
+                                <span style="font-size:11px; color:#333333;"><b>64-bit Edge WebView2 Basic Client</b> &mdash; <code>webclient-wv2.exe</code> + SDL3 GPU Direct3D 12 on <code>Home</code></span>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td width="50%" valign="top" align="center">
+                                <a href="images/vworlds-x64-wv2-mud-two-client.png"><img src="images/vworlds-x64-wv2-mud-two-client.png" alt="64-bit Edge WebView2 MUD Client live two-client chat" width="100%" style="max-width:600px; border:1px solid #999999;"></a><br>
+                                <span style="font-size:11px; color:#333333;"><b>64-bit WebView2 MUD Client</b> &mdash; <code>Gallery</code> showing live two-client <code>OnTell</code> speech</span>
+                            </td>
+                            <td width="50%" valign="top" align="center">
+                                <a href="images/vworlds-x64-wv2-authoring.png"><img src="images/vworlds-x64-wv2-authoring.png" alt="64-bit Edge WebView2 Authoring Client" width="100%" style="max-width:600px; border:1px solid #999999;"></a><br>
+                                <span style="font-size:11px; color:#333333;"><b>64-bit WebView2 Authoring Client</b> &mdash; World Explorer, Property Inspector &amp; QuickJS-ng Script Console</span>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td width="50%" valign="top" align="center">
+                                <a href="images/vworlds-sdl3-classic-home.png"><img src="images/vworlds-sdl3-classic-home.png" alt="SDL3 d3drm.dll Classic Mode on Home" width="100%" style="max-width:600px; border:1px solid #999999;"></a><br>
+                                <span style="font-size:11px; color:#333333;"><b>SDL3 <code>d3drm.dll</code> Classic Mode</b> &mdash; nearest-neighbor 242-color look on <code>Home</code></span>
+                            </td>
+                            <td width="50%" valign="top" align="center">
+                                <a href="images/vworlds-sdl3-modern-home.png"><img src="images/vworlds-sdl3-modern-home.png" alt="SDL3 d3drm.dll Modern Direct3D 12 Mode on Home" width="100%" style="max-width:600px; border:1px solid #999999;"></a><br>
+                                <span style="font-size:11px; color:#333333;"><b>SDL3 <code>d3drm.dll</code> Modern Mode</b> &mdash; bilinear SDL3 GPU Direct3D 12 (12,429 colors) on <code>Home</code></span>
+                            </td>
+                        </tr>
+                    </table>
                     <br>
                     </td>
                 </tr>

@@ -40,12 +40,11 @@ C:\Windows\SysWOW64\cscript.exe //nologo scripts\agent_smoke.vbs net localhost A
   FAIL Connect 0x8004050D Windows Sockets error occurred
 ```
 
-**Not yet proven live:** logging in through a running server or a
-`ConnectLocal` world with this branch's build, another client seeing
-the agent's speech/movement, and Tell text reaching an outside
-driver (see Events). No live/GUI pass is claimed. To close that gap,
-use the manual steps at the bottom; agents must stay on local
-servers/worlds, never other people's public worlds.
+**Live-verified on Windows 11 Build 26300 (16 December 2026, `f2b1461`):**
+- Both **32-bit (Win32)** and **native 64-bit (x64)** COM servers register cleanly (`9/9` DLLs, `exit=0`).
+- `scripts/agent_smoke.vbs` passes live in both `probe` (`BOUNDARY OK`) and `net` modes against a running `serverV2.exe` (`x64-sdl3` & `win32-classic`), including avatar login, room enumeration, `Say`, and `Position` read-back.
+- **Two-client speech reception is proven POSITIVE:** a second client (`AliceSpeaker`) sending `Say` over the network fires `IVWClientSite::OnUIEvent("OnTell", IPropertyList{source, target, message})` directly on the receiving client — verified both in native C++ (`webclient-wv2.exe --client mud` receiving `"Hello Vespera from AliceSpeaker!"`) and in Classic IE (`uictrl.dll` after `uictrl.odl` fix `f2b1461`).
+- Keep agents on local servers/worlds only, never other people's public worlds.
 
 ## Running it
 
@@ -56,16 +55,15 @@ cd tools\agent
 python -m vworlds_agent --fake
 ```
 
-Real worlds need all three, because the COM servers are Win32
-in-process DLLs:
+Real worlds need an installed, COM-registered build matching your Python bitness:
 
-1. a registered build (`install.bat` as Administrator, release layout);
-2. **32-bit** Python (a 64-bit host cannot load the servers);
-3. pywin32 in that interpreter.
+1. a registered build (`install.bat` as Administrator — registers `win32-classic`/`win32-sdl3` under `WOW6432Node` for 32-bit hosts, or `x64-sdl3` natively for 64-bit hosts; both can coexist side-by-side);
+2. Python matching the registered build's bitness (**64-bit Python** for `x64-sdl3`, or **32-bit Python** for `win32-classic`/`win32-sdl3`);
+3. `pywin32` in that interpreter.
 
 Without them `vworlds_connect` says so in those words; use `--fake`
-or the cscript smoke instead. The MCP host itself can be 64-bit only
-if it launches this bridge as a separate 32-bit process over stdio.
+or `scripts/agent_smoke.vbs` (with `System32\cscript.exe` for x64 or
+`SysWOW64\cscript.exe` for Win32) instead.
 
 ## Tools
 
@@ -101,16 +99,17 @@ Two sources, in honesty order:
 1. **Room polling (works today):** every `look`/`wait` diffs the
    room's `Contents`, producing `appeared`/`left`/`moved` on any
    backend, including real COM.
-2. **Client sinks (unproven):** `IVWClientSite` is a plain `IUnknown`
-   sink, not a dispinterface, so pywin32 `WithEvents` normally
-   cannot advise it; the backend attempts it and stays silent on
-   failure. Whether another avatar's **speech** reaches an outside
-   driver (`OnReport` / `OnUIEvent` / `OnInvokeMethod`) is exactly
-   what the two-client check below must settle. Until then, on real
-   COM the bridge promises presence and movement events, not chat
-   reception. If that check fails, the smallest native addition is a
-   client-side tool (`CreateToolFromProgID`) forwarding tells to a
-   UI event — still no engine or world change.
+2. **Client sinks (proven live on 16 December 2026):** `IVWClientSite`
+   is a plain `IUnknown` sink (not a dispinterface), and live two-client
+   testing on Windows 11 proved that cross-client `Say`/`Whisper` invokes
+   `IVWClientSite::OnUIEvent("OnTell", IPropertyList)` with `source`,
+   `target`, and `message` properties (exercised in `webclient-wv2.exe`
+   and Classic IE after `f2b1461`). Because Python's `pywin32`
+   `WithEvents` only advises dispinterfaces, `combackend.py` attempts
+   advising best-effort and falls back cleanly to room polling for
+   presence/movement; any C++ or `VWCLIENTUI.ClientCtrl.1` dispinterface
+   host (whose `_DVwcliocxEvents` typelib is now exported in `uictrl.dll`
+   as of `f2b1461`) receives `OnUIEvent("OnTell")` directly.
 
 On the fake world, tells fan out in memory (`Say` to the room,
 `Whisper` to its target), so reception *is* exercised there.
