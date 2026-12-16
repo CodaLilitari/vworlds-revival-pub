@@ -346,7 +346,30 @@ bool VWorldsBridge::InitializeClient(std::string* out_error) {
 }
 
 void VWorldsBridge::Shutdown() {
-    DetachRendererAndSound();
+    // 1. Detach & unadvise event sink FIRST so disconnect never re-enters teardown.
+    if (m_pSink) {
+        m_pSink->Detach();
+    }
+    if (m_pClient && m_dwSinkCookie != 0) {
+        CComPtr<IConnectionPointContainer> pCpc;
+        if (SUCCEEDED(m_pClient->QueryInterface(IID_IConnectionPointContainer,
+                                                reinterpret_cast<void**>(&pCpc))) && pCpc) {
+            CComPtr<IConnectionPoint> pCp;
+            if (SUCCEEDED(pCpc->FindConnectionPoint(IID_IVWClientSite, &pCp)) && pCp) {
+                pCp->Unadvise(m_dwSinkCookie);
+            }
+        }
+        m_dwSinkCookie = 0;
+    }
+    if (m_pSink) {
+        m_pSink->Release();
+        m_pSink = nullptr;
+    }
+
+    // 2. Drop OCX dispatch refs before disconnecting world/client (avoids OLEAUT32
+    //    Dispatch invoke faults when child OCX windows are being torn down).
+    m_pRenderView.Release();
+    m_pSound.Release();
 
 #ifdef VWORLDS_ENABLE_QUICKJS
     if (m_qjs) {
@@ -361,28 +384,10 @@ void VWorldsBridge::Shutdown() {
     }
     m_pUser.Release();
 
-    if (m_pClient && m_dwSinkCookie != 0) {
-        CComPtr<IConnectionPointContainer> pCpc;
-        if (SUCCEEDED(m_pClient->QueryInterface(IID_IConnectionPointContainer,
-                                                reinterpret_cast<void**>(&pCpc))) && pCpc) {
-            CComPtr<IConnectionPoint> pCp;
-            if (SUCCEEDED(pCpc->FindConnectionPoint(IID_IVWClientSite, &pCp)) && pCp) {
-                pCp->Unadvise(m_dwSinkCookie);
-            }
-        }
-        m_dwSinkCookie = 0;
-    }
-    if (m_pSink) {
-        m_pSink->Detach();
-        m_pSink->Release();
-        m_pSink = nullptr;
-    }
     if (m_pClient) {
         m_pClient->Disconnect();
         m_pClient.Release();
     }
-    m_pRenderView.Release();
-    m_pSound.Release();
     m_connected = false;
 }
 

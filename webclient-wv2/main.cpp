@@ -333,6 +333,9 @@ protected:
     }
 
     afx_msg void OnDestroy() {
+        // Destroy hosted OCX child windows before tearing down VWClient/WebView2
+        if (m_renderWnd.m_hWnd) m_renderWnd.DestroyWindow();
+        if (m_soundWnd.m_hWnd) m_soundWnd.DestroyWindow();
         if (m_bridge) {
             m_bridge->Shutdown();
             m_bridge.reset();
