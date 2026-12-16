@@ -1407,6 +1407,7 @@ target_precompile_headers(wdbtest PRIVATE
 )
 
 target_link_directories(wdbtest PRIVATE ${D3DRM_LIB_DIR})
+target_link_options(wdbtest PRIVATE /SAFESEH:NO)  # legacy D3DRM import lib, as vwmm
 
 target_link_libraries(wdbtest PRIVATE
     ole32
