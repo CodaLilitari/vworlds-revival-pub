@@ -18,7 +18,7 @@ Built with Virtual Worlds technology developed by Microsoft Research and contrib
 | Provenance: compares this tree with Microsoft's original 1.5 source release | `tools/provenance/compare_original.py`, `PROVENANCE.md` | yes |
 | Quick Start links to the public releases | `README.md` | yes |
 | Bug fixes: `printf`-style format strings that did not match their arguments, two `_ltoa` buffers too small for a `long`, a debug macro that wrote to a buffer that does not exist, two signed/unsigned loop comparisons and stray text after an `#include` | 8 files, commit `67aa2a9` | yes |
-| Safe CRT: about 170 unsafe C runtime calls in first-party code now use their bounds-checked `_s` forms, and `_CRT_SECURE_NO_WARNINGS` applies only to the vendored JPEG library | 44 files, commits `2564da0` and `e9fe65d` | yes |
+| Safe CRT: about 155 unsafe C runtime calls in first-party code now use their bounds-checked `_s` forms, and `_CRT_SECURE_NO_WARNINGS` applies only to the vendored JPEG library | 44 files, commits `2564da0` and `e9fe65d` | yes |
 | This file and the fork note in the README | `FORK.md`, `README.md` | fork only |
 
 Upstream-ready changes are kept in their own commits, so they can be picked without this file. The bug fixes and the safe CRT sit on the branch `modernize/safe-crt`, which starts from upstream plus CI only.
