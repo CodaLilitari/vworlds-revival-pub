@@ -86,8 +86,8 @@ extern "C"{
 #define SECHANDLEDEFINED
 typedef struct _SECHANDLE
     {
-    unsigned long dwLower;
-    unsigned long dwUpper;
+    ULONG_PTR dwLower;
+    ULONG_PTR dwUpper;
     } 	SECHANDLE;
 
 #endif

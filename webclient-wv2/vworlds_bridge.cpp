@@ -588,6 +588,12 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
             CComBSTR bWorld(Utf8ToWide(world_name).c_str());
             hr = m_pClient->ConnectLocal(bWorld, &m_pWorld);
         } else {
+            // Establish server session before world connect (mirrors renderhost.cpp)
+            if (!server.empty()) {
+                CComBSTR bServer(Utf8ToWide(server).c_str());
+                CComPtr<IVWAdmin> pAdmin;
+                (void)m_pClient->ConnectToServer(bServer, VARIANT_TRUE, &pAdmin);
+            }
             std::string url = (world_name.find('/') != std::string::npos)
                                   ? world_name
                                   : (server + "/" + world_name);
@@ -595,7 +601,9 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
             hr = m_pClient->Connect(bUrl, &m_pWorld);
         }
         if (FAILED(hr) || !m_pWorld) {
-            *out_error = "Failed to connect to world '" + world_name + "'";
+            char hbuf[32];
+            snprintf(hbuf, sizeof(hbuf), "0x%08lX", static_cast<unsigned long>(hr));
+            *out_error = "Failed to connect to world '" + world_name + "' (hr=" + std::string(hbuf) + ")";
             return wv2json::Value();
         }
 
@@ -603,7 +611,9 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
         CComBSTR bPass(Utf8ToWide(password).c_str());
         hr = m_pWorld->Connect(bUser, bPass, &m_pUser);
         if (FAILED(hr) || !m_pUser) {
-            *out_error = "Connected to world, but avatar login failed for '" + user + "'";
+            char hbuf[32];
+            snprintf(hbuf, sizeof(hbuf), "0x%08lX", static_cast<unsigned long>(hr));
+            *out_error = "Connected to world, but avatar login failed for '" + user + "' (hr=" + std::string(hbuf) + ")";
             return wv2json::Value();
         }
         m_pWorld->Synchronize();
