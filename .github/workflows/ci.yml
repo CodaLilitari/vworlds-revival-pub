@@ -19,7 +19,6 @@ jobs:
   build:
     name: Build (${{ matrix.arch }} ${{ matrix.config }})
     runs-on: windows-2022
-    continue-on-error: ${{ matrix.allow_fail }}
     strategy:
       fail-fast: false
       matrix:
@@ -27,19 +26,15 @@ jobs:
           - arch: Win32
             arch_slug: win32
             config: Release
-            allow_fail: false
           - arch: Win32
             arch_slug: win32
             config: Debug
-            allow_fail: false
           - arch: x64
             arch_slug: x64
             config: Release
-            allow_fail: true
           - arch: x64
             arch_slug: x64
             config: Debug
-            allow_fail: true
     steps:
       - uses: actions/checkout@v7
 

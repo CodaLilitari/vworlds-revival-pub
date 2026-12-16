@@ -290,7 +290,7 @@ CVWSelfVwCtrl::CVWSelfVwCtrl()
 
 	// Need a unique cookie for the self view image.
 	char buff[34];
-	_ltoa_s(DWORD(this), buff, 10);
+	_ui64toa_s((unsigned __int64)(ULONG_PTR)this, buff, sizeof(buff), 10);
 	m_bstrSelfViewName = CComBSTR(buff);
 }
 

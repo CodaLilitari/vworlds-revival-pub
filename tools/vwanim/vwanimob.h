@@ -143,7 +143,7 @@ public:
 protected:
 	
 	//handler for a timer msg called by dummywnd.
-	void TimerHandler(UINT idTimer);
+	void TimerHandler(UINT_PTR idTimer);
 	
 	//wnd for posting timer msgs.
 	CAnimDummyWnd*	m_pDummyWnd;
@@ -152,7 +152,7 @@ protected:
 	IWorld* m_pWorld;
 
 	// timer id
-	UINT m_idTimer;
+	UINT_PTR m_idTimer;
 
 	// pointer to current animation
 	IVWAnimation* m_pAnimCurrent;

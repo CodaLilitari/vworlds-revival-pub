@@ -543,7 +543,7 @@ ERROR_ENCOUNTERED:
 }
 
 // Disconnect timer coming in.
-void CVWServer::HandleTimerMsg_T2(UINT uiTimerID) 
+void CVWServer::HandleTimerMsg_T2(UINT_PTR uiTimerID) 
 {
 	if(uiTimerID == getDSRefreshTimer())
 	{
@@ -765,7 +765,7 @@ UINT CVWServer::CommThread(void *pvVWServer)
 	//Ask the DServ to refresh every 15 mins. 
 	//this code has been stressed at 40 secs before.
 	//10 mins * 60s * 1000ms/s = 600000.
-	UINT ret=::SetTimer(NULL,NULL,600000,NULL);
+	UINT_PTR ret=::SetTimer(NULL,NULL,600000,NULL);
 	ASSERT(ret);
 	pServer->setDSRefreshTimer(ret);
 	pServer->RefreshDS();
@@ -1089,7 +1089,7 @@ UINT CVWServer::CommThread(void *pvVWServer)
 					{
 						TRACE("CVWServer::CommThread: Starting countdown timer for total disconnect.\n");
 						UINT TimerDuration=req.getTimerDuration();
-						UINT ret;
+						UINT_PTR ret;
 						ret=::SetTimer(NULL,NULL,TimerDuration,NULL);
 						ASSERT(ret);
 						pServer->m_uiDisconnectTimerID=ret;
