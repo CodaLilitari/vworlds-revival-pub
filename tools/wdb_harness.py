@@ -139,8 +139,9 @@ def main(argv=None):
             continue
         diffs = []
         for key in ("frames", "meshes", "faces", "vertices", "lights"):
-            # Native counts include the harness root frame itself.
-            want = expected[key] + (1 if key == "frames" else 0)
+            # ReadWDB reads the file's root frame into the caller's
+            # frame, so the native root IS the oracle root: no +1.
+            want = expected[key]
             if got.get(key) != want:
                 diffs.append(f"{key}: native={got.get(key)} oracle={want}")
         missing = expected["textures"] - got["textures"]

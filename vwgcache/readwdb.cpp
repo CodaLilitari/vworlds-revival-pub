@@ -551,8 +551,10 @@ void CWDBReader::ReadMesh( CArchive& ar, IDirect3DRMFrame* prlfParent, int cFram
 		}
 	}
 
-	// create faces
-	IDirect3DRMFaceArray *prlFaceArray;
+	// create faces (AddFaces/D3DRM does not accept an empty mesh, and
+	// leaves prlFaceArray unset, so guard both)
+	IDirect3DRMFaceArray *prlFaceArray = NULL;
+	if( cVertex > 0 && cFace > 0 )
 	prlMeshBuilder->AddFaces(cVertex,
 							  prgVertex,
 							  cNormal,
@@ -653,6 +655,8 @@ void CWDBReader::ReadMesh( CArchive& ar, IDirect3DRMFrame* prlfParent, int cFram
 		}
 
 		IDirect3DRMFace *prlFace;
+		if( !prlFaceArray )
+			break;
 		prlFaceArray->GetElement(iFace, &prlFace);
 		if( mat.m_prlt != NULL )
 		{
@@ -679,7 +683,8 @@ void CWDBReader::ReadMesh( CArchive& ar, IDirect3DRMFrame* prlfParent, int cFram
 	prlfParent->AddVisual( prlMeshBuilder );
 
 	// Release face array interface and all it's faces.
-	VERIFY(prlFaceArray->Release() == 0);
+	if( prlFaceArray )
+		VERIFY(prlFaceArray->Release() == 0);
 	// Release mesh builder interface.
 	VERIFY(prlMeshBuilder->Release() == 1);
 
