@@ -569,6 +569,31 @@ globalThis.__vbs_wrap_com = function(raw) {
         }
     });
 };
+
+// V-Worlds ActiveScript executes script modules in the "World" namespace, so
+// unqualified `this` and `super` in VBScript resolve to World.This / World.Super.
+// Because `this` and `super` are JS reserved keywords, vbs_to_js mangles them
+// to `_vbs_this` and `_vbs_super`; expose dynamic getters backed by World.
+let __vbs_this_override = undefined;
+let __vbs_super_override = undefined;
+Object.defineProperty(globalThis, '_vbs_this', {
+    configurable: true,
+    get() {
+        if (__vbs_this_override !== undefined) return __vbs_this_override;
+        const w = globalThis.World || globalThis.world;
+        return w ? w.This : undefined;
+    },
+    set(v) { __vbs_this_override = v; }
+});
+Object.defineProperty(globalThis, '_vbs_super', {
+    configurable: true,
+    get() {
+        if (__vbs_super_override !== undefined) return __vbs_super_override;
+        const w = globalThis.World || globalThis.world;
+        return w ? w.Super : undefined;
+    },
+    set(v) { __vbs_super_override = v; }
+});
 )VBSJS";
 
 #ifdef _WIN32
@@ -1545,10 +1570,36 @@ bool QjsRuntime::CallFunctionJson(const std::string& name,
         argv.push_back(v);
     }
 
+    // Bind JS `this` to World.This when available so native JS inline methods
+    // can access `this.Name`, `this.Description`, etc. just like V-Worlds VBScript.
+    JSValue this_val = JS_UNDEFINED;
+    {
+        JSValue global = JS_GetGlobalObject(impl_->ctx);
+        JSValue world_obj = JS_GetPropertyStr(impl_->ctx, global, "World");
+        if (JS_IsUndefined(world_obj) || JS_IsNull(world_obj)) {
+            JS_FreeValue(impl_->ctx, world_obj);
+            world_obj = JS_GetPropertyStr(impl_->ctx, global, "world");
+        }
+        if (JS_IsObject(world_obj)) {
+            JSValue cur_this = JS_GetPropertyStr(impl_->ctx, world_obj, "This");
+            if (JS_IsException(cur_this)) {
+                JSValue exc = JS_GetException(impl_->ctx);
+                JS_FreeValue(impl_->ctx, exc);
+            } else if (!JS_IsUndefined(cur_this) && !JS_IsNull(cur_this)) {
+                this_val = cur_this;
+            } else {
+                JS_FreeValue(impl_->ctx, cur_this);
+            }
+        }
+        JS_FreeValue(impl_->ctx, world_obj);
+        JS_FreeValue(impl_->ctx, global);
+    }
+
     Impl::WatchdogGuard guard(impl_.get(), timeout_ms);
-    JSValue res = JS_Call(impl_->ctx, fn, JS_UNDEFINED,
+    JSValue res = JS_Call(impl_->ctx, fn, this_val,
                           static_cast<int>(argv.size()),
                           argv.empty() ? nullptr : argv.data());
+    JS_FreeValue(impl_->ctx, this_val);
     for (auto& a : argv) JS_FreeValue(impl_->ctx, a);
     JS_FreeValue(impl_->ctx, fn);
 
@@ -1711,10 +1762,36 @@ HRESULT QjsRuntime::InvokeByNameCom(const std::wstring& name,
         }
     }
 
+    // Bind JS `this` to World.This when available so native JS inline methods
+    // can access `this.Name`, `this.Description`, etc. just like V-Worlds VBScript.
+    JSValue this_val = JS_UNDEFINED;
+    {
+        JSValue global = JS_GetGlobalObject(impl_->ctx);
+        JSValue world_obj = JS_GetPropertyStr(impl_->ctx, global, "World");
+        if (JS_IsUndefined(world_obj) || JS_IsNull(world_obj)) {
+            JS_FreeValue(impl_->ctx, world_obj);
+            world_obj = JS_GetPropertyStr(impl_->ctx, global, "world");
+        }
+        if (JS_IsObject(world_obj)) {
+            JSValue cur_this = JS_GetPropertyStr(impl_->ctx, world_obj, "This");
+            if (JS_IsException(cur_this)) {
+                JSValue exc = JS_GetException(impl_->ctx);
+                JS_FreeValue(impl_->ctx, exc);
+            } else if (!JS_IsUndefined(cur_this) && !JS_IsNull(cur_this)) {
+                this_val = cur_this;
+            } else {
+                JS_FreeValue(impl_->ctx, cur_this);
+            }
+        }
+        JS_FreeValue(impl_->ctx, world_obj);
+        JS_FreeValue(impl_->ctx, global);
+    }
+
     Impl::WatchdogGuard guard(impl_.get(), timeout_ms);
-    JSValue res = JS_Call(impl_->ctx, fn, JS_UNDEFINED,
+    JSValue res = JS_Call(impl_->ctx, fn, this_val,
                           static_cast<int>(argv.size()),
                           argv.empty() ? nullptr : argv.data());
+    JS_FreeValue(impl_->ctx, this_val);
     for (auto& a : argv) JS_FreeValue(impl_->ctx, a);
     JS_FreeValue(impl_->ctx, fn);
 

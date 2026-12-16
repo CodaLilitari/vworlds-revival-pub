@@ -1778,10 +1778,10 @@ STDMETHODIMP CVWFrameObject::put_Frame3D(LPDIRECT3DRMFRAME pd3drmf)
 		// Need to explicitly AddRef this VWFrame since it is indirectly referenced by 
 		// the parent VWFrame.
 		((IVWFrame*)this)->AddRef();
-		if (!pd3drmfParent->GetAppData())
+		if (!pd3drmfParent->GetAppData() && m_pWorld)
 		{
-			m_pWorld->CreateObjectPropertyExt(CLSID_VWFrame, NULL, (IObjectProperty**)(&pvwfParent));
-			pvwfParent->put_Frame3D(pd3drmfParent);
+			if (SUCCEEDED(m_pWorld->CreateObjectPropertyExt(CLSID_VWFrame, NULL, (IObjectProperty**)(&pvwfParent))) && pvwfParent)
+				pvwfParent->put_Frame3D(pd3drmfParent);
 		}
 	}
 
