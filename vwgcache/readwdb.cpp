@@ -12,6 +12,17 @@
 #include <VWGCache.h>
 #include "vwgcacho.h"
 #include "readwdb.h"
+#include <new>
+#include <vw_wire_guard.h>
+
+static BOOL ReadExact(CArchive& ar, void* pBuf, UINT cb)
+{
+	if (cb == 0)
+		return TRUE;
+	if (pBuf == NULL)
+		return FALSE;
+	return ar.Read(pBuf, cb) == cb;
+}
 
 //---------------------------------------------------------------
 // Parameters
@@ -166,44 +177,47 @@ BOOL CMatList::Read(CArchive& ar,
 		if( cch > 0 )
 		{
 			char sz[256];
-			ar.Read( sz, cch );
+			if (!ReadExact(ar, sz, cch))
+				return FALSE;
 			sz[cch] = '\0';
-
-//			TRACE("Reading Texture: %s\n", sz);
 
 			hr = pfnWDBLoadTexture
 				? pfnWDBLoadTexture(sz, pvWDBLoadTextureArg, &prlt)
 				: LoadTextureCB(sz, (void *)pGeometryCacheObject, &prlt);
 			if (FAILED(hr)) {
-				// REVIEW: (mdm) we need to do some clean up and sensible error recovery...
-				ASSERT(0);
 				return FALSE;
 			}
 		}
 
-
 		// read material flag
 		ar >> (BYTE) bMatFlag;
 
+		prlm = NULL;
 		if( bMatFlag )
 		{
 			// read material info
 			ar >> (float) fKs;
 			ar >> (float) fPower;
+			fKs = vwguard::SanitizeFloat(fKs, 0.0f);
+			fPower = vwguard::SanitizeFloat(fPower, 0.0f);
 
 			// create material
-			pd3drm->CreateMaterial( fPower, &prlm);
+			if (pd3drm == NULL || FAILED(pd3drm->CreateMaterial(fPower, &prlm)) || prlm == NULL)
+			{
+				if (prlt != NULL) prlt->Release();
+				return FALSE;
+			}
 			prlm->SetEmissive(fKs, fKs, fKs);
-		}
-		else
-		{
-			prlm = NULL;
 		}
 
 		// add material to list
-		pmat = new MatEntry;
+		pmat = new (std::nothrow) MatEntry;
 		if( pmat==NULL )
+		{
+			if (prlt != NULL) prlt->Release();
+			if (prlm != NULL) prlm->Release();
 			return FALSE;
+		}
 
 		pmat->m_rlc = rlc;
 		pmat->m_prlt = prlt;
@@ -223,6 +237,8 @@ BOOL CWDBReader::ReadWDB(const char* psz,
 						 IDirect3DRMFrame* prlfGeometry,
 						 CVWGeometryCacheObject *pGeometryCacheObject)
 {
+	if (psz == NULL || prlfGeometry == NULL || pGeometryCacheObject == NULL || pGeometryCacheObject->m_pD3DRM == NULL)
+		return FALSE;
 
 	// Store the locally required stuff in static data.
 	::pd3drm = pGeometryCacheObject->m_pD3DRM;
@@ -244,6 +260,9 @@ BOOL CWDBReader::ReadWDB(const char* psz,
 					 WDBLoadTextureFn pfnLoadTexture,
 					 void *pvLoadTextureArg)
 {
+	if (psz == NULL || prlfGeometry == NULL || pD3DRM == NULL)
+		return FALSE;
+
 	::pd3drm = pD3DRM;
 	::pInternetFileManager = pIFM;
 	::pD2DRM = pD2;
@@ -325,7 +344,11 @@ BOOL CWDBReader::ReadWDBFile(const char* psz,
 	float fYMin = (float) d;
 
 	// read in user-added stuff
-	ReadFrame( ar, prlfGeometry );
+	WDBReadLimits limits = { 0, 0, 0 };
+	if (!ReadFrame( ar, prlfGeometry, 0, limits ))
+	{
+		return FALSE;
+	}
 
 	}
 	CATCH_ALL(e)
@@ -337,358 +360,443 @@ BOOL CWDBReader::ReadWDBFile(const char* psz,
 	return TRUE;
 }
 
-void CWDBReader::ReadFrame( CArchive& ar, IDirect3DRMFrame* prlFrame )
+BOOL CWDBReader::ReadFrame( CArchive& ar, IDirect3DRMFrame* prlFrame, int iDepth, WDBReadLimits& limits )
 {
-	WORD		c;
-	static int	iDepth=0;
-	IDirect3DRMFrame	*prlfParent;
-	BOOL		bAnimated;
+	if (prlFrame == NULL || iDepth >= vwguard::kWdbMaxFrameDepth)
+		return FALSE;
+	if (++limits.cTotalFrames > vwguard::kWdbMaxTotalFrames)
+		return FALSE;
+
+	BOOL		bOk = TRUE;
+	WORD		c = 0;
+	IDirect3DRMFrame	*prlfParent = NULL;
+	LightInfo	*prgLI = NULL;
 	int			cFrames = 1;
 	int			nPeriod = 0;
 
-	// initialize
-	bAnimated = FALSE;
-
-	// bump depth
-	iDepth++;
-	// TRACE("\nReadFrame: iDepth=%d\n", iDepth );
-
-	// get this frame's parent for a reference
-	prlFrame->GetParent(&prlfParent);
-
-	// read object name length
-	BYTE cch;
-	char szName[cchNameMax+1];
-
-	ar >> (BYTE) cch;
-	if( cch > 0 )
+	TRY
 	{
-		ar.Read(szName, cch);
-		szName[cch] = '\0';
-		prlFrame->SetName( szName );
+		// get this frame's parent for a reference
+		if (FAILED(prlFrame->GetParent(&prlfParent)))
+			prlfParent = NULL;
 
-		// see if we have an animated object
-		if( _strnicmp( szName, "anim", 4 ) == 0 )
+		// read object name length
+		BYTE cch = 0;
+		char szName[cchNameMax+1];
+
+		ar >> (BYTE) cch;
+		if( cch > 0 )
 		{
-			// parse out number of images and animation speed
-			CString str(szName);
-			cFrames = atoi(str.Mid(4, 2));
-			nPeriod = atoi(str.Mid(6, 2));
-			ASSERT( cFrames > 0 );
-			ASSERT( nPeriod > 0 );
-			ASSERT( str.GetLength() > 7 );
+			if (!ReadExact(ar, szName, cch))
+			{
+				bOk = FALSE;
+			}
+			else
+			{
+				szName[cch] = '\0';
+				prlFrame->SetName( szName );
+
+				// see if we have an animated object
+				if( _strnicmp( szName, "anim", 4 ) == 0 && cch > 7 )
+				{
+					CString str(szName);
+					int parsedFrames = atoi(str.Mid(4, 2));
+					int parsedPeriod = atoi(str.Mid(6, 2));
+					if (parsedFrames > 0) cFrames = parsedFrames;
+					if (parsedPeriod > 0) nPeriod = parsedPeriod;
+				}
+			}
+		}
+
+		if (bOk)
+		{
+			// read the transform
+			D3DRMMATRIX4D rlm;
+			if (!ReadExact(ar, rlm, sizeof(D3DRMMATRIX4D)))
+			{
+				bOk = FALSE;
+			}
+			else
+			{
+				for (int r = 0; r < 4; r++)
+					for (int col = 0; col < 4; col++)
+						rlm[r][col] = vwguard::SanitizeFloat(rlm[r][col], (r == col) ? 1.0f : 0.0f);
+				prlFrame->AddTransform( D3DRMCOMBINE_REPLACE, rlm );
+			}
+		}
+
+		if (bOk)
+		{
+			// read the velocity and rotation
+			D3DVECTOR rlvVelocity;
+			D3DVECTOR rlvAxis;
+			D3DVALUE	fTheta = 0.0f;
+			if (!ReadExact(ar, &rlvVelocity, sizeof(D3DVECTOR)) ||
+			    !ReadExact(ar, &rlvAxis, sizeof(D3DVECTOR)))
+			{
+				bOk = FALSE;
+			}
+			else
+			{
+				ar >> (float) fTheta;
+				rlvVelocity.x = vwguard::SanitizeFloat(rlvVelocity.x, 0.0f);
+				rlvVelocity.y = vwguard::SanitizeFloat(rlvVelocity.y, 0.0f);
+				rlvVelocity.z = vwguard::SanitizeFloat(rlvVelocity.z, 0.0f);
+				rlvAxis.x = vwguard::SanitizeFloat(rlvAxis.x, 0.0f);
+				rlvAxis.y = vwguard::SanitizeFloat(rlvAxis.y, 1.0f);
+				rlvAxis.z = vwguard::SanitizeFloat(rlvAxis.z, 0.0f);
+				fTheta = vwguard::SanitizeFloat(fTheta, 0.0f);
+				prlFrame->SetVelocity( prlfParent, rlvVelocity.x, rlvVelocity.y, rlvVelocity.z, FALSE );
+				prlFrame->SetRotation( prlfParent, rlvAxis.x, rlvAxis.y, rlvAxis.z, fTheta );
+			}
+		}
+
+		if (bOk)
+		{
+			// read out the visuals
+			ar >> (WORD) c;
+			int cVisual = c;
+			if (cVisual > vwguard::kWdbMaxVisualsPerFrame ||
+			    cVisual > vwguard::kWdbMaxTotalVisuals - limits.cTotalVisuals)
+			{
+				bOk = FALSE;
+			}
+			for( int iVisual=0; bOk && iVisual<cVisual; iVisual++ )
+			{
+				if (!ReadMesh( ar, prlFrame, cFrames, nPeriod, limits ))
+					bOk = FALSE;
+			}
+		}
+
+		if (bOk)
+		{
+			// collect light information
+			ar >> (WORD) c;
+			if( c != 0 )
+			{
+				int cLight = c;
+				if (cLight > vwguard::kWdbMaxLightsPerFrame ||
+				    cLight > vwguard::kWdbMaxTotalLights - limits.cTotalLights)
+				{
+					bOk = FALSE;
+				}
+				else
+				{
+					limits.cTotalLights += cLight;
+					prgLI = (LightInfo*)malloc( sizeof(LightInfo) * (size_t)cLight );
+					if (prgLI == NULL || !ReadExact(ar, prgLI, (UINT)(sizeof(LightInfo) * (size_t)cLight)))
+					{
+						bOk = FALSE;
+					}
+					for( int iLight=0; bOk && iLight<cLight; iLight++ )
+					{
+						if (prgLI[iLight].wLightType > vwguard::kWdbMaxLightType)
+						{
+							bOk = FALSE;
+							break;
+						}
+						IDirect3DRMLight *prll = NULL;
+						if (FAILED(pd3drm->CreateLight((D3DRMLIGHTTYPE) prgLI[iLight].wLightType,
+								  (D3DCOLOR) prgLI[iLight].dwColour,
+								  &prll)) || prll == NULL)
+						{
+							bOk = FALSE;
+							break;
+						}
+
+						prll->SetConstantAttenuation( vwguard::SanitizeFloat(prgLI[iLight].fConstantAttenuation, 1.0f) );
+						prll->SetLinearAttenuation( vwguard::SanitizeFloat(prgLI[iLight].fLinearAttenuation, 0.0f) );
+						prll->SetQuadraticAttenuation( vwguard::SanitizeFloat(prgLI[iLight].fQuadraticAttenuation, 0.0f) );
+						prll->SetPenumbra( vwguard::SanitizeFloat(prgLI[iLight].fPenumbra, 0.0f) );
+						prll->SetUmbra( vwguard::SanitizeFloat(prgLI[iLight].fUmbra, 0.0f) );
+
+						prlFrame->AddLight( prll );
+						prll->Release();
+					}
+					free( prgLI );
+					prgLI = NULL;
+				}
+			}
+		}
+
+		if (bOk)
+		{
+			// read the children
+			ar >> (WORD) c;
+			int cChildren = c;
+			if (cChildren > vwguard::kWdbMaxTotalFrames - limits.cTotalFrames)
+			{
+				bOk = FALSE;
+			}
+			for( int iChild=0; bOk && iChild<cChildren; iChild++ )
+			{
+				IDirect3DRMFrame *prlfChild = NULL;
+				if (FAILED(pd3drm->CreateFrame(prlFrame, &prlfChild)) || prlfChild == NULL)
+				{
+					bOk = FALSE;
+					break;
+				}
+				prlfChild->Release();
+				if (!ReadFrame( ar, prlfChild, iDepth + 1, limits ))
+					bOk = FALSE;
+			}
 		}
 	}
-
-	// read the transform
-	D3DRMMATRIX4D rlm;
-	ar.Read( rlm, sizeof(D3DRMMATRIX4D) );
-	prlFrame->AddTransform( D3DRMCOMBINE_REPLACE, rlm );
-
-	// read the velocity and rotation
-	D3DVECTOR rlvVelocity;
-	D3DVECTOR rlvAxis;
-	D3DVALUE	fTheta;
-	ar.Read( &rlvVelocity, sizeof(D3DVECTOR) ) ;
-	ar.Read( &rlvAxis, sizeof(D3DVECTOR) );
-	ar >> (float) fTheta;
-	prlFrame->SetVelocity( prlfParent, rlvVelocity.x, rlvVelocity.y, rlvVelocity.z, FALSE ); 
-	prlFrame->SetRotation( prlfParent, rlvAxis.x, rlvAxis.y, rlvAxis.z, fTheta );
-
-	// read out the visuals
-	int iVisual;
-	int cVisual;
-	ar >> (WORD) c;
-	cVisual = c;
-	// TRACE("ReadFrame: cVisual=%d\n", cVisual );
-	for( iVisual=0; iVisual<cVisual; iVisual++ )
+	CATCH_ALL(e)
 	{
-		ReadMesh( ar, prlFrame, cFrames, nPeriod );
+		bOk = FALSE;
 	}
+	END_CATCH_ALL
 
-
-	// collect light information
-	int iLight;
-	int cLight=0;
-	LightInfo *prgLI;
-	ar >> (WORD) c;
-	// TRACE("ReadFrame: cLight=%d\n", c );
-	if( c != 0 )
-	{
-		cLight = c;
-		prgLI = (LightInfo*)malloc( sizeof(LightInfo) * cLight );
-		ar.Read( prgLI, sizeof(LightInfo) * cLight );
-		for( iLight=0; iLight<cLight; iLight++ )
-		{
-			IDirect3DRMLight *prll;
-
-			pd3drm->CreateLight((D3DRMLIGHTTYPE) prgLI[iLight].wLightType, 
-							  (D3DCOLOR) prgLI[iLight].dwColour,
-							  &prll);
-
-			prll->SetConstantAttenuation( prgLI[iLight].fConstantAttenuation );
-			prll->SetLinearAttenuation( prgLI[iLight].fLinearAttenuation );
-			prll->SetQuadraticAttenuation( prgLI[iLight].fQuadraticAttenuation );
-			prll->SetPenumbra( prgLI[iLight].fPenumbra );
-			prll->SetUmbra( prgLI[iLight].fUmbra );
-
-			// add to scene
-			prlFrame->AddLight( prll );
-
-			// Release light interface.
-			VERIFY(prll->Release() == 1);
-		}
+	if (prgLI != NULL)
 		free( prgLI );
-	}
-
-	// read the children
-	int iChild;
-	int cChildren;
-	ar >> (WORD) c;
-	cChildren = c;
-	// TRACE("ReadFrame: cChildren=%d\n", cChildren );
-	for( iChild=0; iChild<cChildren; iChild++ )
-	{
-		IDirect3DRMFrame *prlfChild;
-
-		// Create the frame for the child.
-		pd3drm->CreateFrame(prlFrame, &prlfChild);
-		VERIFY(prlfChild->Release() == 1);
-		ReadFrame( ar, prlfChild );
-	}
-
-	// Release parent interface.
 	if (prlfParent != NULL)
-	{
-//		VERIFY(prlfParent->Release() == 1); 
 		prlfParent->Release();
-	}
 
-	// unbump
-	iDepth--;
+	return bOk;
 }
 
-void CWDBReader::ReadMesh( CArchive& ar, IDirect3DRMFrame* prlfParent, int cFrames, int nPeriod )
+BOOL CWDBReader::ReadMesh( CArchive& ar, IDirect3DRMFrame* prlfParent, int cFrames, int nPeriod, WDBReadLimits& limits )
 {
-	int				iVertex, cVertex=0;
-	D3DVECTOR		*prgVertex=NULL;
-	int				cNormal=0;
-	D3DVECTOR		*prgNormal=NULL;
-	int				iFace, cFace;
-	WORD			c;
-	BOOL			bHaveTexture;
-	IDirect3DRMMeshBuilder	*prlMeshBuilder;
+	if (prlfParent == NULL || ++limits.cTotalVisuals > vwguard::kWdbMaxTotalVisuals)
+		return FALSE;
 
-	// Create mesh builder object
-	pd3drm->CreateMeshBuilder( &prlMeshBuilder );
+	BOOL			bOk = TRUE;
+	int				iVertex, cVertex = 0;
+	D3DVECTOR		*prgVertex = NULL;
+	int				cNormal = 0;
+	D3DVECTOR		*prgNormal = NULL;
+	int				iFace, cFace = 0;
+	WORD			c = 0;
+	WORD			cFaceDataBytes = 0;
+	WORD			*pwFaceData = NULL;
+	ULONG			*pnFaceData = NULL;
+	D3DVALUE		*prgUV = NULL;
+	D3DCOLOR		*prgColour = NULL;
+	FaceInfo		*prgFaceInfo = NULL;
+	BOOL			bHaveTexture = FALSE;
+	IDirect3DRMMeshBuilder	*prlMeshBuilder = NULL;
+	IDirect3DRMFaceArray	*prlFaceArray = NULL;
 
-	// read vertex count and array
-	ar >> (WORD) c;
-	// TRACE("ReadMesh: cVertex=%d\n", c );
-	if( c != 0 )
+	TRY
 	{
-		cVertex = c;
-		prgVertex = (D3DVECTOR*)malloc( sizeof(D3DVECTOR)*cVertex );
-		ar.Read( prgVertex, sizeof(D3DVECTOR)*cVertex );
-	}
-
-	// read normals
-	ar >> (WORD) c;
-	// TRACE("ReadMesh: cNormal=%d\n", c );
-	if( c != 0 )
-	{
-		cNormal = c;
-		prgNormal = (D3DVECTOR*)malloc( sizeof(D3DVECTOR)*cNormal );
-		ar.Read( prgNormal, sizeof(D3DVECTOR)*cNormal );
-	}
-
-	// read face count
-	ar >> (WORD) c;
-	// TRACE("ReadMesh: cFace=%d\n", c );
-	cFace = c;
-
-	// read face data array size
-	WORD *pwFaceData;
-	ar >> (WORD) c;
-
-	// allocate array
-	pwFaceData = (WORD*)malloc( c );
-
-	// read array
-	ar.Read( pwFaceData, c );
-
-	// expand
-	WORD	*pw;
-	ULONG	*pnFaceData;
-	ULONG	*pn;
-
-	pnFaceData = (ULONG*)malloc( c * 2);
-	pw = pwFaceData;
-	pn = pnFaceData;
-	for(;;)
-	{
-		WORD cFaceVertex;
-
-		// get count of vertices in face
-		cFaceVertex = *pw++;
-
-		// copy
-		*pn++ = cFaceVertex;
-
-		// if zero, done
-		if( cFaceVertex == 0 )
-			break;
-
-		// copy data, expanding
-		for( iVertex=0; iVertex<cFaceVertex; iVertex++ )
+		if (FAILED(pd3drm->CreateMeshBuilder(&prlMeshBuilder)) || prlMeshBuilder == NULL)
 		{
-			// copy vertex index
-			*pn++ = *pw++;
-
-			// if normals present, copy that too
-			if( cNormal > 0 )
-				*pn++ = *pw++;
-		}
-	}
-
-	// create faces (AddFaces/D3DRM does not accept an empty mesh, and
-	// leaves prlFaceArray unset, so guard both)
-	IDirect3DRMFaceArray *prlFaceArray = NULL;
-	if( cVertex > 0 && cFace > 0 )
-	prlMeshBuilder->AddFaces(cVertex,
-							  prgVertex,
-							  cNormal,
-							  prgNormal,
-							  pnFaceData,
-							  &prlFaceArray);
-
-	// read color source flag
-	BYTE ch;
-	D3DRMCOLORSOURCE rlcs;
-
-	ar >> (BYTE) ch;
-	if( ch==1 )
-		rlcs = D3DRMCOLOR_FROMVERTEX;
-	else
-		rlcs = D3DRMCOLOR_FROMFACE;
-	prlMeshBuilder->SetColorSource( rlcs );
-
-		// read render quality flag
-	D3DRMRENDERQUALITY rq;
-				
-	ar >> (BYTE) ch;
-	switch (ch) {
-		case 0:
-			rq = D3DRMRENDER_WIREFRAME;
-			break;
-		case 1:
-			rq = D3DRMRENDER_UNLITFLAT;
-			break;
-		case 2:
-			rq = D3DRMRENDER_FLAT;
-			break;
-		case 3:
-			rq = D3DRMRENDER_GOURAUD;
-			break;
-		case 4:
-			rq = D3DRMRENDER_PHONG;
-			break;
-		default:
-			rq = D3DRMRENDER_GOURAUD;
-			break;
-	}
-	prlMeshBuilder->SetQuality(rq);
-
- 	// allocate UV and colour arrays
-	D3DVALUE *prgUV;
-	D3DCOLOR *prgColour;
-	prgUV = (D3DVALUE*)malloc( sizeof(D3DVALUE) * cVertex * 2 );
-	prgColour = (D3DCOLOR*)malloc( sizeof(D3DCOLOR) * cVertex );
-
-	// read
-	ar.Read( prgUV, sizeof(D3DVALUE) * cVertex * 2 );
-	ar.Read( prgColour, sizeof(D3DCOLOR) * cVertex );
-
-	// set vertex texel coords and colors
-	D3DVALUE *pUV;
-	D3DCOLOR *pColour;
-	pUV = prgUV;
-	pColour = prgColour;
-	for( iVertex=0; iVertex<cVertex; iVertex++ )
-	{
-		D3DVALUE u, v;
-
-		u = *pUV++;
-		v = *pUV++;
-		// NOTE: (mdm) we must mirror (negate) the v texture coordinates because
-		//  the wdb files write out texture coordinates bottom up, and
-		//  d3d wants them top down.
-		prlMeshBuilder->SetTextureCoordinates( iVertex, u, -v );
-		prlMeshBuilder->SetVertexColor( iVertex, *pColour++ );
-	}
-
-	// read the material list
-	CMatList listMat;
-	if( !listMat.Read(ar, cFrames, nPeriod, pInternetFileManager, pD2DRM) )
-	{
-		ASSERT(FALSE);
-		return;
-	}
-
-	// alloc face info
-	FaceInfo *prgFaceInfo;
-	prgFaceInfo = (FaceInfo*)malloc( sizeof(FaceInfo) * cFace );
-
-	// read
-	ar.Read( prgFaceInfo, sizeof(FaceInfo) * cFace );
-
-	// go through faces assigning colors, materials, topology and texture
-	bHaveTexture = FALSE;
-	for( iFace=0; iFace<cFace; iFace++ )
-	{
-		MatEntry mat;
-
-		if( !listMat.GetMaterial( prgFaceInfo[iFace].m_iMaterial, &mat ) )
-		{
-			ASSERT(FALSE);
-			return;
+			bOk = FALSE;
 		}
 
-		IDirect3DRMFace *prlFace;
-		if( !prlFaceArray )
-			break;
-		prlFaceArray->GetElement(iFace, &prlFace);
-		if( mat.m_prlt != NULL )
+		// read vertex count and array
+		if (bOk)
 		{
-			prlFace->SetTexture( mat.m_prlt );
-			bHaveTexture = TRUE;
+			ar >> (WORD) c;
+			if( c != 0 )
+			{
+				cVertex = c;
+				prgVertex = (D3DVECTOR*)malloc( sizeof(D3DVECTOR) * (size_t)cVertex );
+				if (prgVertex == NULL || !ReadExact(ar, prgVertex, (UINT)(sizeof(D3DVECTOR) * (size_t)cVertex)))
+					bOk = FALSE;
+				else
+				{
+					for (iVertex = 0; iVertex < cVertex; iVertex++)
+					{
+						prgVertex[iVertex].x = vwguard::SanitizeFloat(prgVertex[iVertex].x, 0.0f);
+						prgVertex[iVertex].y = vwguard::SanitizeFloat(prgVertex[iVertex].y, 0.0f);
+						prgVertex[iVertex].z = vwguard::SanitizeFloat(prgVertex[iVertex].z, 0.0f);
+					}
+				}
+			}
 		}
-		prlFace->SetColor( mat.m_rlc );
 
-		if( mat.m_prlm != NULL )
-			prlFace->SetMaterial( mat.m_prlm );
+		// read normals
+		if (bOk)
+		{
+			ar >> (WORD) c;
+			if( c != 0 )
+			{
+				cNormal = c;
+				prgNormal = (D3DVECTOR*)malloc( sizeof(D3DVECTOR) * (size_t)cNormal );
+				if (prgNormal == NULL || !ReadExact(ar, prgNormal, (UINT)(sizeof(D3DVECTOR) * (size_t)cNormal)))
+					bOk = FALSE;
+				else
+				{
+					for (int iNorm = 0; iNorm < cNormal; iNorm++)
+					{
+						prgNormal[iNorm].x = vwguard::SanitizeFloat(prgNormal[iNorm].x, 0.0f);
+						prgNormal[iNorm].y = vwguard::SanitizeFloat(prgNormal[iNorm].y, 1.0f);
+						prgNormal[iNorm].z = vwguard::SanitizeFloat(prgNormal[iNorm].z, 0.0f);
+					}
+				}
+			}
+		}
 
-		prlFace->SetTextureTopology(!!(prgFaceInfo[iFace].m_chProperties & ePropWrapU),
-									!!(prgFaceInfo[iFace].m_chProperties & ePropWrapV));
-		VERIFY(prlFace->Release() == 1);
+		// read face count and face data array size
+		if (bOk)
+		{
+			ar >> (WORD) c;
+			cFace = c;
+			ar >> (WORD) cFaceDataBytes;
+
+			if (cFace > 0 && (cVertex == 0 || cFaceDataBytes < 2 || (cFaceDataBytes & 1) != 0))
+			{
+				bOk = FALSE;
+			}
+			else if (cFaceDataBytes > 0)
+			{
+				if ((cFaceDataBytes & 1) != 0)
+				{
+					bOk = FALSE;
+				}
+				else
+				{
+					pwFaceData = (WORD*)malloc( (size_t)cFaceDataBytes );
+					size_t nLongCap = (size_t)(cFaceDataBytes / 2u) + 1u;
+					pnFaceData = (ULONG*)malloc( nLongCap * sizeof(ULONG) );
+					if (pwFaceData == NULL || pnFaceData == NULL || !ReadExact(ar, pwFaceData, cFaceDataBytes))
+					{
+						bOk = FALSE;
+					}
+					else if (!vwguard::ExpandAndValidateWdbFaceData(
+								pwFaceData, (uint32_t)cFaceDataBytes,
+								(uint32_t)cVertex, (uint32_t)cNormal, (uint32_t)cFace,
+								(uint32_t*)pnFaceData, nLongCap))
+					{
+						bOk = FALSE;
+					}
+				}
+			}
+		}
+
+		// create faces (AddFaces/D3DRM does not accept an empty mesh, and
+		// leaves prlFaceArray unset, so guard both)
+		if (bOk && cVertex > 0 && cFace > 0)
+		{
+			if (FAILED(prlMeshBuilder->AddFaces(cVertex,
+								  prgVertex,
+								  cNormal,
+								  prgNormal,
+								  pnFaceData,
+								  &prlFaceArray)) ||
+			    prlFaceArray == NULL ||
+			    prlFaceArray->GetSize() != (DWORD)cFace)
+			{
+				bOk = FALSE;
+			}
+		}
+
+		// read color source and render quality flags
+		if (bOk)
+		{
+			BYTE ch = 0;
+			ar >> (BYTE) ch;
+			D3DRMCOLORSOURCE rlcs = (ch == 1) ? D3DRMCOLOR_FROMVERTEX : D3DRMCOLOR_FROMFACE;
+			prlMeshBuilder->SetColorSource( rlcs );
+
+			D3DRMRENDERQUALITY rq;
+			ar >> (BYTE) ch;
+			switch (ch) {
+				case 0: rq = D3DRMRENDER_WIREFRAME; break;
+				case 1: rq = D3DRMRENDER_UNLITFLAT; break;
+				case 2: rq = D3DRMRENDER_FLAT; break;
+				case 3: rq = D3DRMRENDER_GOURAUD; break;
+				case 4: rq = D3DRMRENDER_PHONG; break;
+				default: rq = D3DRMRENDER_GOURAUD; break;
+			}
+			prlMeshBuilder->SetQuality(rq);
+		}
+
+		// allocate and read UV and colour arrays
+		if (bOk && cVertex > 0)
+		{
+			prgUV = (D3DVALUE*)malloc( sizeof(D3DVALUE) * (size_t)cVertex * 2u );
+			prgColour = (D3DCOLOR*)malloc( sizeof(D3DCOLOR) * (size_t)cVertex );
+			if (prgUV == NULL || prgColour == NULL ||
+			    !ReadExact(ar, prgUV, (UINT)(sizeof(D3DVALUE) * (size_t)cVertex * 2u)) ||
+			    !ReadExact(ar, prgColour, (UINT)(sizeof(D3DCOLOR) * (size_t)cVertex)))
+			{
+				bOk = FALSE;
+			}
+			else
+			{
+				D3DVALUE *pUV = prgUV;
+				D3DCOLOR *pColour = prgColour;
+				for( iVertex=0; iVertex<cVertex; iVertex++ )
+				{
+					D3DVALUE u = vwguard::SanitizeFloat(*pUV++, 0.0f);
+					D3DVALUE v = vwguard::SanitizeFloat(*pUV++, 0.0f);
+					prlMeshBuilder->SetTextureCoordinates( iVertex, u, -v );
+					prlMeshBuilder->SetVertexColor( iVertex, *pColour++ );
+				}
+			}
+		}
+
+		// read the material list
+		CMatList listMat;
+		if (bOk && !listMat.Read(ar, cFrames, nPeriod, pInternetFileManager, pD2DRM))
+		{
+			bOk = FALSE;
+		}
+
+		// alloc and read face info
+		if (bOk && cFace > 0)
+		{
+			prgFaceInfo = (FaceInfo*)malloc( sizeof(FaceInfo) * (size_t)cFace );
+			if (prgFaceInfo == NULL || !ReadExact(ar, prgFaceInfo, (UINT)(sizeof(FaceInfo) * (size_t)cFace)))
+			{
+				bOk = FALSE;
+			}
+			else
+			{
+				// go through faces assigning colors, materials, topology and texture
+				for( iFace=0; iFace<cFace; iFace++ )
+				{
+					MatEntry mat;
+					if( !listMat.GetMaterial( prgFaceInfo[iFace].m_iMaterial, &mat ) )
+					{
+						bOk = FALSE;
+						break;
+					}
+
+					IDirect3DRMFace *prlFace = NULL;
+					if( !prlFaceArray || FAILED(prlFaceArray->GetElement(iFace, &prlFace)) || prlFace == NULL )
+					{
+						bOk = FALSE;
+						break;
+					}
+					if( mat.m_prlt != NULL )
+					{
+						prlFace->SetTexture( mat.m_prlt );
+						bHaveTexture = TRUE;
+					}
+					prlFace->SetColor( mat.m_rlc );
+
+					if( mat.m_prlm != NULL )
+						prlFace->SetMaterial( mat.m_prlm );
+
+					prlFace->SetTextureTopology(!!(prgFaceInfo[iFace].m_chProperties & ePropWrapU),
+												!!(prgFaceInfo[iFace].m_chProperties & ePropWrapV));
+					prlFace->Release();
+				}
+			}
+		}
+
+		if (bOk)
+		{
+			if( bHaveTexture )
+				prlMeshBuilder->SetPerspective( TRUE );
+			prlfParent->AddVisual( prlMeshBuilder );
+		}
 	}
-
-	// if any texture, then turn on perspective correct
-	if( bHaveTexture )
+	CATCH_ALL(e)
 	{
-		prlMeshBuilder->SetPerspective( TRUE );
+		bOk = FALSE;
 	}
+	END_CATCH_ALL
 
-	// add the visual
-	prlfParent->AddVisual( prlMeshBuilder );
-
-	// Release face array interface and all it's faces.
-	if( prlFaceArray )
-		VERIFY(prlFaceArray->Release() == 0);
-	// Release mesh builder interface.
-	VERIFY(prlMeshBuilder->Release() == 1);
-
-	// free memory
+	// Release interfaces and free all buffers cleanly on every exit path
+	if( prlFaceArray != NULL )
+		prlFaceArray->Release();
+	if( prlMeshBuilder != NULL )
+		prlMeshBuilder->Release();
 	free( prgVertex );
 	free( prgNormal );
 	free( pwFaceData );
@@ -696,4 +804,6 @@ void CWDBReader::ReadMesh( CArchive& ar, IDirect3DRMFrame* prlfParent, int cFram
 	free( prgUV );
 	free( prgColour );
 	free( prgFaceInfo );
+
+	return bOk;
 }

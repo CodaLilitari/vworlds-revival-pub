@@ -16,6 +16,7 @@
 
 // V-Worlds optimized templates
 #include <vwtempl.h>
+#include <vw_wire_guard.h>
 
 EXTERN_C const CLSID CLSID_MarshallBuffer;
 EXTERN_C const CLSID CLSID_UnMarshallBuffer;
@@ -93,6 +94,8 @@ public:
 	STDMETHOD(get_Length)(DWORD* plval)
 	{
 		ASSERT(plval);
+		if (plval == NULL)
+			return E_POINTER;
 
 		// The IDL length is DWORD; saturate rather than wrap if a buffer
 		// ever reaches 4GB (impossible for a CMemFile on Win32 today).
@@ -122,6 +125,8 @@ public:
 	{
 		ASSERT(pbytes);
 		ASSERT(plval);
+		if (pbytes == NULL || plval == NULL)
+			return E_POINTER;
 
 		// if we've already detached the buffer, fail
 		if (m_pbytes)
@@ -209,6 +214,8 @@ public:
 	STDMETHOD(get_Length)(DWORD* plval)
 	{
 		ASSERT(plval);
+		if (plval == NULL)
+			return E_POINTER;
 
 		// The IDL length is DWORD; saturate rather than wrap if a buffer
 		// ever reaches 4GB (impossible for a CMemFile on Win32 today).
@@ -237,7 +244,15 @@ public:
 
 	STDMETHOD(Attach)(unsigned char* pbytes, DWORD lval)
 	{
-		ASSERT(pbytes);
+		if (lval > vwguard::kMarshBufMaxBytes)
+			return E_INVALIDARG;
+		if (lval > 0 && pbytes == NULL)
+			return E_INVALIDARG;
+		if (pbytes == NULL)
+		{
+			m_marshFile.SetLength(0);
+			return S_OK;
+		}
 
 		m_marshFile.Attach(pbytes, lval);
 
@@ -248,6 +263,13 @@ public:
 
 // IUnMarshallBuffer	
 private:
+	ULONGLONG RemainingBytes()
+	{
+		ULONGLONG ullLen = m_marshFile.GetLength();
+		ULONGLONG ullPos = m_marshFile.GetPosition();
+		return (ullPos <= ullLen) ? (ullLen - ullPos) : 0;
+	}
+
 	CMemFile m_marshFile;
 };
 

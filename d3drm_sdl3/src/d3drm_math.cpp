@@ -8,8 +8,8 @@
 namespace {
 
 inline float clamp01(float v) {
-    if (v < 0.0f) return 0.0f;
-    if (v > 1.0f) return 1.0f;
+    if (!std::isfinite(v) || v <= 0.0f) return 0.0f;
+    if (v >= 1.0f) return 1.0f;
     return v;
 }
 
@@ -97,7 +97,7 @@ D3DVALUE D3DRM_ABI_API D3DRMVectorModulus(LPD3DVECTOR v) {
 LPD3DVECTOR D3DRM_ABI_API D3DRMVectorNormalize(LPD3DVECTOR v) {
     if (!v) return nullptr;
     const float len = D3DRMVectorModulus(v);
-    if (len <= 1e-12f) {
+    if (!std::isfinite(len) || !(len > 1e-12f)) {
         v->x = 1.0f;
         v->y = 0.0f;
         v->z = 0.0f;
@@ -156,7 +156,7 @@ LPD3DRMQUATERNION D3DRM_ABI_API D3DRMQuaternionFromRotation(LPD3DRMQUATERNION qu
     if (!quat || !v) return nullptr;
     D3DVECTOR axis = *v;
     const float len = D3DRMVectorModulus(&axis);
-    if (len <= 1e-12f) {
+    if (!std::isfinite(len) || !(len > 1e-12f) || !std::isfinite(theta)) {
         quat->s = 1.0f;
         quat->v = { 0.0f, 0.0f, 0.0f };
         return quat;
@@ -193,26 +193,37 @@ LPD3DRMQUATERNION D3DRM_ABI_API D3DRMQuaternionSlerp(LPD3DRMQUATERNION q, LPD3DR
         bAdj.v.z = -bAdj.v.z;
     }
     float k0, k1;
+    if (!std::isfinite(cosTheta) || !std::isfinite(alpha)) {
+        *q = { 1.0f, { 0.0f, 0.0f, 0.0f } };
+        return q;
+    }
     if (cosTheta > 0.9995f) {
         k0 = 1.0f - alpha;
         k1 = alpha;
     } else {
-        const float theta = std::acos(std::min(1.0f, cosTheta));
+        const float theta = std::acos(std::max(0.0f, std::min(1.0f, cosTheta)));
         const float sinTheta = std::sin(theta);
-        k0 = std::sin((1.0f - alpha) * theta) / sinTheta;
-        k1 = std::sin(alpha * theta) / sinTheta;
+        if (!(sinTheta > 1e-12f)) {
+            k0 = 1.0f - alpha;
+            k1 = alpha;
+        } else {
+            k0 = std::sin((1.0f - alpha) * theta) / sinTheta;
+            k1 = std::sin(alpha * theta) / sinTheta;
+        }
     }
     q->s = k0 * a->s + k1 * bAdj.s;
     q->v.x = k0 * a->v.x + k1 * bAdj.v.x;
     q->v.y = k0 * a->v.y + k1 * bAdj.v.y;
     q->v.z = k0 * a->v.z + k1 * bAdj.v.z;
     const float norm = std::sqrt(q->s * q->s + q->v.x * q->v.x + q->v.y * q->v.y + q->v.z * q->v.z);
-    if (norm > 1e-12f) {
+    if (std::isfinite(norm) && norm > 1e-12f) {
         const float inv = 1.0f / norm;
         q->s *= inv;
         q->v.x *= inv;
         q->v.y *= inv;
         q->v.z *= inv;
+    } else {
+        *q = { 1.0f, { 0.0f, 0.0f, 0.0f } };
     }
     return q;
 }
@@ -224,7 +235,7 @@ void D3DRM_ABI_API D3DRMMatrixFromQuaternion(D3DRMMATRIX4D dmMat, LPD3DRMQUATERN
     float y = lpDqQuat->v.y;
     float z = lpDqQuat->v.z;
     const float lenSq = s * s + x * x + y * y + z * z;
-    if (lenSq > 1e-12f) {
+    if (std::isfinite(lenSq) && lenSq > 1e-12f) {
         const float inv = 1.0f / std::sqrt(lenSq);
         s *= inv; x *= inv; y *= inv; z *= inv;
     } else {

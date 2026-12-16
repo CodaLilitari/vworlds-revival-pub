@@ -8,6 +8,7 @@
 #include "stdafx.h"
 #include <vwobject.h>
 #include "worldobj.h"
+#include <vw_wire_guard.h>
 
 EXTERN_C const CLSID CLSID_Thing;
 EXTERN_C const CLSID CLSID_COMModule;
@@ -1105,7 +1106,9 @@ STDMETHODIMP CWorldObject::UnMarshallThing(IUnMarshallBuffer* pbuffer, IThing** 
 		break;
 
 	default:
-		ASSERT(0);
+		VWTRACE(m_pWorld, "VWOBJECT", VWT_ERROR, "CWorldObject::UnMarshallThing: unknown type code (%u)\n", (unsigned)ucType);
+		hr = VWOBJECT_E_INVALIDOBJECT;
+		break;
 	}
 
 ERROR_ENCOUNTERED:
@@ -1181,11 +1184,18 @@ STDMETHODIMP CWorldObject::UnMarshallDISPPARAMS(IUnMarshallBuffer* pbuffer, DISP
 	if (FAILED(hr))
 		goto ERROR_ENCOUNTERED;
 
+	if (paramcnt > vwguard::kMaxDispParamsArgs)
+	{
+		VWTRACE(m_pWorld, "VWOBJECT", VWT_ERROR, "CWorldObject::UnMarshallDISPPARAMS: param count %u exceeds cap\n", paramcnt);
+		hr = VWOBJECT_E_FILEREADERROR;
+		goto ERROR_ENCOUNTERED;
+	}
+
 #ifdef _DEBUG
-	VWTRACE(m_pWorld, "VWOBJECT", VWT_METHOD, "CWorldObject::UnMarshallDISPPARAMS: %d params\n", paramcnt);
+	VWTRACE(m_pWorld, "VWOBJECT", VWT_METHOD, "CWorldObject::UnMarshallDISPPARAMS: %u params\n", paramcnt);
 #endif
 
- 	hr = InitializeDISPPARAMS(pdispparams, paramcnt);
+ 	hr = InitializeDISPPARAMS(pdispparams, (int)paramcnt);
 	if (FAILED(hr))
 		goto ERROR_ENCOUNTERED;
 

@@ -10,6 +10,8 @@
 #include "..\vwcomm\commobj.h"
 #include "marshbuf.h"
 #include <io.h>
+#include <limits.h>
+#include <new>
 
 #define USE_ATOM_COMPRESSION
 
@@ -50,12 +52,19 @@ STDMETHODIMP CUnMarshallBufferObject::InterfaceSupportsErrorInfo(REFIID riid)
 //
 STDMETHODIMP CUnMarshallBufferObject::CopyTo(unsigned char* pbytes, DWORD lval)
 {
+	if (lval > vwguard::kMarshBufMaxBytes)
+		return E_INVALIDARG;
+	if (lval > 0 && pbytes == NULL)
+		return E_INVALIDARG;
+
 	try
 	{
-		// NOTE: begin writing at start
+		// NOTE: truncate any previous payload and begin writing at start
+		m_marshFile.SetLength(0);
 		m_marshFile.SeekToBegin();
 
-		m_marshFile.Write(pbytes, (UINT)lval);
+		if (lval > 0)
+			m_marshFile.Write(pbytes, (UINT)lval);
 
 		// NOTE: want to begin reading from buffer at start
 		m_marshFile.SeekToBegin();
@@ -72,6 +81,9 @@ STDMETHODIMP CUnMarshallBufferObject::CopyTo(unsigned char* pbytes, DWORD lval)
 
 STDMETHODIMP CUnMarshallBufferObject::get_ClassID(CLSID* pclsid)
 {
+	if (pclsid == NULL)
+		return E_POINTER;
+
 	HRESULT hr = S_OK;
 
 	// REVIEW: marshalling actual values should give better compression
@@ -99,24 +111,33 @@ STDMETHODIMP CUnMarshallBufferObject::get_ClassID(CLSID* pclsid)
 
 STDMETHODIMP CUnMarshallBufferObject::get_Byte(unsigned char* bval)
 {
+	if (bval == NULL)
+		return E_POINTER;
 	return get_Bytes(bval, sizeof(unsigned char));
 }
 
 STDMETHODIMP CUnMarshallBufferObject::get_Bytes(unsigned char* pbytes, long lval)
 {
+	if (lval < 0)
+		return E_INVALIDARG;
 	if (lval == 0)
 		return S_OK;
+	if (pbytes == NULL)
+		return E_POINTER;
+	if ((DWORD)lval > vwguard::kMarshBufMaxBytes)
+		return VWOBJECT_E_FILEREADERROR;
 
 	try
 	{
+		if ((ULONGLONG)(DWORD)lval > RemainingBytes())
+			return VWOBJECT_E_FILEREADERROR;
+
 		UINT nActual = 0;
 		nActual = m_marshFile.Read(pbytes, (UINT)lval);
 
-		ASSERT((int)nActual == lval);
-
-		if ((int)nActual != lval)
+		if (nActual != (UINT)lval)
 		{
-			TRACE("CUnMarshallBufferObject::get_Bytes: failed to read correct number of bytes, actual %d, requested %d\n", nActual, lval);
+			TRACE("CUnMarshallBufferObject::get_Bytes: failed to read correct number of bytes, actual %u, requested %ld\n", nActual, lval);
 			return VWOBJECT_E_FILEREADERROR;
 		}
 	}
@@ -183,14 +204,16 @@ STDMETHODIMP CUnMarshallBufferObject::get_String(BSTR* pbstr)
 	// well-known string - lookup in string map
 	else if (len < 0)
 	{
+		if (len == INT_MIN)
+			return VWOBJECT_E_FILEREADERROR;
+
 		int iAtom = -len;
 		CComBSTR bstr;
 
 		if (!CVWCommObject::m_stringMap.Lookup(iAtom, (CBSTRAdapt<CComBSTR>&)bstr))
 		{
-			hr = E_FAIL; // VWOBJECT_E_INVALIDATOM;
-			ASSERT(FALSE);
-			return hr;
+			TRACE("CUnMarshallBufferObject::get_String: unknown atom %d\n", iAtom);
+			return E_FAIL; // VWOBJECT_E_INVALIDATOM;
 		}
 
 //		TRACE("CUnMarshallBufferObject::get_String: atom %d, string %s\n", iAtom, CString(bstr));
@@ -200,15 +223,31 @@ STDMETHODIMP CUnMarshallBufferObject::get_String(BSTR* pbstr)
 #endif
 	else
 	{
-		BSTR bstr = ::SysAllocStringLen(NULL, len);  // the allocation null terminates this puppy
+		// Reject lengths beyond cap or exceeding remaining wire bytes
+		// (each encoded UTF-16 code unit takes at least 1 byte).
+		if (len < 0 ||
+		    (DWORD)len > vwguard::kMarshBufMaxStringChars ||
+		    (ULONGLONG)(DWORD)len > RemainingBytes())
+		{
+			return VWOBJECT_E_FILEREADERROR;
+		}
+
+		BSTR bstr = ::SysAllocStringLen(NULL, (UINT)len);  // the allocation null terminates this puppy
 
 		if (!bstr)
 			return E_OUTOFMEMORY; // mem allocation error
 
-		*pbstr = bstr;
+		for (int i = 0; i < len && SUCCEEDED(hr); i++)
+			hr = get_UShort(reinterpret_cast<unsigned short*>(&bstr[i]));
 
-		for (int i = 0; i< len && SUCCEEDED(hr); i++)
-			 hr = get_UShort(reinterpret_cast<unsigned short*>(&bstr[i]));
+		if (FAILED(hr))
+		{
+			::SysFreeString(bstr);
+			*pbstr = NULL;
+			return hr;
+		}
+
+		*pbstr = bstr;
 	}
 
 	return hr;
@@ -217,7 +256,7 @@ STDMETHODIMP CUnMarshallBufferObject::get_String(BSTR* pbstr)
 STDMETHODIMP CUnMarshallBufferObject::get_BLOB(BSTR* pblob)
 {
 	HRESULT hr = S_OK;
-	unsigned int len;
+	unsigned int len = 0;
 
 	ASSERT(pblob);
 	if (pblob == NULL)
@@ -226,6 +265,8 @@ STDMETHODIMP CUnMarshallBufferObject::get_BLOB(BSTR* pblob)
 		return E_POINTER;
 	}
 
+	*pblob = NULL;
+
 	hr = get_UInt(&len);
 	if (FAILED(hr))
 		return hr;
@@ -233,14 +274,23 @@ STDMETHODIMP CUnMarshallBufferObject::get_BLOB(BSTR* pblob)
 		*pblob = NULL;
 	else
 	{
-		*pblob = ::SysAllocStringByteLen(NULL, len); 
-	
-		if (!(*pblob))
-			return E_FAIL;
-		
-		hr = get_Bytes((unsigned char *)*pblob, len);
+		if (len > vwguard::kMarshBufMaxBlobBytes || (ULONGLONG)len > RemainingBytes())
+			return VWOBJECT_E_FILEREADERROR;
+
+		BSTR blob = ::SysAllocStringByteLen(NULL, len);
+
+		if (!blob)
+			return E_OUTOFMEMORY;
+
+		hr = get_Bytes((unsigned char *)blob, (long)len);
 		if (FAILED(hr))
+		{
+			::SysFreeString(blob);
+			*pblob = NULL;
 			return hr;
+		}
+
+		*pblob = blob;
 	}
 
 	return S_OK;
@@ -317,18 +367,22 @@ STDMETHODIMP CUnMarshallBufferObject::get_Short(short* psval)
 
 STDMETHODIMP CUnMarshallBufferObject::get_Float(float* pfval)
 {
+	if (pfval == NULL)
+		return E_POINTER;
 	return get_Bytes((unsigned char*)pfval, sizeof(float));
 }
 
 STDMETHODIMP CUnMarshallBufferObject::get_Double(double* pdval)
 {
+	if (pdval == NULL)
+		return E_POINTER;
 	return get_Bytes((unsigned char*)pdval, sizeof(double));
 }
 
 STDMETHODIMP CUnMarshallBufferObject::get_UInt(unsigned int* puival)
 {
 	HRESULT hr = S_OK;
-	unsigned char c;
+	unsigned char c = 0;
 
 	ASSERT(puival);
 	if (puival == NULL)
@@ -339,18 +393,29 @@ STDMETHODIMP CUnMarshallBufferObject::get_UInt(unsigned int* puival)
 
 	*puival = 0;
 
-	do {
+	unsigned int acc = 0;
+	for (unsigned int i = 0; i < vwguard::kMarshBufMaxVarUIntBytes; i++)
+	{
 		hr = get_Byte(&c);
-		*puival = (*puival << 7) + (c & 0x7F);
-	} while (c < 128 && SUCCEEDED(hr));
+		if (FAILED(hr))
+			return hr;
+		if (acc > (0xFFFFFFFFu >> 7))
+			return VWOBJECT_E_FILEREADERROR;
+		acc = (acc << 7) | (unsigned int)(c & 0x7Fu);
+		if (c >= 128)
+		{
+			*puival = acc;
+			return S_OK;
+		}
+	}
 
-	return hr;
+	return VWOBJECT_E_FILEREADERROR;
 }
 
 STDMETHODIMP CUnMarshallBufferObject::get_Int(int* pival)
 {
 	HRESULT hr = S_OK;
-	unsigned int uival;
+	unsigned int uival = 0;
 
 	ASSERT(pival);
 	if (pival == NULL)
@@ -365,12 +430,7 @@ STDMETHODIMP CUnMarshallBufferObject::get_Int(int* pival)
 	if (FAILED(hr))
 		return hr;
 
-	if (uival & 1) {
-		*pival = -(int)(uival >> 1);
-		if (*pival == 0)				// handle the extra, smallest negative number
-			*pival = 0x10000000;
-	} else
-		*pival = uival >> 1;
+	*pival = vwguard::DecodeZigZagInt32(uival);
 
 	return hr;
 }
@@ -422,6 +482,8 @@ STDMETHODIMP CMarshallBufferObject::put_Byte(unsigned char bval)
 
 	try
 	{
+		if (m_marshFile.GetPosition() >= vwguard::kMarshBufMaxBytes)
+			return E_OUTOFMEMORY;
 		m_marshFile.Write(&bval, sizeof(unsigned char));
 	}
 	catch (CFileException* e)
@@ -436,18 +498,27 @@ STDMETHODIMP CMarshallBufferObject::put_Byte(unsigned char bval)
 
 STDMETHODIMP CMarshallBufferObject::put_Bytes(unsigned char* pbytes, long lval)
 {
-	ASSERT(pbytes);
-	if (pbytes == NULL)
-	{
-		TRACE("CUnMarshallBufferObject::put_Bytes: incoming argument (unsigned char*) is NULL\n");
+	if (lval < 0)
 		return E_INVALIDARG;
-	}
-
 	if (lval == 0)
 		return S_OK;
 
+	ASSERT(pbytes);
+	if (pbytes == NULL)
+	{
+		TRACE("CMarshallBufferObject::put_Bytes: incoming argument (unsigned char*) is NULL\n");
+		return E_INVALIDARG;
+	}
+
+	if ((DWORD)lval > vwguard::kMarshBufMaxBytes)
+		return E_INVALIDARG;
+
 	try
 	{
+		ULONGLONG ullPos = m_marshFile.GetPosition();
+		if (ullPos > vwguard::kMarshBufMaxBytes ||
+		    (ULONGLONG)(DWORD)lval > vwguard::kMarshBufMaxBytes - ullPos)
+			return E_OUTOFMEMORY;
 		m_marshFile.Write(pbytes, (UINT)lval);
 	}
 	catch (CFileException* e)
@@ -469,7 +540,10 @@ STDMETHODIMP CMarshallBufferObject::put_String(BSTR bstr, VARIANT_BOOL bCompress
 {
 	HRESULT hr = S_OK;
 	int iAtom = 0;
-	int len = (bstr != NULL) ? ::SysStringLen(bstr) : 0;
+	UINT ulen = (bstr != NULL) ? ::SysStringLen(bstr) : 0;
+	if (ulen > vwguard::kMarshBufMaxStringChars)
+		return E_INVALIDARG;
+	int len = (int)ulen;
 
 	// NULL string or empty string
 	if (len == 0)
@@ -578,14 +652,7 @@ STDMETHODIMP CMarshallBufferObject::put_UInt(unsigned int uival)
 
 STDMETHODIMP CMarshallBufferObject::put_Int(int ival)
 {
-	unsigned int uival;
-
-	if (ival < 0)
-		uival = ((unsigned)(-ival) << 1) | 1;
-	else
-		uival = (unsigned)ival << 1;
-
-	return put_UInt(uival);
+	return put_UInt(vwguard::EncodeZigZagInt32(ival));
 }
 
 STDMETHODIMP CMarshallBufferObject::put_ULong(unsigned long ulval)
@@ -607,7 +674,9 @@ STDMETHODIMP CMarshallBufferObject::put_BLOB(BSTR blobval)
 	HRESULT hr;
 
 	// length
-	DWORD	len = ::SysStringByteLen(blobval);
+	DWORD	len = (blobval != NULL) ? ::SysStringByteLen(blobval) : 0;
+	if (len > vwguard::kMarshBufMaxBlobBytes)
+		return E_INVALIDARG;
 	hr = put_UInt(len);
 	if (FAILED(hr))
 		return hr;
@@ -620,19 +689,29 @@ STDMETHODIMP CMarshallBufferObject::put_BLOB(BSTR blobval)
 
 STDMETHODIMP CMarshallBufferObject::CopyFrom(unsigned char* pbytes, DWORD lval)
 {
+	if (lval == 0)
+		return S_OK;
+	if (pbytes == NULL)
+		return E_POINTER;
+
 	try
 	{
 		// NOTE: start copying at start
 		m_marshFile.SeekToBegin();
 
-		UINT nActual = 0;
-		nActual = m_marshFile.Read(pbytes, (UINT)lval);
+		if ((ULONGLONG)lval > m_marshFile.GetLength())
+		{
+			m_marshFile.SeekToBegin();
+			return VWOBJECT_E_FILEREADERROR;
+		}
 
-//		if (nActual != (UINT)lval)
-//			return VWOBJECT_E_FILEREADERROR;
+		UINT nActual = m_marshFile.Read(pbytes, (UINT)lval);
 
 		// NOTE: reset file ptr to beginning
 		m_marshFile.SeekToBegin();
+
+		if (nActual != (UINT)lval)
+			return VWOBJECT_E_FILEREADERROR;
 	}
 	catch (CFileException* e)
 	{
@@ -710,8 +789,26 @@ STDMETHODIMP CUnMarshallBufferObject::ReadFromDisk(BSTR bstrFilename)
 		goto ERROR_ENCOUNTERED;
 	}
 
+	// Validate length prefix against cap and actual remaining file size
+	{
+		ULONGLONG ullFileLen = file.GetLength();
+		if (lSize > vwguard::kMarshBufMaxBytes ||
+		    ullFileLen < sizeof(lSize) ||
+		    (ULONGLONG)lSize > ullFileLen - sizeof(lSize))
+		{
+			hr = VWOBJECT_E_FILEREADERROR;
+			goto ERROR_ENCOUNTERED;
+		}
+	}
+
+	if (lSize == 0)
+	{
+		hr = CopyTo(NULL, 0);
+		goto ERROR_ENCOUNTERED;
+	}
+
 	// allocate memory
-	pbuffer = new BYTE[lSize];
+	pbuffer = new (std::nothrow) BYTE[lSize];
 	if (pbuffer == NULL)
 	{
 		hr = E_OUTOFMEMORY;
@@ -793,20 +890,26 @@ STDMETHODIMP CMarshallBufferObject::WriteToDisk(BSTR bstrFilename)
 	}
 	lSize = (DWORD)ullLength;
 
-	// allocate memory
-	pbuffer = new BYTE[lSize];
-	if (pbuffer == NULL)
+	if (lSize > 0)
 	{
-		hr = VWOBJECT_E_FILEEXCEPTION;
-		goto ERROR_ENCOUNTERED;
-	}
+		// allocate memory
+		pbuffer = new (std::nothrow) BYTE[lSize];
+		if (pbuffer == NULL)
+		{
+			hr = E_OUTOFMEMORY;
+			goto ERROR_ENCOUNTERED;
+		}
 
-	// detach marshbuf so we can write it to disk
-	hr = CopyFrom(pbuffer, lSize);
+		// copy marshbuf so we can write it to disk
+		hr = CopyFrom(pbuffer, lSize);
+		if (FAILED(hr))
+			goto ERROR_ENCOUNTERED;
+	}
 
 	// write out the length of the buffer and the buffer itself
 	file.Write(&lSize, sizeof(lSize));
-	file.Write(pbuffer, lSize);
+	if (lSize > 0)
+		file.Write(pbuffer, lSize);
 
 ERROR_ENCOUNTERED:
 	if (pbuffer)

@@ -2,18 +2,65 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
 
 namespace d3drm {
 namespace {
+
+// Security caps against hostile/malformed .x inputs (generous above all real V-Worlds assets)
+constexpr size_t   kMaxXFileBytes         = 64u * 1024u * 1024u; // 64 MiB
+constexpr size_t   kMaxTokens             = 2u * 1024u * 1024u;  // 2M tokens
+constexpr size_t   kMaxStringLen          = 65536u;
+constexpr int      kMaxRecursionDepth     = 64;
+constexpr size_t   kMaxTotalFrames        = 16384u;
+constexpr size_t   kMaxTotalMeshes        = 16384u;
+constexpr size_t   kMaxVerticesPerMesh    = 500000u;
+constexpr size_t   kMaxTotalVertices      = 2000000u;
+constexpr size_t   kMaxFacesPerMesh       = 500000u;
+constexpr size_t   kMaxFaceVertices       = 1024u;
+constexpr size_t   kMaxTotalFaces         = 2000000u;
+constexpr size_t   kMaxNormalsPerMesh     = 500000u;
+constexpr size_t   kMaxUVsPerMesh         = 500000u;
+constexpr size_t   kMaxVertexColorsPerMesh = 500000u;
+constexpr size_t   kMaxMaterialsPerMesh   = 4096u;
+constexpr size_t   kMaxNamedEntries       = 16384u;
+constexpr size_t   kMaxAnimSets           = 1024u;
+constexpr size_t   kMaxAnimsPerSet        = 4096u;
+constexpr size_t   kMaxAnimKeys           = 100000u;
+constexpr size_t   kMaxAnimKeyValues      = 64u;
+constexpr size_t   kMaxFrameSearchNodes   = 65536u;
+
+inline float SanitizeFloat(float v, float fallback = 0.0f) {
+    return std::isfinite(v) ? v : fallback;
+}
+
+inline float DoubleToSafeFloat(double d, float fallback = 0.0f) {
+    if (!std::isfinite(d)) return fallback;
+    if (d > static_cast<double>(FLT_MAX)) return FLT_MAX;
+    if (d < -static_cast<double>(FLT_MAX)) return -FLT_MAX;
+    return static_cast<float>(d);
+}
+
+inline bool DoubleToSafeInt64(double d, int64_t& out) {
+    if (!std::isfinite(d)) return false;
+    // Stay strictly inside representable int64 range to prevent float-cast-overflow UB
+    constexpr double kLo = -9223372036854774784.0;
+    constexpr double kHi =  9223372036854774784.0;
+    if (d < kLo || d > kHi) return false;
+    out = static_cast<int64_t>(d);
+    return true;
+}
 
 std::string ToLower(const std::string& s) {
     std::string r = s;
@@ -32,7 +79,7 @@ bool ReadFileBytes(const char* filename, const std::string& searchPath, std::vec
         std::ifstream f(p, std::ios::binary | std::ios::ate);
         if (!f) return false;
         std::streamsize sz = f.tellg();
-        if (sz < 0) return false;
+        if (sz < 0 || static_cast<uint64_t>(sz) > kMaxXFileBytes) return false;
         f.seekg(0, std::ios::beg);
         out.resize(static_cast<size_t>(sz));
         if (sz > 0) {
@@ -69,7 +116,7 @@ bool LoadSourceBytes(Direct3DRMImpl* owner, LPVOID src, D3DRMLOADOPTIONS flags, 
     DWORD loc = flags & 0x0Fu;
     if (loc == D3DRMLOAD_FROMMEMORY) {
         auto* mem = static_cast<D3DRMLOADMEMORY*>(src);
-        if (!mem->lpMemory || mem->dSize == 0) return false;
+        if (!mem->lpMemory || mem->dSize == 0 || mem->dSize > kMaxXFileBytes) return false;
         const auto* bytes = static_cast<const uint8_t*>(mem->lpMemory);
         out.assign(bytes, bytes + mem->dSize);
         baseDir.clear();
@@ -111,9 +158,10 @@ struct TokenStream {
     size_t pos = 0;
 
     bool Eof() const { return pos >= toks.size(); }
+    size_t Remaining() const { return pos < toks.size() ? (toks.size() - pos) : 0u; }
     const Token& Peek(size_t offset = 0) const {
         static const Token kEof{};
-        if (pos + offset >= toks.size()) return kEof;
+        if (offset >= Remaining()) return kEof;
         return toks[pos + offset];
     }
     const Token& Next() {
@@ -137,22 +185,21 @@ struct TokenStream {
             return true;
         }
         if (t.kind == TokKind::Float) {
-            out = static_cast<int64_t>(t.fval);
             ++pos;
-            return true;
+            return DoubleToSafeInt64(t.fval, out);
         }
         return false;
     }
-    bool ReadFloat(float& out) {
+    bool ReadFloat(float& out, float fallback = 0.0f) {
         if (Eof()) return false;
         const Token& t = Peek();
         if (t.kind == TokKind::Float) {
-            out = static_cast<float>(t.fval);
+            out = DoubleToSafeFloat(t.fval, fallback);
             ++pos;
             return true;
         }
         if (t.kind == TokKind::Int) {
-            out = static_cast<float>(t.ival);
+            out = SanitizeFloat(static_cast<float>(t.ival), fallback);
             ++pos;
             return true;
         }
@@ -170,8 +217,11 @@ struct TokenStream {
         int depth = 1;
         while (!Eof() && depth > 0) {
             TokKind k = Next().kind;
-            if (k == TokKind::OpenBrace) ++depth;
-            else if (k == TokKind::CloseBrace) --depth;
+            if (k == TokKind::OpenBrace) {
+                if (depth < (std::numeric_limits<int>::max)()) ++depth;
+            } else if (k == TokKind::CloseBrace) {
+                --depth;
+            }
         }
     }
 };
@@ -202,14 +252,15 @@ inline double ReadF64LE(const uint8_t* p) {
 
 bool TokenizeBinaryX(const uint8_t* data, size_t size, bool float64, TokenStream& out) {
     size_t pos = 16;
-    while (pos + 2 <= size) {
+    while (size - pos >= 2u) {
+        if (out.toks.size() >= kMaxTokens) return false;
         uint16_t tok = ReadU16LE(data + pos);
         pos += 2;
         switch (tok) {
             case 1: { // TOKEN_NAME
-                if (pos + 4 > size) return false;
+                if (size - pos < 4u) return false;
                 uint32_t len = ReadU32LE(data + pos); pos += 4;
-                if (pos + len > size) return false;
+                if (len > kMaxStringLen || len > size - pos) return false;
                 Token t;
                 t.kind = TokKind::Name;
                 t.text.assign(reinterpret_cast<const char*>(data + pos), len);
@@ -218,9 +269,9 @@ bool TokenizeBinaryX(const uint8_t* data, size_t size, bool float64, TokenStream
                 break;
             }
             case 2: { // TOKEN_STRING
-                if (pos + 4 > size) return false;
+                if (size - pos < 4u) return false;
                 uint32_t len = ReadU32LE(data + pos); pos += 4;
-                if (pos + len + 2 > size) return false;
+                if (len > kMaxStringLen || len > size - pos || size - pos - len < 2u) return false;
                 Token t;
                 t.kind = TokKind::String;
                 t.text.assign(reinterpret_cast<const char*>(data + pos), len);
@@ -230,7 +281,7 @@ bool TokenizeBinaryX(const uint8_t* data, size_t size, bool float64, TokenStream
                 break;
             }
             case 3: { // TOKEN_INTEGER
-                if (pos + 4 > size) return false;
+                if (size - pos < 4u) return false;
                 int32_t v = static_cast<int32_t>(ReadU32LE(data + pos)); pos += 4;
                 Token t;
                 t.kind = TokKind::Int;
@@ -239,7 +290,7 @@ bool TokenizeBinaryX(const uint8_t* data, size_t size, bool float64, TokenStream
                 break;
             }
             case 5: { // TOKEN_GUID
-                if (pos + 16 > size) return false;
+                if (size - pos < 16u) return false;
                 pos += 16;
                 Token t;
                 t.kind = TokKind::Guid;
@@ -247,9 +298,10 @@ bool TokenizeBinaryX(const uint8_t* data, size_t size, bool float64, TokenStream
                 break;
             }
             case 6: { // TOKEN_INTEGER_LIST
-                if (pos + 4 > size) return false;
+                if (size - pos < 4u) return false;
                 uint32_t count = ReadU32LE(data + pos); pos += 4;
-                if (pos + static_cast<size_t>(count) * 4 > size) return false;
+                if (count > (size - pos) / 4u) return false;
+                if (count > kMaxTokens - out.toks.size()) return false;
                 out.toks.reserve(out.toks.size() + count);
                 for (uint32_t i = 0; i < count; ++i) {
                     int32_t v = static_cast<int32_t>(ReadU32LE(data + pos));
@@ -262,15 +314,17 @@ bool TokenizeBinaryX(const uint8_t* data, size_t size, bool float64, TokenStream
                 break;
             }
             case 7: { // TOKEN_FLOAT_LIST
-                if (pos + 4 > size) return false;
+                if (size - pos < 4u) return false;
                 uint32_t count = ReadU32LE(data + pos); pos += 4;
-                size_t elemSz = float64 ? 8 : 4;
-                if (pos + static_cast<size_t>(count) * elemSz > size) return false;
+                size_t elemSz = float64 ? 8u : 4u;
+                if (count > (size - pos) / elemSz) return false;
+                if (count > kMaxTokens - out.toks.size()) return false;
                 out.toks.reserve(out.toks.size() + count);
                 for (uint32_t i = 0; i < count; ++i) {
                     Token t;
                     t.kind = TokKind::Float;
-                    t.fval = float64 ? ReadF64LE(data + pos) : static_cast<double>(ReadF32LE(data + pos));
+                    double d = float64 ? ReadF64LE(data + pos) : static_cast<double>(ReadF32LE(data + pos));
+                    t.fval = std::isfinite(d) ? d : 0.0;
                     pos += elemSz;
                     out.toks.push_back(t);
                 }
@@ -311,6 +365,7 @@ bool TokenizeTextX(const uint8_t* data, size_t size, size_t startPos, TokenStrea
     const char* s = reinterpret_cast<const char*>(data);
     size_t pos = startPos;
     while (pos < size) {
+        if (out.toks.size() >= kMaxTokens) return false;
         char c = s[pos];
         // Whitespace and separators
         if (std::isspace(static_cast<unsigned char>(c)) || c == ';' || c == ',' || c == '[' || c == ']' || c == '(' || c == ')') {
@@ -338,7 +393,10 @@ bool TokenizeTextX(const uint8_t* data, size_t size, size_t startPos, TokenStrea
         // GUID <...>
         if (c == '<') {
             size_t end = pos + 1;
-            while (end < size && s[end] != '>') ++end;
+            while (end < size && s[end] != '>') {
+                if (end - pos > kMaxStringLen) return false;
+                ++end;
+            }
             if (end < size) ++end;
             Token t;
             t.kind = TokKind::Guid;
@@ -352,6 +410,7 @@ bool TokenizeTextX(const uint8_t* data, size_t size, size_t startPos, TokenStrea
             ++pos;
             std::string val;
             while (pos < size && s[pos] != '"') {
+                if (val.size() >= kMaxStringLen) return false;
                 if (s[pos] == '\\' && pos + 1 < size) {
                     ++pos;
                     val.push_back(s[pos++]);
@@ -385,14 +444,18 @@ bool TokenizeTextX(const uint8_t* data, size_t size, size_t startPos, TokenStrea
                 if (pos < size && (s[pos] == '+' || s[pos] == '-')) ++pos;
                 while (pos < size && std::isdigit(static_cast<unsigned char>(s[pos]))) ++pos;
             }
+            if (pos - start > 128u) return false;
             std::string numStr(s + start, pos - start);
             Token t;
+            errno = 0;
             if (isFloat) {
                 t.kind = TokKind::Float;
-                t.fval = std::strtod(numStr.c_str(), nullptr);
+                double d = std::strtod(numStr.c_str(), nullptr);
+                t.fval = std::isfinite(d) ? d : 0.0;
             } else {
                 t.kind = TokKind::Int;
-                t.ival = std::strtoll(numStr.c_str(), nullptr, 10);
+                long long v = std::strtoll(numStr.c_str(), nullptr, 10);
+                t.ival = (errno == ERANGE) ? 0 : static_cast<int64_t>(v);
             }
             out.toks.push_back(t);
             continue;
@@ -403,6 +466,7 @@ bool TokenizeTextX(const uint8_t* data, size_t size, size_t startPos, TokenStrea
             while (pos < size) {
                 char ch = s[pos];
                 if (std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-' || ch == '.') {
+                    if (pos - start >= kMaxStringLen) return false;
                     ++pos;
                 } else {
                     break;
@@ -483,6 +547,12 @@ struct XParserContext {
     std::vector<AnimationSetImpl*> topAnimSets;    // owning AddRef
     std::vector<TextureImpl*> loadedTextures;      // temporary refs
 
+    size_t totalFrames_   = 0;
+    size_t totalMeshes_   = 0;
+    size_t totalVertices_ = 0;
+    size_t totalFaces_    = 0;
+    size_t totalAnimSets_ = 0;
+
     ~XParserContext() {
         for (auto* f : topFrames) f->BaseRelease();
         for (auto* m : topMeshes) m->BaseRelease();
@@ -530,10 +600,10 @@ struct XParserContext {
         float power = 0;
         float sr = 0, sg = 0, sb = 0;
         float er = 0, eg = 0, eb = 0;
-        ts.ReadFloat(r); ts.ReadFloat(g); ts.ReadFloat(b); ts.ReadFloat(a);
-        ts.ReadFloat(power);
-        ts.ReadFloat(sr); ts.ReadFloat(sg); ts.ReadFloat(sb);
-        ts.ReadFloat(er); ts.ReadFloat(eg); ts.ReadFloat(eb);
+        ts.ReadFloat(r, 1.0f); ts.ReadFloat(g, 1.0f); ts.ReadFloat(b, 1.0f); ts.ReadFloat(a, 1.0f);
+        ts.ReadFloat(power, 0.0f);
+        ts.ReadFloat(sr, 0.0f); ts.ReadFloat(sg, 0.0f); ts.ReadFloat(sb, 0.0f);
+        ts.ReadFloat(er, 0.0f); ts.ReadFloat(eg, 0.0f); ts.ReadFloat(eb, 0.0f);
 
         out.name = objName;
         out.faceColor = D3DRMCreateColorRGBA(r, g, b, a);
@@ -574,7 +644,7 @@ struct XParserContext {
         }
         ts.Match(TokKind::CloseBrace);
 
-        if (!objName.empty()) {
+        if (!objName.empty() && namedMaterials.size() < kMaxNamedEntries) {
             namedMaterials[objName] = out;
             namedMaterials[ToLower(objName)] = out;
         }
@@ -584,42 +654,77 @@ struct XParserContext {
     MeshBuilderImpl* ParseMeshBlock(const std::string& objName) {
         // Assumes OpenBrace already consumed
         SkipOptionalGuid();
-        int64_t nVerts = 0;
-        if (!ts.ReadInt(nVerts) || nVerts < 0) {
+        if (totalMeshes_ >= kMaxTotalMeshes) {
             ts.SkipBalancedBlock();
             return nullptr;
         }
+        int64_t nVerts = 0;
+        if (!ts.ReadInt(nVerts) || nVerts < 0 ||
+            static_cast<uint64_t>(nVerts) > kMaxVerticesPerMesh ||
+            static_cast<uint64_t>(nVerts) > kMaxTotalVertices - totalVertices_) {
+            ts.SkipBalancedBlock();
+            return nullptr;
+        }
+        ++totalMeshes_;
         auto* mb = new MeshBuilderImpl(owner);
         if (!objName.empty()) mb->ObjSetName(objName.c_str());
-        mb->vertices_.reserve(static_cast<size_t>(nVerts));
-        mb->uvs_.resize(static_cast<size_t>(nVerts), { 0.0f, 0.0f });
-        mb->vertexColors_.resize(static_cast<size_t>(nVerts), 0xFFFFFFFFu);
+
+        const size_t reserveVerts = std::min<size_t>(static_cast<size_t>(nVerts), ts.Remaining() / 3u);
+        mb->vertices_.reserve(reserveVerts);
 
         for (int64_t i = 0; i < nVerts; ++i) {
             float x = 0, y = 0, z = 0;
-            ts.ReadFloat(x); ts.ReadFloat(y); ts.ReadFloat(z);
+            if (!ts.ReadFloat(x) || !ts.ReadFloat(y) || !ts.ReadFloat(z)) break;
             mb->vertices_.push_back({ x, y, z });
         }
+        totalVertices_ += mb->vertices_.size();
+        mb->uvs_.resize(mb->vertices_.size(), { 0.0f, 0.0f });
+        mb->vertexColors_.resize(mb->vertices_.size(), 0xFFFFFFFFu);
 
         int64_t nFaces = 0;
-        ts.ReadInt(nFaces);
-        if (nFaces < 0) nFaces = 0;
-        mb->faces_.reserve(static_cast<size_t>(nFaces));
+        if (!ts.ReadInt(nFaces) || nFaces < 0) {
+            nFaces = 0;
+        }
+        if (static_cast<uint64_t>(nFaces) > kMaxFacesPerMesh) {
+            nFaces = static_cast<int64_t>(kMaxFacesPerMesh);
+        }
+        if (static_cast<uint64_t>(nFaces) > kMaxTotalFaces - totalFaces_) {
+            nFaces = static_cast<int64_t>(kMaxTotalFaces - totalFaces_);
+        }
+        const size_t reserveFaces = std::min<size_t>(static_cast<size_t>(nFaces), ts.Remaining());
+        mb->faces_.reserve(reserveFaces);
 
         for (int64_t f = 0; f < nFaces; ++f) {
             int64_t nIdx = 0;
             if (!ts.ReadInt(nIdx) || nIdx < 0) break;
+            if (static_cast<uint64_t>(nIdx) > kMaxFaceVertices ||
+                static_cast<uint64_t>(nIdx) > ts.Remaining()) {
+                break;
+            }
             auto* face = new FaceImpl(owner, mb);
             face->vIndices_.reserve(static_cast<size_t>(nIdx));
             face->nIndices_.reserve(static_cast<size_t>(nIdx));
+            bool faceValid = true;
             for (int64_t k = 0; k < nIdx; ++k) {
                 int64_t vi = 0;
-                ts.ReadInt(vi);
-                if (vi < 0) vi = 0;
+                if (!ts.ReadInt(vi)) {
+                    faceValid = false;
+                    break;
+                }
+                if (vi < 0 || static_cast<uint64_t>(vi) >= mb->vertices_.size()) {
+                    faceValid = false;
+                    continue;
+                }
                 face->vIndices_.push_back(static_cast<DWORD>(vi));
                 face->nIndices_.push_back(UINT32_MAX);
             }
-            mb->faces_.push_back(face);
+            if (faceValid) {
+                mb->faces_.push_back(face);
+                ++totalFaces_;
+            } else {
+                face->builder_ = nullptr;
+                face->BaseRelease();
+            }
         }
 
         // Parse child data objects inside Mesh { ... }
@@ -633,28 +738,34 @@ struct XParserContext {
                 if (subType == "meshnormals") {
                     SkipOptionalGuid();
                     int64_t nNorms = 0;
-                    ts.ReadInt(nNorms);
-                    if (nNorms > 0) {
+                    if (ts.ReadInt(nNorms) && nNorms > 0 &&
+                        static_cast<uint64_t>(nNorms) <= kMaxNormalsPerMesh) {
                         mb->normals_.clear();
-                        mb->normals_.reserve(static_cast<size_t>(nNorms));
+                        mb->normals_.reserve(std::min<size_t>(static_cast<size_t>(nNorms), ts.Remaining() / 3u));
                         for (int64_t i = 0; i < nNorms; ++i) {
                             float nx = 0, ny = 1, nz = 0;
-                            ts.ReadFloat(nx); ts.ReadFloat(ny); ts.ReadFloat(nz);
+                            if (!ts.ReadFloat(nx, 0.0f) || !ts.ReadFloat(ny, 1.0f) || !ts.ReadFloat(nz, 0.0f)) break;
                             mb->normals_.push_back({ nx, ny, nz });
                         }
                     }
                     int64_t nFaceNorms = 0;
-                    ts.ReadInt(nFaceNorms);
-                    for (int64_t f = 0; f < nFaceNorms; ++f) {
-                        int64_t cnt = 0;
-                        if (!ts.ReadInt(cnt) || cnt < 0) break;
-                        for (int64_t k = 0; k < cnt; ++k) {
-                            int64_t ni = 0;
-                            ts.ReadInt(ni);
-                            if (f < static_cast<int64_t>(mb->faces_.size()) &&
-                                k < static_cast<int64_t>(mb->faces_[f]->nIndices_.size()) &&
-                                ni >= 0) {
-                                mb->faces_[f]->nIndices_[k] = static_cast<DWORD>(ni);
+                    if (ts.ReadInt(nFaceNorms) && nFaceNorms > 0 &&
+                        static_cast<uint64_t>(nFaceNorms) <= kMaxFacesPerMesh) {
+                        for (int64_t f = 0; f < nFaceNorms; ++f) {
+                            int64_t cnt = 0;
+                            if (!ts.ReadInt(cnt) || cnt < 0 ||
+                                static_cast<uint64_t>(cnt) > kMaxFaceVertices ||
+                                static_cast<uint64_t>(cnt) > ts.Remaining()) {
+                                break;
+                            }
+                            for (int64_t k = 0; k < cnt; ++k) {
+                                int64_t ni = 0;
+                                if (!ts.ReadInt(ni)) break;
+                                if (f < static_cast<int64_t>(mb->faces_.size()) &&
+                                    k < static_cast<int64_t>(mb->faces_[static_cast<size_t>(f)]->nIndices_.size()) &&
+                                    ni >= 0 && static_cast<uint64_t>(ni) < mb->normals_.size()) {
+                                    mb->faces_[static_cast<size_t>(f)]->nIndices_[static_cast<size_t>(k)] = static_cast<DWORD>(ni);
+                                }
                             }
                         }
                     }
@@ -662,30 +773,37 @@ struct XParserContext {
                 } else if (subType == "meshtexturecoords") {
                     SkipOptionalGuid();
                     int64_t nCoords = 0;
-                    ts.ReadInt(nCoords);
-                    if (nCoords > 0) {
-                        if (static_cast<size_t>(nCoords) > mb->uvs_.size()) {
-                            mb->uvs_.resize(static_cast<size_t>(nCoords), { 0.0f, 0.0f });
+                    if (ts.ReadInt(nCoords) && nCoords > 0 &&
+                        static_cast<uint64_t>(nCoords) <= kMaxUVsPerMesh) {
+                        const size_t maxReadable = std::min<size_t>(static_cast<size_t>(nCoords), ts.Remaining() / 2u);
+                        if (maxReadable > mb->uvs_.size()) {
+                            mb->uvs_.resize(maxReadable, { 0.0f, 0.0f });
                         }
-                        for (int64_t i = 0; i < nCoords; ++i) {
+                        for (size_t i = 0; i < maxReadable; ++i) {
                             float u = 0, v = 0;
-                            ts.ReadFloat(u); ts.ReadFloat(v);
-                            mb->uvs_[static_cast<size_t>(i)] = { u, v };
+                            if (!ts.ReadFloat(u) || !ts.ReadFloat(v)) break;
+                            mb->uvs_[i] = { u, v };
                         }
                     }
                     ts.SkipBalancedBlock();
                 } else if (subType == "meshvertexcolors") {
                     SkipOptionalGuid();
                     int64_t nCols = 0;
-                    ts.ReadInt(nCols);
-                    mb->colorSource_ = D3DRMCOLOR_FROMVERTEX;
-                    for (int64_t i = 0; i < nCols; ++i) {
-                        int64_t idx = 0;
-                        float r = 1, g = 1, b = 1, a = 1;
-                        ts.ReadInt(idx);
-                        ts.ReadFloat(r); ts.ReadFloat(g); ts.ReadFloat(b); ts.ReadFloat(a);
-                        if (idx >= 0 && static_cast<size_t>(idx) < mb->vertexColors_.size()) {
-                            mb->vertexColors_[static_cast<size_t>(idx)] = D3DRMCreateColorRGBA(r, g, b, a);
+                    if (ts.ReadInt(nCols) && nCols > 0 &&
+                        static_cast<uint64_t>(nCols) <= kMaxVertexColorsPerMesh) {
+                        mb->colorSource_ = D3DRMCOLOR_FROMVERTEX;
+                        const size_t maxReadable = std::min<size_t>(static_cast<size_t>(nCols), ts.Remaining() / 5u);
+                        for (size_t i = 0; i < maxReadable; ++i) {
+                            int64_t idx = 0;
+                            float r = 1, g = 1, b = 1, a = 1;
+                            if (!ts.ReadInt(idx) ||
+                                !ts.ReadFloat(r, 1.0f) || !ts.ReadFloat(g, 1.0f) ||
+                                !ts.ReadFloat(b, 1.0f) || !ts.ReadFloat(a, 1.0f)) {
+                                break;
+                            }
+                            if (idx >= 0 && static_cast<uint64_t>(idx) < mb->vertexColors_.size()) {
+                                mb->vertexColors_[static_cast<size_t>(idx)] = D3DRMCreateColorRGBA(r, g, b, a);
+                            }
                         }
                     }
                     ts.SkipBalancedBlock();
@@ -695,11 +813,12 @@ struct XParserContext {
                     ts.ReadInt(nMats);
                     ts.ReadInt(nFaceIdx);
                     std::vector<int64_t> faceMatIdx;
-                    if (nFaceIdx > 0) {
-                        faceMatIdx.reserve(static_cast<size_t>(nFaceIdx));
-                        for (int64_t i = 0; i < nFaceIdx; ++i) {
+                    if (nFaceIdx > 0 && static_cast<uint64_t>(nFaceIdx) <= kMaxFacesPerMesh) {
+                        const size_t maxReadable = std::min<size_t>(static_cast<size_t>(nFaceIdx), ts.Remaining());
+                        faceMatIdx.reserve(maxReadable);
+                        for (size_t i = 0; i < maxReadable; ++i) {
                             int64_t mi = 0;
-                            ts.ReadInt(mi);
+                            if (!ts.ReadInt(mi)) break;
                             faceMatIdx.push_back(mi);
                         }
                     }
@@ -710,7 +829,7 @@ struct XParserContext {
                             std::string mName;
                             if (ts.Peek().kind == TokKind::Name) mName = ts.Next().text;
                             if (ts.Match(TokKind::OpenBrace)) {
-                                if (mType == "material") {
+                                if (mType == "material" && mats.size() < kMaxMaterialsPerMesh) {
                                     ParsedMaterial pm;
                                     ParseMaterialBlock(mName, pm);
                                     mats.push_back(std::move(pm));
@@ -723,12 +842,14 @@ struct XParserContext {
                             std::string refName;
                             if (ts.Peek().kind == TokKind::Name) refName = ts.Next().text;
                             ts.SkipBalancedBlock();
-                            auto it = namedMaterials.find(refName);
-                            if (it == namedMaterials.end()) it = namedMaterials.find(ToLower(refName));
-                            if (it != namedMaterials.end()) {
-                                mats.push_back(it->second);
-                            } else {
-                                mats.emplace_back();
+                            if (mats.size() < kMaxMaterialsPerMesh) {
+                                auto it = namedMaterials.find(refName);
+                                if (it == namedMaterials.end()) it = namedMaterials.find(ToLower(refName));
+                                if (it != namedMaterials.end()) {
+                                    mats.push_back(it->second);
+                                } else {
+                                    mats.emplace_back();
+                                }
                             }
                         } else {
                             ts.Next();
@@ -741,7 +862,7 @@ struct XParserContext {
                         int64_t mi = 0;
                         if (fi < faceMatIdx.size()) mi = faceMatIdx[fi];
                         else if (!faceMatIdx.empty()) mi = faceMatIdx.back();
-                        if (mi >= 0 && static_cast<size_t>(mi) < mats.size()) {
+                        if (mi >= 0 && static_cast<uint64_t>(mi) < mats.size()) {
                             const auto& pm = mats[static_cast<size_t>(mi)];
                             FaceImpl* face = mb->faces_[fi];
                             face->color_ = pm.faceColor;
@@ -771,14 +892,21 @@ struct XParserContext {
         return mb;
     }
 
-    FrameImpl* ParseFrameBlock(const std::string& objName, FrameImpl* parent) {
+    FrameImpl* ParseFrameBlock(const std::string& objName, FrameImpl* parent, int depth) {
         // Assumes OpenBrace already consumed
         SkipOptionalGuid();
+        if (depth >= kMaxRecursionDepth || totalFrames_ >= kMaxTotalFrames) {
+            ts.SkipBalancedBlock();
+            return nullptr;
+        }
+        ++totalFrames_;
         auto* frame = new FrameImpl(owner, parent);
         if (!objName.empty()) {
             frame->ObjSetName(objName.c_str());
-            namedFrames[objName] = frame;
-            namedFrames[ToLower(objName)] = frame;
+            if (namedFrames.size() < kMaxNamedEntries) {
+                namedFrames[objName] = frame;
+                namedFrames[ToLower(objName)] = frame;
+            }
         }
 
         while (!ts.Eof() && ts.Peek().kind != TokKind::CloseBrace) {
@@ -793,15 +921,16 @@ struct XParserContext {
                     Mat4 m = Mat4::Identity();
                     for (int r = 0; r < 4; ++r) {
                         for (int c = 0; c < 4; ++c) {
-                            float v = (r == c) ? 1.0f : 0.0f;
-                            ts.ReadFloat(v);
+                            float fallback = (r == c) ? 1.0f : 0.0f;
+                            float v = fallback;
+                            ts.ReadFloat(v, fallback);
                             m.m[r][c] = v;
                         }
                     }
                     frame->SetLocalMatrix(m);
                     ts.SkipBalancedBlock();
                 } else if (subType == "frame") {
-                    FrameImpl* child = ParseFrameBlock(subName, frame);
+                    FrameImpl* child = ParseFrameBlock(subName, frame, depth + 1);
                     if (child) child->BaseRelease(); // parent holds ref via FrameImpl ctor
                 } else if (subType == "mesh") {
                     MeshBuilderImpl* mb = ParseMeshBlock(subName);
@@ -848,31 +977,43 @@ struct XParserContext {
                 if (subType == "animationkey") {
                     SkipOptionalGuid();
                     int64_t keyType = 0, nKeys = 0;
-                    ts.ReadInt(keyType);
-                    ts.ReadInt(nKeys);
-                    for (int64_t k = 0; k < nKeys; ++k) {
-                        int64_t t = 0, nVals = 0;
-                        if (!ts.ReadInt(t)) break;
-                        if (!ts.ReadInt(nVals) || nVals < 0) break;
-                        std::vector<float> vals(static_cast<size_t>(nVals), 0.0f);
-                        for (int64_t j = 0; j < nVals; ++j) ts.ReadFloat(vals[static_cast<size_t>(j)]);
-                        D3DVALUE timeVal = static_cast<D3DVALUE>(t);
-                        if (keyType == 0 && vals.size() >= 4) {
-                            // Rotation quaternion (w, x, y, z)
-                            D3DRMQUATERNION q;
-                            q.s = vals[0];
-                            q.v = { vals[1], vals[2], vals[3] };
-                            anim->AddRotateKey(timeVal, &q);
-                        } else if (keyType == 1 && vals.size() >= 3) {
-                            anim->AddScaleKey(timeVal, vals[0], vals[1], vals[2]);
-                        } else if (keyType == 2 && vals.size() >= 3) {
-                            anim->AddPositionKey(timeVal, vals[0], vals[1], vals[2]);
-                        } else if ((keyType == 3 || keyType == 4) && vals.size() >= 16) {
-                            Mat4 m;
-                            for (int r = 0; r < 4; ++r)
-                                for (int c = 0; c < 4; ++c)
-                                    m.m[r][c] = vals[r * 4 + c];
-                            anim->AddMatrixKey(timeVal, m);
+                    if (ts.ReadInt(keyType) && ts.ReadInt(nKeys) &&
+                        nKeys > 0 && static_cast<uint64_t>(nKeys) <= kMaxAnimKeys) {
+                        for (int64_t k = 0; k < nKeys; ++k) {
+                            int64_t t = 0, nVals = 0;
+                            if (!ts.ReadInt(t)) break;
+                            if (!ts.ReadInt(nVals) || nVals < 0 ||
+                                static_cast<uint64_t>(nVals) > kMaxAnimKeyValues ||
+                                static_cast<uint64_t>(nVals) > ts.Remaining()) {
+                                break;
+                            }
+                            std::vector<float> vals(static_cast<size_t>(nVals), 0.0f);
+                            bool okVals = true;
+                            for (int64_t j = 0; j < nVals; ++j) {
+                                if (!ts.ReadFloat(vals[static_cast<size_t>(j)])) {
+                                    okVals = false;
+                                    break;
+                                }
+                            }
+                            if (!okVals) break;
+                            D3DVALUE timeVal = SanitizeFloat(static_cast<D3DVALUE>(t));
+                            if (keyType == 0 && vals.size() >= 4) {
+                                // Rotation quaternion (w, x, y, z)
+                                D3DRMQUATERNION q;
+                                q.s = vals[0];
+                                q.v = { vals[1], vals[2], vals[3] };
+                                anim->AddRotateKey(timeVal, &q);
+                            } else if (keyType == 1 && vals.size() >= 3) {
+                                anim->AddScaleKey(timeVal, vals[0], vals[1], vals[2]);
+                            } else if (keyType == 2 && vals.size() >= 3) {
+                                anim->AddPositionKey(timeVal, vals[0], vals[1], vals[2]);
+                            } else if ((keyType == 3 || keyType == 4) && vals.size() >= 16) {
+                                Mat4 m;
+                                for (int r = 0; r < 4; ++r)
+                                    for (int c = 0; c < 4; ++c)
+                                        m.m[r][c] = vals[r * 4 + c];
+                                anim->AddMatrixKey(timeVal, m);
+                            }
                         }
                     }
                     ts.SkipBalancedBlock();
@@ -900,11 +1041,13 @@ struct XParserContext {
                     if (it == namedFrames.end()) it = namedFrames.find(ToLower(refName));
                     if (it != namedFrames.end()) target = it->second;
                     if (!target && lookupRoot) {
-                        // Search subtree under lookupRoot
+                        // Search subtree under lookupRoot (bounded)
                         std::vector<FrameImpl*> stack{ lookupRoot };
-                        while (!stack.empty()) {
+                        size_t visited = 0;
+                        while (!stack.empty() && visited < kMaxFrameSearchNodes) {
                             FrameImpl* cur = stack.back();
                             stack.pop_back();
+                            ++visited;
                             if (cur->Name() == refName || ToLower(cur->Name()) == ToLower(refName)) {
                                 target = cur;
                                 break;
@@ -929,9 +1072,15 @@ struct XParserContext {
 
     AnimationSetImpl* ParseAnimationSetBlock(const std::string& objName, FrameImpl* lookupRoot) {
         SkipOptionalGuid();
+        if (totalAnimSets_ >= kMaxAnimSets) {
+            ts.SkipBalancedBlock();
+            return nullptr;
+        }
+        ++totalAnimSets_;
         auto* aset = new AnimationSetImpl(owner);
         if (!objName.empty()) aset->ObjSetName(objName.c_str());
 
+        size_t nAnims = 0;
         while (!ts.Eof() && ts.Peek().kind != TokKind::CloseBrace) {
             if (ts.Peek().kind == TokKind::Name) {
                 std::string subType = ToLower(ts.Next().text);
@@ -939,7 +1088,8 @@ struct XParserContext {
                 if (ts.Peek().kind == TokKind::Name) subName = ts.Next().text;
                 if (!ts.Match(TokKind::OpenBrace)) continue;
 
-                if (subType == "animation") {
+                if (subType == "animation" && nAnims < kMaxAnimsPerSet) {
+                    ++nAnims;
                     AnimationImpl* anim = ParseAnimationBlock(subName, lookupRoot);
                     if (anim) {
                         aset->AddAnimation(anim->AsAnim2());
@@ -978,7 +1128,7 @@ struct XParserContext {
                 ParsedMaterial pm;
                 ParseMaterialBlock(objName, pm);
             } else if (typeName == "frame") {
-                FrameImpl* f = ParseFrameBlock(objName, nullptr);
+                FrameImpl* f = ParseFrameBlock(objName, nullptr, 0);
                 if (f) topFrames.push_back(f);
             } else if (typeName == "mesh") {
                 MeshBuilderImpl* mb = ParseMeshBlock(objName);
@@ -998,8 +1148,11 @@ struct XParserContext {
     }
 };
 
-void MergeMeshBuilderTransformed(MeshBuilderImpl* dst, const MeshBuilderImpl* src, const Mat4& xform) {
-    if (!dst || !src) return;
+void MergeMeshBuilderTransformed(MeshBuilderImpl* dst, const MeshBuilderImpl* src, const Mat4& xform, int depth = 0) {
+    if (!dst || !src || depth >= kMaxRecursionDepth) return;
+    if (dst->vertices_.size() >= kMaxTotalVertices || src->vertices_.size() > kMaxTotalVertices - dst->vertices_.size()) {
+        return;
+    }
     DWORD vBase = static_cast<DWORD>(dst->vertices_.size());
     DWORD nBase = static_cast<DWORD>(dst->normals_.size());
 
@@ -1022,13 +1175,28 @@ void MergeMeshBuilderTransformed(MeshBuilderImpl* dst, const MeshBuilderImpl* sr
     }
 
     for (const auto* sf : src->faces_) {
+        if (dst->faces_.size() >= kMaxTotalFaces) break;
         auto* nf = new FaceImpl(dst->Owner(), dst);
         nf->vIndices_.reserve(sf->vIndices_.size());
         nf->nIndices_.reserve(sf->nIndices_.size());
+        bool valid = true;
         for (size_t i = 0; i < sf->vIndices_.size(); ++i) {
+            if (sf->vIndices_[i] >= src->vertices_.size()) {
+                valid = false;
+                break;
+            }
             nf->vIndices_.push_back(vBase + sf->vIndices_[i]);
             DWORD ni = i < sf->nIndices_.size() ? sf->nIndices_[i] : UINT32_MAX;
-            nf->nIndices_.push_back(ni == UINT32_MAX ? UINT32_MAX : (nBase + ni));
+            if (ni != UINT32_MAX && ni < src->normals_.size()) {
+                nf->nIndices_.push_back(nBase + ni);
+            } else {
+                nf->nIndices_.push_back(UINT32_MAX);
+            }
+        }
+        if (!valid) {
+            nf->builder_ = nullptr;
+            nf->BaseRelease();
+            continue;
         }
         nf->color_ = sf->color_;
         nf->colorSet_ = sf->colorSet_;
@@ -1039,20 +1207,20 @@ void MergeMeshBuilderTransformed(MeshBuilderImpl* dst, const MeshBuilderImpl* sr
         dst->faces_.push_back(nf);
     }
     for (const auto* sm : src->subMeshes_) {
-        MergeMeshBuilderTransformed(dst, sm, xform);
+        MergeMeshBuilderTransformed(dst, sm, xform, depth + 1);
     }
 }
 
-void MergeFrameMeshesIntoBuilder(MeshBuilderImpl* dst, FrameImpl* frame, const Mat4& parentMat) {
-    if (!frame) return;
+void MergeFrameMeshesIntoBuilder(MeshBuilderImpl* dst, FrameImpl* frame, const Mat4& parentMat, int depth = 0) {
+    if (!frame || depth >= kMaxRecursionDepth) return;
     Mat4 world = Mat4::Mul(frame->local_, parentMat);
     for (auto* vis : frame->visuals_) {
         if (auto* mb = UnwrapAs<MeshBuilderImpl>(vis, ObjKind::MeshBuilder)) {
-            MergeMeshBuilderTransformed(dst, mb, world);
+            MergeMeshBuilderTransformed(dst, mb, world, depth + 1);
         }
     }
     for (auto* ch : frame->children_) {
-        MergeFrameMeshesIntoBuilder(dst, ch, world);
+        MergeFrameMeshesIntoBuilder(dst, ch, world, depth + 1);
     }
 }
 

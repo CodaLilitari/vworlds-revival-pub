@@ -13,6 +13,7 @@
 
 // V-Worlds optimized templates
 #include <vwtempl.h>
+#include <vw_wire_guard.h>
 
 // FastComm implementation.
 #include "commlayr.h"
@@ -244,6 +245,7 @@ public:
 	~CMyMessageFramer();
 
 	void FrameData(ULONG_PTR ulCookie, BYTE *pBuffer, ULONG ulNumberOfBytesTransferred);
+	BOOL HasFramingError() const { return m_bFramingError; }
 
 private:
 	//callback
@@ -269,6 +271,11 @@ private:
 
 	// flag indicating ascii/binary parse (receive) mode
 	BOOL  m_bAsciiMode;
+
+	// streaming ASCII header matcher state, byte budget, and latched error flag
+	uint32_t m_ulAsciiMatchState;
+	uint32_t m_ulAsciiBytesSeen;
+	BOOL     m_bFramingError;
 };
 
 

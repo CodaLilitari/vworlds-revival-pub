@@ -15,6 +15,7 @@
 
 #include "stdafx.h"
 #include "toolkit\tools.h"
+#include <vw_wire_guard.h>
 #include "queue"
 #include "list"
 
@@ -251,6 +252,8 @@ public:
 	void FrameData(ULONG_PTR ulCookie, IMessageFramerCallback * pCallback, 
 		BYTE *pBuffer, ULONG ulNumberOfBytesTransferred);
 
+	bool HasFramingError() const { return m_bFramingError; }
+
 	static void GlobalCleanup(void)
 	{
 		m_SystemAllocator.~CSystemAllocator();
@@ -274,6 +277,9 @@ private:
 	
 	//variable used for framing algorithm.
 	ULONG m_ulFramedBufferSizeLeft;
+
+	// latched error state on oversized/malformed frame prefix
+	bool m_bFramingError;
 
 	static CSystemAllocator m_SystemAllocator;
 };

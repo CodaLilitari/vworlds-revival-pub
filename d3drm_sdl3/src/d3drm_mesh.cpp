@@ -1,7 +1,9 @@
 #include "d3drm_internal.h"
 #include "xloader.h"
 
+#ifndef D3DRM_SDL3_NO_SDL
 #include <SDL3/SDL.h>
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -49,20 +51,21 @@ bool LoadPPM(const char* path, uint32_t& outW, uint32_t& outH, std::vector<uint3
     skipComments();
     int w = 0, h = 0, maxv = 255;
     f >> w; skipComments(); f >> h; skipComments(); f >> maxv;
-    if (w <= 0 || h <= 0 || maxv <= 0) return false;
+    if (w <= 0 || h <= 0 || w > 16384 || h > 16384 || maxv <= 0 || maxv > 65535) return false;
     f.get(); // single whitespace
     outW = static_cast<uint32_t>(w);
     outH = static_cast<uint32_t>(h);
-    outRgba.resize(outW * outH);
+    const size_t nPix = static_cast<size_t>(outW) * static_cast<size_t>(outH);
+    outRgba.resize(nPix);
     if (magic == "P6") {
-        std::vector<uint8_t> rgb(outW * outH * 3);
+        std::vector<uint8_t> rgb(nPix * 3);
         f.read(reinterpret_cast<char*>(rgb.data()), static_cast<std::streamsize>(rgb.size()));
         if (!f) return false;
-        for (size_t i = 0; i < outW * outH; ++i) {
+        for (size_t i = 0; i < nPix; ++i) {
             outRgba[i] = PackRGBA(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], 255);
         }
     } else {
-        for (size_t i = 0; i < outW * outH; ++i) {
+        for (size_t i = 0; i < nPix; ++i) {
             int r = 0, g = 0, b = 0;
             f >> r >> g >> b;
             outRgba[i] = PackRGBA(static_cast<uint8_t>(r * 255 / maxv),
@@ -214,6 +217,7 @@ void TextureImpl::SetPixelsRGBA(uint32_t w, uint32_t h, const uint32_t* rgba) {
 
 STDMETHODIMP TextureImpl::InitFromFile(const char* filename) {
     if (!filename) return D3DRMERR_BADVALUE;
+#ifndef D3DRM_SDL3_NO_SDL
     // Try SDL_LoadBMP first (built into SDL3 with zero external deps)
     SDL_Surface* surf = SDL_LoadBMP(filename);
     if (surf) {
@@ -230,6 +234,7 @@ STDMETHODIMP TextureImpl::InitFromFile(const char* filename) {
             return D3DRM_OK;
         }
     }
+#endif
     // Try PPM (standard D3DRM format)
     uint32_t w = 0, h = 0;
     std::vector<uint32_t> px;
@@ -381,6 +386,8 @@ STDMETHODIMP TextureImpl::Changed(BOOL pixels, BOOL) {
 
 uint32_t TextureImpl::Sample(float u, float v, bool wrapU, bool wrapV, bool linear) const {
     if (width_ == 0 || height_ == 0 || rgba_.empty()) return 0xFFFFFFFFu;
+    if (!std::isfinite(u)) u = 0.0f;
+    if (!std::isfinite(v)) v = 0.0f;
     auto adj = [](float c, bool wrap) -> float {
         if (wrap) {
             c = c - std::floor(c);
@@ -839,8 +846,10 @@ STDMETHODIMP MeshImpl::AddGroup(unsigned vCount, unsigned fCount, unsigned vPerF
 STDMETHODIMP MeshImpl::SetVertices(D3DRMGROUPINDEX id, unsigned index, unsigned count, D3DRMVERTEX* values) {
     if (id < 0 || static_cast<size_t>(id) >= groups_.size() || !values) return D3DRMERR_BADVALUE;
     auto& g = groups_[id];
-    if (index + count > g.vertices.size()) g.vertices.resize(index + count);
-    std::memcpy(g.vertices.data() + index, values, count * sizeof(D3DRMVERTEX));
+    const size_t end = static_cast<size_t>(index) + static_cast<size_t>(count);
+    if (end < index || end > 2000000u) return D3DRMERR_BADVALUE;
+    if (end > g.vertices.size()) g.vertices.resize(end);
+    if (count > 0) std::memcpy(g.vertices.data() + index, values, static_cast<size_t>(count) * sizeof(D3DRMVERTEX));
     return D3DRM_OK;
 }
 
@@ -928,8 +937,8 @@ STDMETHODIMP MeshImpl::GetGroup(D3DRMGROUPINDEX id, unsigned* vCount, unsigned* 
 STDMETHODIMP MeshImpl::GetVertices(D3DRMGROUPINDEX id, DWORD index, DWORD count, D3DRMVERTEX* returnPtr) {
     if (id < 0 || static_cast<size_t>(id) >= groups_.size() || !returnPtr) return D3DRMERR_BADVALUE;
     const auto& g = groups_[id];
-    if (index + count > g.vertices.size()) return D3DRMERR_BADVALUE;
-    std::memcpy(returnPtr, g.vertices.data() + index, count * sizeof(D3DRMVERTEX));
+    if (index > g.vertices.size() || count > g.vertices.size() - index) return D3DRMERR_BADVALUE;
+    if (count > 0) std::memcpy(returnPtr, g.vertices.data() + index, static_cast<size_t>(count) * sizeof(D3DRMVERTEX));
     return D3DRM_OK;
 }
 
@@ -1706,7 +1715,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::GetNormal(DWORD i, LPD3DVECTOR out) {
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::DeleteVertices(DWORD first, DWORD count) {
-    if (first + count > self->vertices_.size()) return D3DRMERR_BADVALUE;
+    if (first > self->vertices_.size() || count > self->vertices_.size() - first) return D3DRMERR_BADVALUE;
     self->vertices_.erase(self->vertices_.begin() + first, self->vertices_.begin() + first + count);
     self->uvs_.erase(self->uvs_.begin() + first, self->uvs_.begin() + first + count);
     self->vertexColors_.erase(self->vertexColors_.begin() + first, self->vertexColors_.begin() + first + count);
@@ -1714,7 +1723,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::DeleteVertices(DWORD first, DWORD count) 
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::DeleteNormals(DWORD first, DWORD count) {
-    if (first + count > self->normals_.size()) return D3DRMERR_BADVALUE;
+    if (first > self->normals_.size() || count > self->normals_.size() - first) return D3DRMERR_BADVALUE;
     self->normals_.erase(self->normals_.begin() + first, self->normals_.begin() + first + count);
     return D3DRM_OK;
 }
@@ -1834,7 +1843,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::AddTriangles(DWORD, DWORD, DWORD vcount, 
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::SetVertices(DWORD first, DWORD count, LPD3DVECTOR v) {
-    if (!v || first + count > self->vertices_.size()) return D3DRMERR_BADVALUE;
+    if (!v || first > self->vertices_.size() || count > self->vertices_.size() - first) return D3DRMERR_BADVALUE;
     for (DWORD i = 0; i < count; ++i) self->vertices_[first + i] = v[i];
     return D3DRM_OK;
 }
@@ -1851,7 +1860,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::GetVertices(DWORD first, LPDWORD count, L
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::SetNormals(DWORD first, DWORD count, LPD3DVECTOR n) {
-    if (!n || first + count > self->normals_.size()) return D3DRMERR_BADVALUE;
+    if (!n || first > self->normals_.size() || count > self->normals_.size() - first) return D3DRMERR_BADVALUE;
     for (DWORD i = 0; i < count; ++i) self->normals_[first + i] = n[i];
     return D3DRM_OK;
 }
