@@ -1413,6 +1413,7 @@ target_link_libraries(wdbtest PRIVATE
     ole32
     oleaut32
     uuid
+    dxguid
     d3drm
 )
 
