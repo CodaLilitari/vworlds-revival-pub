@@ -8,7 +8,7 @@ set TARGET=%1
 set CONFIG=%2
 if "%TARGET%"=="" (
     echo Usage: build_target.bat ^<target^> [Debug^|Release]
-    echo Targets: vwsystem vwfound vwprops vwmm vwstudio vwrendvw sengine serverV2 jpeglib d2dutils objexplr uictrl
+    echo Targets: vwsystem vwfound vwprops d2d mmimage vwmm vwstudio vwrendvw sengine serverV2 jpeglib d2dutils objexplr uictrl
     exit /b 1
 )
 if "%CONFIG%"=="" set CONFIG=Debug

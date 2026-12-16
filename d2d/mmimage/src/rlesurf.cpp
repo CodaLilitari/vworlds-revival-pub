@@ -99,7 +99,7 @@ void
 CRLEDataBuilder::Start(DWORD nWidth, DWORD nHeight)
 {
 	MMASSERT(m_pCurPos == m_pBuf);
-	MMASSERT((DWORD(m_pCurPos) & 0x3) == 0);	// check DWORD aligned
+	MMASSERT((DWORD_PTR(m_pCurPos) & 0x3) == 0);	// check DWORD aligned
 
 	m_nWidth = nWidth;
 	m_nHeight = nHeight;

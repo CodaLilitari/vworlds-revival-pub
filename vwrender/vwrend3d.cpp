@@ -57,8 +57,12 @@ HRESULT WINAPI D3DEnumDeviceCallBack(LPGUID lpGuid,
 				// Record the HAL description for later use
 				memcpy(&pInfo->HWDeviceDesc, lpHWDesc, sizeof(D3DDEVICEDESC));
 
-				// Record the guid for later use
-				pInfo->lpHWGuid = lpGuid;
+				// Record the guid by value so it does not dangle after EnumDevices
+				if (lpGuid)
+				{
+					pInfo->HWGuid = *lpGuid;
+					pInfo->bHasHWGuid = TRUE;
+				}
             
 				// No need to keep looking for any more devices
 				return D3DENUMRET_CANCEL;
@@ -72,8 +76,12 @@ HRESULT WINAPI D3DEnumDeviceCallBack(LPGUID lpGuid,
 			// Record the HEL description for later use
 			memcpy(&pInfo->SWDeviceDesc, lpHELDesc, sizeof(D3DDEVICEDESC));
             
-			// Record the guid for later use
-			pInfo->lpSWGuid = lpGuid;
+			// Record the guid by value so it does not dangle after EnumDevices
+			if (lpGuid)
+			{
+				pInfo->SWGuid = *lpGuid;
+				pInfo->bHasSWGuid = TRUE;
+			}
 
 			// No need to keep looking for any more devices
 			return D3DENUMRET_CANCEL;
@@ -670,14 +678,17 @@ LPGUID CVWRender3D::FindDevice(LPDIRECTDRAW lpdd)
 
     // Enumerate the drivers.
     if (FAILED(lpD3D->EnumDevices(D3DEnumDeviceCallBack, &m_DeviceInfo)))
+    {
+        lpD3D->Release();
         return NULL;
+    }
 
 	// If we don't find the kind of device requested, we'll just get the 
 	// default device (NULL).
-	if (m_DeviceInfo.bFindHWDevice && m_DeviceInfo.lpHWGuid)
-        lpGUIDRet = m_DeviceInfo.lpHWGuid;
-	else if (!m_DeviceInfo.bFindHWDevice)
-		lpGUIDRet = m_DeviceInfo.lpSWGuid;
+	if (m_DeviceInfo.bFindHWDevice && m_DeviceInfo.bHasHWGuid)
+        lpGUIDRet = &m_DeviceInfo.HWGuid;
+	else if (!m_DeviceInfo.bFindHWDevice && m_DeviceInfo.bHasSWGuid)
+		lpGUIDRet = &m_DeviceInfo.SWGuid;
 
 	// Don't need this for anything else.
 	lpD3D->Release();
@@ -706,12 +717,12 @@ CVWRender3D::CreateDevice(LPDIRECTDRAW lpdd, LPDIRECTDRAWSURFACE lpDDSurfaceBack
 			// We want a SW device of the required color model.
 			m_DeviceInfo.bFindHWDevice = FALSE;
   			if (!m_d3dColorModel)
-				m_DeviceInfo.cm = D3DCOLOR_MONO;
+				m_DeviceInfo.cm = D3DCOLOR_RGB;
 			else
 				m_DeviceInfo.cm = m_d3dColorModel;
 		}
-		if (!(lpGUID = FindDevice(lpdd)))
-			return E_FAIL;
+		// Allow lpGUID == NULL to fall through to D3DRM's default device selection.
+		lpGUID = FindDevice(lpdd);
 		if (lpDDSurfaceBack)
 		{
 			//query to see if it has a IDirect3DRM2 interface. If so, create the
@@ -747,7 +758,7 @@ CVWRender3D::CreateDevice(LPDIRECTDRAW lpdd, LPDIRECTDRAWSURFACE lpDDSurfaceBack
 		return chr.GetHRESULT();
 	}
 
-	if (m_DeviceInfo.lpHWGuid)
+	if (m_DeviceInfo.bHasHWGuid)
 	{
 		if (m_DeviceInfo.HWDeviceDesc.dpcTriCaps.dwShadeCaps & D3DPSHADECAPS_COLORPHONGRGB)
 			(*pprlDevice)->SetQuality(D3DRMRENDER_PHONG);
@@ -814,10 +825,10 @@ HRESULT CVWRender3D::InitializeScene(LPDIRECTDRAW pdd)
 	}
 
 	// create camera
-	if (FAILED(hr = m_prlapi->CreateFrame(m_prlfScene, &m_prlfEmptySceneCamera)))
+	if (FAILED(hr = m_prlapi->CreateFrame(m_prlfEmptyScene, &m_prlfEmptySceneCamera)))
 		goto ERROR_ENCOUNTERED;
 	// set its position
-	if (FAILED(hr = m_prlfEmptySceneCamera->SetPosition(m_prlfScene, D3DVALUE(0.0), D3DVALUE(0.0), D3DVALUE(0.0))))
+	if (FAILED(hr = m_prlfEmptySceneCamera->SetPosition(m_prlfEmptyScene, D3DVALUE(0.0), D3DVALUE(0.0), D3DVALUE(0.0))))
 		goto ERROR_ENCOUNTERED;
 
 	// OK, lets see if the empty scene is being rendered by another renderer.

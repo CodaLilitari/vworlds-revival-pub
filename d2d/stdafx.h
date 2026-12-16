@@ -7,9 +7,16 @@
 //      or project specific include files that are used frequently,
 //      but are changed infrequently
 
+#ifndef DIRECT3D_VERSION
+#define DIRECT3D_VERSION 0x0700
+#endif
+
 #include <afxwin.h>
 #include <afxdisp.h>
 
+#ifndef _ATL_ALLOW_DEPRECATED_FUNCTIONS
+#define _ATL_ALLOW_DEPRECATED_FUNCTIONS
+#endif
 #include <atlbase.h>
 //You may derive a class from CComModule and use it if you want to override
 //something, but do not change the name of _Module

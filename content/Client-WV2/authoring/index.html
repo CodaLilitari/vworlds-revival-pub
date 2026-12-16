@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>V-Worlds Authoring &amp; Object Explorer (WebView2)</title>
+  <link rel="stylesheet" href="../shared/styles.css" />
+  <style>
+    .auth-grid {
+      display: grid;
+      grid-template-columns: 270px 1fr 340px;
+      grid-template-rows: 42px 1fr 220px;
+      height: 100vh;
+    }
+    .auth-grid .topbar { grid-column: 1 / -1; }
+    .pane {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .tree-indent { padding-left: 14px; }
+    .prop-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .prop-table th, .prop-table td {
+      border-bottom: 1px solid var(--border);
+      padding: 5px 8px;
+      text-align: left;
+    }
+    .prop-table th { color: var(--muted); font-weight: 600; }
+    .console-pane {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-rows: 32px 1fr 38px;
+      background: #0b0f15;
+    }
+    .console-bar {
+      display: flex;
+      gap: 6px;
+      padding: 4px 8px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+    .console-bar input { flex: 1; font-family: var(--mono); }
+    .kit-table-wrap { overflow: auto; flex: 1; padding: 6px; }
+  </style>
+</head>
+<body>
+  <div class="auth-grid">
+    <header class="topbar">
+      <span class="brand">V-Worlds Authoring</span>
+      <span id="status-pill" class="status-pill">Disconnected</span>
+      <span class="spacer"></span>
+      <input id="in-world" type="text" value="Gallery" placeholder="World" style="width: 130px;" />
+      <input id="in-user" type="text" value="Author" placeholder="User" style="width: 110px;" />
+      <button id="btn-connect" class="primary">Connect</button>
+      <button id="btn-edit-mode">Edit Mode: Off</button>
+      <button id="btn-refresh">Refresh Tree</button>
+    </header>
+
+    <section class="pane">
+      <div class="panel-header"><span>World Explorer</span></div>
+      <ul id="tree-list" class="list-items"></ul>
+    </section>
+
+    <section class="pane">
+      <div class="panel-header">
+        <span id="inspector-title">Property Inspector</span>
+        <span id="inspector-id" style="color: var(--muted);"></span>
+      </div>
+      <div style="overflow-y: auto; flex: 1;">
+        <table class="prop-table">
+          <thead>
+            <tr><th>Property</th><th>Value</th><th>Action</th></tr>
+          </thead>
+          <tbody id="prop-tbody"></tbody>
+        </table>
+      </div>
+      <form id="prop-edit-form" class="console-bar">
+        <input id="prop-name" type="text" placeholder="Property name" style="max-width: 150px;" />
+        <input id="prop-val" type="text" placeholder="New value" />
+        <button type="submit" class="primary">Set</button>
+      </form>
+    </section>
+
+    <section class="pane">
+      <div class="panel-header">
+        <span>CSV Kit Browser (fetch)</span>
+      </div>
+      <div class="console-bar">
+        <input id="kit-url" type="text" value="https://vworlds.local/SDK/wizards/world/Kits/kits.csv" />
+        <button id="btn-load-kit">Load CSV</button>
+      </div>
+      <div class="kit-table-wrap">
+        <table class="prop-table">
+          <thead id="kit-thead"></thead>
+          <tbody id="kit-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="console-pane">
+      <div class="panel-header">
+        <span>QuickJS-ng Script Console (JavaScript &amp; VBScript)</span>
+        <select id="script-lang">
+          <option value="javascript">JavaScript (QuickJS-ng)</option>
+          <option value="vbscript">VBScript (Transpiled -> QuickJS-ng)</option>
+        </select>
+      </div>
+      <div id="console-log" class="log-feed"></div>
+      <form id="console-form" class="console-bar">
+        <input id="console-input" type="text" autocomplete="off" placeholder="e.g. World.Version or UCase(World.User.Name)" />
+        <button type="submit" class="primary">Eval</button>
+      </form>
+    </section>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -352,7 +352,7 @@ BltFast8To16T(const BYTE *pSrcPixel, long nSrcPitch, BYTE *pDstPixel, long nDstP
 			 DWORD nWidth, DWORD nHeight, const BYTE *pIndexMap, const BOOL bTransparent, const DWORD dwTransSrc)
 {
 #ifdef _DEBUG
-	if ((long(pDstPixel) & 0x1) || (nDstPitch & 0x1) || (nWidth == 0) || (nHeight == 0))
+	if ((DWORD_PTR(pDstPixel) & 0x1) || (nDstPitch & 0x1) || (nWidth == 0) || (nHeight == 0))
 		return E_INVALIDARG;
 #endif
 	DWORD nAligned = (nWidth & ~0x7);
@@ -427,7 +427,7 @@ BltFast8To32T(const BYTE *pSrcPixels, long nSrcPitch, BYTE *pDstPixels, long nDs
 			 DWORD nWidth, DWORD nHeight, const BYTE *pIndexMap, const BOOL bTransparent, const DWORD dwTransSrc)
 {
 #ifdef _DEBUG
-	if ((long(pDstPixels) & 0x3) != 0)
+	if ((DWORD_PTR(pDstPixels) & 0x3) != 0)
 		return E_INVALIDARG;
 #endif
 

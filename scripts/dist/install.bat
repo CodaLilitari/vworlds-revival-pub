@@ -21,7 +21,6 @@ set ROOT=%~dp0
 set BIN=%ROOT%bin
 set CONTENT=%ROOT%content
 set WORLDS=%ROOT%worlds
-set REGSVR=C:\Windows\SysWOW64\regsvr32.exe
 
 REM Check prerequisites
 echo Checking prerequisites...
@@ -31,17 +30,34 @@ if not exist "%BIN%\vwsystem.dll" (
     exit /b 1
 )
 
-REM Check for VC++ Redistributable (x86)
-reg query "HKLM\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x86" /v Version >nul 2>&1
+REM Detect binary architecture (x86 vs x64) from PE header of vwsystem.dll
+set ARCH=x86
+set REGSVR=C:\Windows\SysWOW64\regsvr32.exe
+set REGEXE=C:\Windows\SysWOW64\reg.exe
+set VCREDIST_KEY=HKLM\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x86
+set VCREDIST_URL=https://aka.ms/vs/17/release/vc_redist.x86.exe
+set VCREDIST_EXE=%TEMP%\vc_redist.x86.exe
+for /f "usebackq delims=" %%a in (`powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes('%BIN%\vwsystem.dll');$o=[BitConverter]::ToInt32($b,60);if([BitConverter]::ToUInt16($b,$o+4)-eq 0x8664){'x64'}else{'x86'}" 2^>nul`) do set ARCH=%%a
+if /i "%ARCH%"=="x64" (
+    set REGSVR=C:\Windows\System32\regsvr32.exe
+    set REGEXE=C:\Windows\System32\reg.exe
+    set VCREDIST_KEY=HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64
+    set VCREDIST_URL=https://aka.ms/vs/17/release/vc_redist.x64.exe
+    set VCREDIST_EXE=%TEMP%\vc_redist.x64.exe
+)
+echo   Detected architecture: %ARCH%
+
+REM Check for VC++ Redistributable
+reg query "%VCREDIST_KEY%" /v Version >nul 2>&1
 if %errorLevel% neq 0 (
-    echo VC++ 2022 Redistributable x86 not found. Downloading...
-    powershell -Command "Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x86.exe' -OutFile '%TEMP%\vc_redist.x86.exe'"
-    if exist "%TEMP%\vc_redist.x86.exe" (
+    echo VC++ 2022 Redistributable %ARCH% not found. Downloading...
+    powershell -Command "Invoke-WebRequest -Uri '%VCREDIST_URL%' -OutFile '%VCREDIST_EXE%'"
+    if exist "%VCREDIST_EXE%" (
         echo Installing VC++ Redistributable...
-        "%TEMP%\vc_redist.x86.exe" /install /quiet /norestart
+        "%VCREDIST_EXE%" /install /quiet /norestart
         echo   Done.
     ) else (
-        echo   Download failed. Install manually: https://aka.ms/vs/17/release/vc_redist.x86.exe
+        echo   Download failed. Install manually: %VCREDIST_URL%
     )
     echo.
 )
@@ -51,8 +67,8 @@ if not exist "%WORLDS%" mkdir "%WORLDS%"
 
 REM Register COM DLLs
 echo.
-echo Registering COM DLLs...
-for %%d in (vwsystem vwmm vwfound vwprops vwstudio vwrendvw objexplr uictrl) do (
+echo Registering COM DLLs (%ARCH%)...
+for %%d in (vwsystem d2d vwmm vwfound vwprops vwstudio vwrendvw objexplr uictrl) do (
     echo   %%d.dll
     %REGSVR% /s /c "%BIN%\%%d.dll"
 )
@@ -75,7 +91,7 @@ set "P=%ROOT:\=\\%"
     echo "HelpPath"="%P%docs\\"
     echo "WorldWizPath"="%P%content\\SDK\\Wizards\\World\\"
 )
-C:\Windows\SysWOW64\reg.exe import "%TEMP%\vworlds_paths.reg" >nul 2>&1
+%REGEXE% import "%TEMP%\vworlds_paths.reg" >nul 2>&1
 echo   Paths set to: %ROOT%
 
 echo.

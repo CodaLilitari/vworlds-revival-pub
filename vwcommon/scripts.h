@@ -10,6 +10,10 @@
 
 #include <afxcoll.h>
 
+#ifdef VWORLDS_ENABLE_QUICKJS
+namespace vwscript { class QjsRuntime; }
+#endif
+
 #define E_RUNTIME 0
 #define E_CREATE_ENGINE_FAILED 1
 #define E_PARSE_UNSUPPORTED 2
@@ -64,7 +68,11 @@ public:
 	// Loading and invoking scripts...
 
 	HRESULT LoadScript( CString& strScript, CString& strNameSpace );
+#ifdef VWORLDS_ENABLE_QUICKJS
+	BOOL IsLoaded() { return (m_ps || (m_bUseQuickJs && m_pQjs)) ? TRUE : FALSE; };
+#else
 	BOOL IsLoaded() { return m_ps ? TRUE : FALSE; };
+#endif
 
 	HRESULT GetScriptDispatch(IDispatch** ppdispatch)
 	{
@@ -155,6 +163,13 @@ private:
 	unsigned int	      m_cref;
 	IActiveScript        *m_ps;
 	IActiveScriptParse   *m_psp;
+#ifdef VWORLDS_ENABLE_QUICKJS
+	vwscript::QjsRuntime *m_pQjs;
+	BOOL                  m_bUseQuickJs;
+	BOOL                  m_bQuickJsNative;
+	HRESULT InitQuickJs(BOOL bNativeJs);
+	BOOL ShouldPreferQuickJs(const CString& strScript, BOOL* pbNativeJs) const;
+#endif
 
 	CLSID          m_clsidEngine;
 

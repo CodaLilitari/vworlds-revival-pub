@@ -1968,8 +1968,9 @@ protected:
 	IPropertySecurity *m_pSecurityContext;
 	IThing* m_pThingSuper;
 
-	// Special module for VBScript in-line methods
+	// Special modules for in-line methods (:VBScript and :JavaScript)
 	IModule* m_pmodVBScript;
+	IModule* m_pmodJavaScript;
 
 	CArray<IThing*, IThing*&> m_bystanderList;
 

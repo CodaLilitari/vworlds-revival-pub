@@ -12,7 +12,7 @@
 extern "C"{
 #endif 
 
-#ifndef __IID_DEFINED__
+#if !defined(__IID_DEFINED__) && !defined(_GUIDDEF_H_)
 #define __IID_DEFINED__
 
 typedef struct _IID
@@ -25,7 +25,7 @@ typedef struct _IID
 
 #endif // __IID_DEFINED__
 
-#ifndef CLSID_DEFINED
+#if !defined(CLSID_DEFINED) && !defined(_GUIDDEF_H_)
 #define CLSID_DEFINED
 typedef IID CLSID;
 #endif // CLSID_DEFINED
