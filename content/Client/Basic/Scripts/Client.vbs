@@ -943,11 +943,16 @@ Sub objClient_OnUIEvent(objFrom, strEventName, vntArgs)
 	'If events can be sent and the app isn't closing then send the
 	'event to windows that have been register to receive events.
 	If blnDispatchEvent Then
+		'One window's handler must not starve the windows after it:
+		'an untrapped error here aborted the loop for this event.
+		On Error Resume Next
 		For Each objWnd In sarrWantsEventsList
 			If Not blnAppClosing Then
 				objWnd.HandleUIEvent objFrom, strEventName, vntArgs
+				Err.Clear
 			End If
 		Next
+		On Error GoTo 0
 	End If
 End Sub
 '======================================

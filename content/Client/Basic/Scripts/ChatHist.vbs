@@ -120,17 +120,30 @@ Sub OnTopLoad
 		window.setTimeout "OnTopLoad", 250, "vbs"
 		Exit Sub
 	End If
-	'Section 2
-	If top.sblnAllowContextMenu Then top.AddToEventList window
-	'Section 3
-	Set sobjVWClient = top.objClient.VWClient
-	If top.sblnLoggedOn Then
-		Set sobjWorld = sobjVWClient.World
-		Set sobjUser = sobjWorld.User
-	Else
-		'Keep polling until logged on (fast machines finish loading before connection completes)
+	'Section 2: register unconditionally. This used to be gated on
+	'sblnAllowContextMenu, which the Basic client sets to False, so the
+	'history pane depended solely on the top page's one-shot frame walk
+	'at load; if this nested iframe's script had not run by then, it
+	'never received OnTell and stayed blank. The flag still governs the
+	'context menu itself in ContextMenu.vbs.
+	top.AddToEventList window
+	'Section 3: check the plain logged-on flag before touching COM, and
+	'keep polling on error instead of dying (see mudchat.vbs OnTopLoad).
+	If Not top.sblnLoggedOn Then
 		window.setTimeout "OnTopLoad", 250, "vbs"
+		Exit Sub
 	End If
+	On Error Resume Next
+	Set sobjVWClient = top.objClient.VWClient
+	If Err.Number <> 0 Or sobjVWClient Is Nothing Then
+		Err.Clear
+		On Error GoTo 0
+		window.setTimeout "OnTopLoad", 250, "vbs"
+		Exit Sub
+	End If
+	Set sobjWorld = sobjVWClient.World
+	Set sobjUser = sobjWorld.User
+	On Error GoTo 0
 End Sub
 '======================================
 
