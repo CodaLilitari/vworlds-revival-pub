@@ -46,11 +46,11 @@ No need to install Visual Studio, configure CMake, or register anything manually
 
 The original SDK shipped with multiple HTML-based client interfaces, all built on the same COM/ActiveX infrastructure. All three are now operational:
 
-**Basic Client** — The end-user experience. 3D viewport, chat, avatar selection, room navigation, sound. This is what players used in 2000. Launch: `webclient.exe`
+**Basic Client** — The end-user experience. 3D viewport, chat, avatar selection, room navigation, sound. This is what players used in 2000. Launch: `webclient-wv2.exe --client basic` (modern Edge WebView2 HTML5/ES6 client) or `webclient.exe` (classic 1999 IE WebBrowser client).
 
-**Authoring Client** — The world-builder's toolkit. Everything in Basic plus Object Explorer, property editing, object creation, door/portal tools, geometry editing. Launch: `webclient.exe --client Client\html\client.htm`
+**Authoring Client** — The world-builder's toolkit. Everything in Basic plus Object Explorer, property editing, object creation, door/portal tools, geometry editing. Launch: `webclient-wv2.exe --client authoring` or `webclient.exe --client Client\html\client.htm`.
 
-**MUD Client** — Pure text. No 3D rendering — just room descriptions, object listings, and chat. Type `LOOK` to see a room, `@THINGS` to list objects, `SAY hello` to chat, `GO portal` to move between rooms. This is VWorlds stripped to its MUD roots — the text-based experience that Don Mitchell's [1995 founding paper](https://web.archive.org/web/20000823234222/http://www.research.microsoft.com/vwg/papers/3DVW.htm) drew inspiration from. Launch: `webclient.exe --client Client\Text\MUD\Client.htm`
+**MUD Client** — Pure text. No 3D rendering — just room descriptions, object listings, and chat. Type `LOOK` to see a room, `@THINGS` to list objects, `SAY hello` to chat, `GO portal` to move between rooms. This is VWorlds stripped to its MUD roots — the text-based experience that Don Mitchell's [1995 founding paper](https://web.archive.org/web/20000823234222/http://www.research.microsoft.com/vwg/papers/3DVW.htm) drew inspiration from. Launch: `webclient-wv2.exe --client mud` or `webclient.exe --client Client\Text\MUD\Client.htm`.
 
 All three clients connect to the same server simultaneously. A MUD user typing `SAY hello` appears in the Basic client's chat and the Authoring client's chat. Objects created in the Authoring client appear in all views.
 
@@ -99,13 +99,14 @@ cmake --build build --target renderhost --config Debug  # 3D render client
 cmake --build build --target serverV2 --config Debug    # Server
 ```
 
-With the SDL3 `d3drm.dll` backend, set `VWORLDS_RENDER_MODE=modern` for SDL3 GPU rendering (default `classic` keeps the original D3DRM look).
+With the SDL3 `d3drm.dll` backend, set `VWORLDS_RENDER_MODE=modern` for SDL3 GPU rendering (default `classic` keeps the original D3DRM look). For in-world scripting without Windows VBScript, QuickJS-ng (`vwscript_js/`) activates automatically if `vbscript.dll` is unavailable, or opt in explicitly with `VWORLDS_SCRIPT_ENGINE=quickjs`.
 
 ### Build Outputs
 
 | Target | Description |
 |--------|-------------|
-| vwsystem.dll | Core platform: object model, server, client, networking, persistence, scripting |
+| vwsystem.dll | Core platform: object model, server, client, networking, persistence, scripting (VBScript + QuickJS-ng) |
+| d2d.dll | Direct2D Retained Mode COM server (`D2D.Direct2DRM.1`) for 2D/sprite rendering |
 | vwmm.dll | Graphics/multimedia: D3DRM rendering, sprites, geometry, sound, actor animation |
 | vwfound.dll | Foundation exemplars: Thing, Avatar, Room, Portal behaviors |
 | vwprops.dll | Property COM server: Vector, Sound, PickData, AccessoryData, IntersectData |
@@ -113,23 +114,23 @@ With the SDL3 `d3drm.dll` backend, set `VWORLDS_RENDER_MODE=modern` for SDL3 GPU
 | vwrendvw.dll | Render View OCX (3D viewport control) |
 | objexplr.dll | Object Explorer OCX (tree + property editor) |
 | uictrl.dll | UI Controls (sound control, self-view) |
+| d3drm.dll | Direct3D Retained Mode runtime (legacy Microsoft DLL on Win32 classic, or clean-room SDL3 façade on x64 / Win32 SDL3) |
 | renderhost.exe | MFC render client with Command Window, chat, object explorer |
-| webclient.exe | WebBrowser host for the original 1999 HTML client |
+| webclient-wv2.exe | Modern Microsoft Edge WebView2 host for HTML5/ES6 clients (`content/Client-WV2/`) |
+| webclient.exe | Classic IE WebBrowser host for the original 1999 HTML+VBScript client (`content/Client/`) |
 | serverV2.exe | Server manager (MFC MDI app) |
 | sengine.exe | Script engine (MFC MDI app) |
 
 ### Register & Run
 
 ```bash
-# Register COM DLLs (elevated command prompt)
-for %d in (vwsystem vwmm vwfound vwprops vwstudio vwrendvw objexplr uictrl) do (
-    C:\Windows\SysWOW64\regsvr32.exe /s build\Debug\%d.dll
+# Register COM DLLs (elevated command prompt — use System32\regsvr32.exe for x64, SysWOW64\regsvr32.exe for Win32)
+for %d in (vwsystem d2d vwmm vwfound vwprops vwstudio vwrendvw objexplr uictrl) do (
+    C:\Windows\System32\regsvr32.exe /s build-x64\Release\%d.dll
 )
 
-# Set registry paths (run scripts/setup_registry.bat or install.bat)
-
-# Launch a world
-scripts\launch_world.bat Gallery
+# Or extract a portable release zip (win32-classic, win32-sdl3, or x64-sdl3) and run install.bat as Administrator
+# Then launch with launch_webclient_wv2.bat (WebView2), launch.bat (renderhost), or launch_webclient.bat (classic IE)
 ```
 
 ## Architecture
@@ -158,12 +159,16 @@ vwocx/vwrendvw/         Render View OCX
 vwocx/objexplr/         Object Explorer OCX
 vwocx/uictrl/           UI Controls
 renderhost/             MFC render client
-webclient/              WebBrowser client
+webclient/              Classic IE WebBrowser client (1999 HTML+VBScript)
+webclient-wv2/          Modern Edge WebView2 host (Win32 + x64, JSON-RPC bridge, docked VWRenderView)
+vwscript_js/            QuickJS-ng embedded JS runtime, COM IDispatch proxy & VBScript->JS transpiler
+d3drm_sdl3/             Clean-room SDL3-backed d3drm.dll façade (Win32 + x64, Classic + Modern GPU)
 sengine/                Script engine app
 serverv2/               Server manager app
-content/                Bundled content (sprites, models, SDK, HTML client)
-third_party/            Legacy D3DRM runtime (headers, libs, DLL)
-scripts/                Build, launch, and test automation
+content/                Bundled content (sprites, models, SDK, classic Client/ and modern Client-WV2/)
+third_party/            Legacy 32-bit D3DRM runtime (headers, libs, DLL)
+scripts/                Build, launch, Python WSH replacements (scripts/py/), and dist/packaging (scripts/dist/)
+tools/fuzz/             Clang libFuzzer / ASan / UBSan harnesses and CI adversarial regression suite
 ```
 
 ## Key Design Decisions
