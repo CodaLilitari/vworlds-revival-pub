@@ -112,6 +112,7 @@ private:
 	IDirect3DRM		*m_pDirect3DRM;
 	IDirect2DRM		*m_pDirect2DRM;
 	IInternetFileManager	*m_pINetFileManager;
+	long					m_lDownloadCookie;
 
 	ISpriteManager		*m_pSpriteManager;
 

@@ -592,7 +592,7 @@ void CWebBrowserHelperCtrl::TrackThingMenu(LPDISPATCH pDispatch)
 		if (ListPtr != NULL )
 		{
 			// build the menu
-			UINT wParam = WM_USER;
+			WPARAM wParam = WM_USER;
 			hr = m_Menu.CreatePopupFromPropList(ListPtr, &wParam);
 			if (SUCCEEDED(hr))
 			{

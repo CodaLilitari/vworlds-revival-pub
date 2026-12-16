@@ -50,7 +50,7 @@ private:
 	int				    m_nLastMousePosX, m_nLastMousePosY;
 	BOOL				m_bShowRubberBand;
 	IDispatch*			m_piEditorViewControl;
-	UINT				nTimerID;
+	UINT_PTR			nTimerID;
 	BOOL				m_bShowingInsertCursor;
 
 	C2DThingCoordTransformer m_2DThingXform;

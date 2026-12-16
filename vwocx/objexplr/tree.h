@@ -44,7 +44,7 @@ public:
 protected:
 	//{{AFX_MSG(CTree)
 	afx_msg void OnSelchanged(NMHDR* pNMHDR, LRESULT* pResult);
-	afx_msg void OnTimer(UINT nIDEvent);
+	afx_msg void OnTimer(UINT_PTR nIDEvent);
 	afx_msg void OnItemexpanding(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnSelchanging(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg int OnCreate(LPCREATESTRUCT lpCreateStruct);

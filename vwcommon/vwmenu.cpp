@@ -137,7 +137,7 @@ HRESULT CVWMenu::CreatePopupFromPropList(IPropertyList* pListMenu, WPARAM* pwID)
 						goto ERROR_CONDITION;
 					}
 					// Add in the sub-menu
-					VERIFY(AppendMenu(nflags | MF_POPUP, (UINT) hm, strMenuText));
+					VERIFY(AppendMenu(nflags | MF_POPUP, (UINT_PTR) hm, strMenuText));
 				}
 				else
 				{

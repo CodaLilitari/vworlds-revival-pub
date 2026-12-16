@@ -35,7 +35,7 @@
 							 {														\
 								 hr = m_pDirect3DRM->CreateFrame(NULL, &m_pd3drmf); \
 								 if (FAILED(hr) || !m_pd3drmf) goto EXIT_FAIL;		\
-								 m_pd3drmf->SetAppData((DWORD)this);				\
+								 m_pd3drmf->SetAppData((DWORD_PTR)this);				\
 							 }
 
 #define CHECKFRAME  if (!m_pd3drmf)																		\
@@ -341,7 +341,7 @@ STDMETHODIMP CVWFrameObject::AddChild(IVWFrame *pvwfChild)
 			// Create the 3D frame for the object.
 			if(FAILED(hr = m_pDirect3DRM->CreateFrame(NULL, &m_pd3drmf)))
 				goto EXIT_FAIL;
-			m_pd3drmf->SetAppData((DWORD)this);
+			m_pd3drmf->SetAppData((DWORD_PTR)this);
 		}
 		if (!pd3drmfChild)
 		{
@@ -1053,7 +1053,7 @@ STDMETHODIMP CVWFrameObject::StartAnimation(float fDuration, float fRangeStart, 
 		GetParent(&pParentFrame.p);
 		pParentFrame.p->get_Thing(&pThing.p);
 
-		pPropList->AddLong( (long)(void*) m_pAnimationSet);
+		pPropList->Add( CComVariant((IUnknown*) m_pAnimationSet) );
 		pPropList->AddLong( GetTickCount() );
 		pPropList->AddLong(nOptions);
 		pPropList->AddLong( nRealDuration ); 
@@ -1768,7 +1768,7 @@ STDMETHODIMP CVWFrameObject::put_Frame3D(LPDIRECT3DRMFRAME pd3drmf)
 	// Actually store the frame.
 	m_pd3drmf = pd3drmf;
 	SAFEADDREF(m_pd3drmf);
-	pd3drmf->SetAppData((DWORD)this);
+	pd3drmf->SetAppData((DWORD_PTR)this);
 
 	// May need to create a VWFrame for all parents up to the next VWFrame to ensure
 	// ref counting is properly maintained.

@@ -679,7 +679,7 @@ void RequestQueue::HandleMessage(MSG & msg)
 	{
 		// yep
 		Request req(TimerMsg);
-		req.setTimerID((UINT)msg.wParam); //timerid.
+		req.setTimerID(msg.wParam); //timerid.
 		put(req); 
 
 		// put it in the queue and swallow the message.

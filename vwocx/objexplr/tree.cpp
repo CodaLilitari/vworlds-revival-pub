@@ -93,7 +93,7 @@ void CTree::OnSelchanging(NMHDR* pNMHDR, LRESULT* pResult)
 		*pResult = 0;
 }
 
-void CTree::OnTimer(UINT nIDEvent) 
+void CTree::OnTimer(UINT_PTR nIDEvent) 
 {
 	if(nIDEvent == TIMER_ID)
 	{

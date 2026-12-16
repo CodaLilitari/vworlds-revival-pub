@@ -44,3 +44,8 @@ BOOL DSGetWaveResource(HMODULE hModule, LPCTSTR lpName,
 BOOL DSFillSoundBuffer(IDirectSoundBuffer *pDSB, BYTE *pbWaveData, DWORD dwWaveSize);
 BOOL DSParseWaveResource(void *pvRes, WAVEFORMATEX **ppWaveHeader, BYTE **ppbWaveData, DWORD *pdwWaveSize);
 
+// Process-local handle table mapping 32-bit IDL int handles to IDirectSoundBuffer*
+int VWSoundAllocBufferHandle(IDirectSoundBuffer *pDSB);
+IDirectSoundBuffer *VWSoundLookupBufferHandle(int nHandle);
+void VWSoundFreeBufferHandle(int nHandle);
+

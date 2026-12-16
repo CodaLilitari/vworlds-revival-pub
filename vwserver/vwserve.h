@@ -205,10 +205,10 @@ protected:
 	HRESULT UpdateDS(BSTR bstrGUID, BSTR path, int NewUserCount);
 	HRESULT RemoveWorldsFromDS();
 	
-	void setDSRefreshTimer(UINT i) {m_uiDSRefreshTimer=i;}
-	UINT getDSRefreshTimer() {return m_uiDSRefreshTimer;}
+	void setDSRefreshTimer(UINT_PTR i) {m_uiDSRefreshTimer=i;}
+	UINT_PTR getDSRefreshTimer() {return m_uiDSRefreshTimer;}
 
-	UINT m_uiDSRefreshTimer;
+	UINT_PTR m_uiDSRefreshTimer;
 
 	// Data==================================================================
 	
@@ -222,7 +222,7 @@ protected:
 	INT m_LoopState;
 
 	// Server variables.
-	UINT m_uiDisconnectTimerID;
+	UINT_PTR m_uiDisconnectTimerID;
 
 	// Disconnect state variable.
 	BOOL m_bIsShuttingDownArmed;
@@ -286,7 +286,7 @@ protected:
 	// migration failed...
 	HRESULT SendReconnectMessageToClient(IVWCommConnection *pConnection, HRESULT hr, BSTR bstrURL, BSTR bstrName, BSTR bstrPassword);
 
-	void HandleTimerMsg_T2(UINT uiTimerID);
+	void HandleTimerMsg_T2(UINT_PTR uiTimerID);
 
 	void ProcessReconnectRequest(IUnMarshallBuffer *pcb,IVWCommConnection *pConnection);
 	

@@ -17,7 +17,7 @@
 #include "prgdlg.h"
 #include "..\vwcommon\global.h"
 
-UINT CALLBACK MyOFNHookProc(HWND hdlg, UINT uiMsg, WPARAM wParam, LPARAM lParam);
+UINT_PTR CALLBACK MyOFNHookProc(HWND hdlg, UINT uiMsg, WPARAM wParam, LPARAM lParam);
 
 void SaveLogHelper(CDocument * pDoc, CString cstrDefaultFileName);
 

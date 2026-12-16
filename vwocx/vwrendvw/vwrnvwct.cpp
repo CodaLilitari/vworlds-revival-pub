@@ -925,7 +925,7 @@ CVWRenderViewCtrl::RenderDoProcessing()
 						m_DoneMethodMap.SetAt(CString(d3dAnim->bstrAnimDoneMethod), d3dAnim->pThis);
 						// m_DoneMethodMap will not AddRef pThing, need to do it explicitly.
 						SAFEADDREF(d3dAnim->pThis.p);
-						SetTimer((UINT)bstrTmp.m_str, 0, NULL);
+						SetTimer((UINT_PTR)bstrTmp.m_str, 0, NULL);
 					}		
 					//get the correct pointer to release
 					switch(iPSwitch)
@@ -1006,7 +1006,7 @@ CVWRenderViewCtrl::RenderDoProcessing()
 }
 
 // SK: this timer callback does the ondone method invokes on the animating objects
-void CVWRenderViewCtrl::OnTimer(UINT nProperty) 
+void CVWRenderViewCtrl::OnTimer(UINT_PTR nProperty) 
 {
 	if (nProperty == 3) // Is this message coming from the boundary editor instead of an animation?
 		return;
@@ -2666,9 +2666,18 @@ HRESULT CVWRenderViewCtrl::HandleOnUIEvent(IThing* pthing, BSTR bstrEventName, V
 			if (FAILED(hr = varArg.punkVal->QueryInterface(IID_IPropertyList,(void**)&pPropList)))
 				goto EXIT_FAIL;
 
-			pPropList->get_Long(0,&dwTmp);
-			((IUnknown*)dwTmp)->AddRef();
-			d3dAnim.Animation = (void*)dwTmp;
+			::VariantInit(&varTmp);
+			pPropList->get_Property(0, &varTmp);
+			if (varTmp.vt == VT_UNKNOWN && varTmp.punkVal)
+			{
+				varTmp.punkVal->AddRef();
+				d3dAnim.Animation = (void*)varTmp.punkVal;
+			}
+			else
+			{
+				d3dAnim.Animation = NULL;
+			}
+			::VariantClear(&varTmp);
 
 			pPropList->get_Long(1,&dwTmp);
 			d3dAnim.StartTime = dwTmp;

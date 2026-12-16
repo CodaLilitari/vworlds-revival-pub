@@ -485,7 +485,7 @@ HRESULT CServerV2App::CreateServer()
 	AtlAdvise(pServer, pServerSink->GetUnknown(), IID_DVWServerEvents, &ServerSinkCookie);
 
 	// now call it to accept
-	hr = pServer->Accept(2525, (int)(m_pMainFrame->m_hWnd));
+	hr = pServer->Accept(2525, (int)(INT_PTR)(m_pMainFrame->m_hWnd));
 	if(FAILED(hr))
 	{
 		ASSERT(0);
@@ -689,7 +689,7 @@ void CServerV2App::OnFileNew()
 	//Spawn IE.
 	HINSTANCE hInst = ShellExecute(NULL,NULL,finalPath,NULL,NULL,0);
 	//int ret = system("start iexplore \""+finalPath+"\"");
-	if((int)hInst<=32)
+	if((INT_PTR)hInst<=32)
 	{
 		AfxMessageBox("Error: Couldn't find the web page or unable to start Explorer.");
 	}
@@ -709,7 +709,7 @@ void CServerV2App::OnFileImport()
 	//Spawn IE.
 	HINSTANCE hInst = ShellExecute(NULL,NULL,finalPath,NULL,NULL,SW_SHOWNORMAL);
 	//int ret = system("start iexplore \""+finalPath+"\"");
-	if((int)hInst<=32)
+	if((INT_PTR)hInst<=32)
 	{
 		AfxMessageBox("Error: Couldn't find the web page or unable to start Explorer.");
 	}
@@ -931,7 +931,7 @@ void SaveLogHelper(CDocument * pDoc, CString cstrDefaultFileName)
 		OpenFileName.nFileOffset       = 0;
 		OpenFileName.nFileExtension    = 0;
 		OpenFileName.lpstrDefExt       = ".txt\0";
-		OpenFileName.lCustData         = (DWORD)&(pApp->m_bAppend);
+		OpenFileName.lCustData         = (LPARAM)&(pApp->m_bAppend);
 		OpenFileName.lpfnHook 		   = MyOFNHookProc;
 		OpenFileName.lpTemplateName    = (LPTSTR)MAKEINTRESOURCE(IDD_SAVELOGDLG);
 		OpenFileName.Flags             = OFN_EXPLORER | OFN_HIDEREADONLY | OFN_ENABLETEMPLATE | OFN_ENABLEHOOK;

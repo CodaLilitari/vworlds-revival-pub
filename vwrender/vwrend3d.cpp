@@ -389,7 +389,7 @@ IDispatch* CVWRender3D::GetVWFrame(IDirect3DRMFrameArray	*pfa)
 	IDirect3DRMFrame		*pframe = NULL;
 	IThing					*pThing = NULL;
 	int						iframe;
-	DWORD					dw = 0;
+	DWORD_PTR				dw = 0;
 
 	// iterate from leaf-most to top-most, looking for a frame with app data on it
 	for(iframe = pfa->GetSize()-1; iframe >= 0; iframe--)

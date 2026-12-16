@@ -1,0 +1,27 @@
+; Minimal x64 import definition for d3drm.dll
+; Used at build time on x64 to generate d3drm.lib via lib.exe until the
+; SDL3-backed 64-bit d3drm target is present.
+LIBRARY d3drm.dll
+EXPORTS
+    Direct3DRMCreate
+    D3DRMColorGetAlpha
+    D3DRMColorGetBlue
+    D3DRMColorGetGreen
+    D3DRMColorGetRed
+    D3DRMCreateColorRGB
+    D3DRMCreateColorRGBA
+    D3DRMMatrixFromQuaternion
+    D3DRMQuaternionFromMatrix
+    D3DRMQuaternionFromRotation
+    D3DRMQuaternionMultiply
+    D3DRMQuaternionSlerp
+    D3DRMVectorAdd
+    D3DRMVectorCrossProduct
+    D3DRMVectorDotProduct
+    D3DRMVectorModulus
+    D3DRMVectorNormalize
+    D3DRMVectorRandom
+    D3DRMVectorReflect
+    D3DRMVectorRotate
+    D3DRMVectorScale
+    D3DRMVectorSubtract

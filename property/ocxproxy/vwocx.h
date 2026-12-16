@@ -17,7 +17,7 @@ EXTERN_C const CLSID CLSID_OCXProxy;
 /////////////////////////////////////////////////////////////////////////////
 // COCXProxyObject
 
-HRESULT WINAPI CustomQI(void* pv, REFIID riid, LPVOID* ppv, DWORD dw);
+HRESULT WINAPI CustomQI(void* pv, REFIID riid, LPVOID* ppv, DWORD_PTR dw);
 
 DECLARE_OBJECTPROPERTY(OCXProxy, LIBID_VWSYSTEMLib, IDS_OCXPROXY_TYPE)
 {

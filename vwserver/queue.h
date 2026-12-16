@@ -49,8 +49,8 @@ public:
 	IVWCommConnection * getConn() {return m_pConnPoint;}
 	void setConn(IVWCommConnection * t) {m_pConnPoint=t;}
 	
-	long getTimerID() {return m_uiTimerLongID;} 
-	void setTimerID(long t) {m_uiTimerLongID=t;}
+	UINT_PTR getTimerID() {return m_uiTimerLongID;} 
+	void setTimerID(UINT_PTR t) {m_uiTimerLongID=t;}
 	
 	UINT getTimerDuration() {return m_uiTimerDuration;}
 	void setTimerDuration(UINT t) {m_uiTimerDuration=t;}
@@ -141,7 +141,8 @@ private:
 	//data
 	CComPtr<IVWCommMessage> m_pVWmsg;
 	MSG m_msg;
-	UINT m_uiTimerDuration, m_uiTimerLongID;
+	UINT m_uiTimerDuration;
+	UINT_PTR m_uiTimerLongID;
 	
 	CString m_strPassword,m_strAlias,m_strURL;
 

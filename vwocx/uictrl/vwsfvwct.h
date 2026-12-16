@@ -69,7 +69,7 @@ protected:
 	afx_msg void OnContextMenu(CWnd* pWnd, CPoint point);
 	afx_msg void OnCommandRange(UINT nID);
 	afx_msg void OnCommandRangeUI(CCmdUI* pCmdUI);
-	afx_msg void OnTimer( UINT nIDEvent );
+	afx_msg void OnTimer( UINT_PTR nIDEvent );
 	//}}AFX_MSG
 	DECLARE_MESSAGE_MAP()
 
@@ -127,7 +127,7 @@ private:
 	DWORD					m_nSVWidth, m_nSVHeight;
 	ISpriteManager			*m_pSpriteManager;
 	CComBSTR				m_bstrGeometryName;
-	DWORD					m_dwTimerID;
+	UINT_PTR				m_dwTimerID;
 	CComBSTR				m_bstrSelfViewName;
 	COLORREF				m_crBackgroundColor;
 	BOOL					m_bHandleWorldEvents;

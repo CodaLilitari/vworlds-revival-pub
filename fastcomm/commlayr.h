@@ -232,7 +232,7 @@ public:
 	//OnFramedData is called when framed data is available.
 	//NOTE: The user must delete the buffer themselves
 	//using CSystemAllocator::m_SystemAllocator.free(pBuffer);
-	virtual void OnFramedData(ULONG ulCookie, BYTE *pBuffer, ULONG ulSizeOfBuffer) = 0;			
+	virtual void OnFramedData(ULONG_PTR ulCookie, BYTE *pBuffer, ULONG ulSizeOfBuffer) = 0;			
 };
 
 class CMessageFramer
@@ -248,7 +248,7 @@ public:
 	//cookie to pass back to caller for whatever purpose you may need,
 	//callback pointer of object to callback on,
 	//the incoming buffer of data, and how many bytes in the buffer.
-	void FrameData(ULONG ulCookie, IMessageFramerCallback * pCallback, 
+	void FrameData(ULONG_PTR ulCookie, IMessageFramerCallback * pCallback, 
 		BYTE *pBuffer, ULONG ulNumberOfBytesTransferred);
 
 	static void GlobalCleanup(void)
@@ -428,7 +428,7 @@ private:
 	}
 	
 	//Implement framer callback.
-	void OnFramedData(ULONG ulCookie, BYTE *pBuffer, ULONG ulSizeOfBuffer)
+	void OnFramedData(ULONG_PTR ulCookie, BYTE *pBuffer, ULONG ulSizeOfBuffer)
 	{
 		SmartPtr<CConnection> pThis = (CConnection *)ulCookie;
 		_FireOnFramedDataAvailable(pThis, pBuffer, ulSizeOfBuffer);

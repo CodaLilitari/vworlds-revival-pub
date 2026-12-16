@@ -57,6 +57,8 @@ CVWGeometrySprite::CVWGeometrySprite()
 	m_iSpriteImageFrame = -1;
 	m_iAxis = AXIS_Y;
 	m_bAccessoriesShown = VARIANT_FALSE;
+	static LONG s_lNextSpriteDownloadCookie = 0;
+	m_lDownloadCookie = InterlockedIncrement(&s_lNextSpriteDownloadCookie);
 }
 
 CVWGeometrySprite::~CVWGeometrySprite()
@@ -257,10 +259,10 @@ STDMETHODIMP CVWGeometrySprite::InitializeSprite(VARIANT_BOOL bForceDownload)
 			// Get remote image file asyncronously.
 			// Cancel previous download (if any).
 			char buff[20];
-			_ltoa_s((DWORD)this, buff, 10);
+			_ltoa_s(m_lDownloadCookie, buff, 10);
 			m_pINetFileManager->FileDLDone(CComBSTR(CString(buff)));
 			if (FAILED(hr = m_pINetFileManager->GetFileAsync(CComBSTR(strImageURLToLoad),
-															 (long)this,
+															 m_lDownloadCookie,
 															 (IIFMCallback*)this,
 															 VARIANT_FALSE)))
 			m_pWorld->Report(CComBSTR(CString("VWGeometrySprite: Failed to set up file download for file: ") + strImageURLToLoad), -1);

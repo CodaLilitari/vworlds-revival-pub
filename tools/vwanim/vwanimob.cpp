@@ -891,7 +891,7 @@ STDMETHODIMP CVWAnimator::get_CurrentAnimation(IVWAnimation **ppAnimation)
 	return S_OK;
 }
 
-void CVWAnimator::TimerHandler(UINT idTimer)
+void CVWAnimator::TimerHandler(UINT_PTR idTimer)
 {
 	IVWAnimation *pani;
 	AnimInvokeNode* pAnimInvokeList = NULL;

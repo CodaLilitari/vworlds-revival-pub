@@ -1546,7 +1546,7 @@ STDMETHODIMP CVWClientObject::OnMessageAvailable_T2(IVWComm *pcomm)
 		if (pcomm==m_pPrimaryVWComm)
 			if(m_pDummyWnd) m_pDummyWnd->PostMessage(WM_MESSAGE_AVAILABLE, 0, 0);
 		else
-			if(m_pDummyWnd) m_pDummyWnd->PostMessage(WM_MESSAGE_AVAILABLE, (UINT)pcomm, 0);
+			if(m_pDummyWnd) m_pDummyWnd->PostMessage(WM_MESSAGE_AVAILABLE, (WPARAM)pcomm, 0);
 	}
 
 	InterlockedIncrement(&m_iMessagesInQueue);

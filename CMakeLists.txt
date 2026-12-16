@@ -1,13 +1,22 @@
 cmake_minimum_required(VERSION 3.20)
+
+# Default to Win32 if no -A platform was specified (pass -A x64 for 64-bit)
+if(CMAKE_GENERATOR MATCHES "Visual Studio" AND NOT CMAKE_GENERATOR_PLATFORM)
+    set(CMAKE_GENERATOR_PLATFORM "Win32" CACHE STRING "Target platform")
+endif()
+
 project(VWorlds VERSION 1.50.281 LANGUAGES C CXX)
 
 # =============================================================================
 # VWorlds Build System - Modernized from VC6 NMAKE (Feb 2000)
 # =============================================================================
 
-# Must build as 32-bit x86 - code casts pointers to long throughout
-if(NOT CMAKE_GENERATOR_PLATFORM)
-    set(CMAKE_GENERATOR_PLATFORM "Win32" CACHE STRING "Target platform" FORCE)
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(VWORLDS_IS_X64 TRUE)
+    set(VWORLDS_ARCH_NAME "x64")
+else()
+    set(VWORLDS_IS_X64 FALSE)
+    set(VWORLDS_ARCH_NAME "Win32 (x86)")
 endif()
 
 # Options
@@ -24,21 +33,28 @@ set(CMAKE_CXX_STANDARD 17)
 # MFC/ATL: Find an installed toolset that has MFC and add its paths.
 # The active compiler toolset may not have MFC installed.
 function(find_and_add_mfc_paths)
+    if(VWORLDS_IS_X64)
+        set(_mfc_arch "x64")
+    else()
+        set(_mfc_arch "x86")
+    endif()
+
     # Try the current toolset first via VCToolsInstallDir
     if(DEFINED ENV{VCToolsInstallDir})
         set(_check "$ENV{VCToolsInstallDir}/atlmfc")
-        if(EXISTS "${_check}/include/afxwin.h")
-            message(STATUS "Found MFC/ATL at current toolset: ${_check}")
+        if(EXISTS "${_check}/include/afxwin.h" AND
+           (EXISTS "${_check}/lib/${_mfc_arch}" OR EXISTS "${_check}/lib/spectre/${_mfc_arch}"))
+            message(STATUS "Found MFC/ATL (${_mfc_arch}) at current toolset: ${_check}")
             return()  # MSBuild will find it natively
         endif()
     endif()
 
     # Scan for any installed toolset with MFC
     set(_search_roots
-        "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC"
+        "C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC"
         "C:/Program Files/Microsoft Visual Studio/2022/Professional/VC/Tools/MSVC"
         "C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC"
-        "C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC"
+        "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC"
         "F:/Program Files/Microsoft Visual Studio/2022/Professional/VC/Tools/MSVC"
     )
     foreach(_root ${_search_roots})
@@ -49,20 +65,23 @@ function(find_and_add_mfc_paths)
             foreach(_ver_dir ${_versions})
                 set(_mfc_dir "${_ver_dir}/atlmfc")
                 if(EXISTS "${_mfc_dir}/include/afxwin.h")
-                    message(STATUS "Found MFC/ATL at: ${_mfc_dir}")
-                    include_directories(SYSTEM "${_mfc_dir}/include")
                     # Try non-spectre libs first, fall back to spectre-mitigated
-                    if(EXISTS "${_mfc_dir}/lib/x86")
-                        link_directories("${_mfc_dir}/lib/x86")
-                    elseif(EXISTS "${_mfc_dir}/lib/spectre/x86")
-                        link_directories("${_mfc_dir}/lib/spectre/x86")
+                    if(EXISTS "${_mfc_dir}/lib/${_mfc_arch}")
+                        message(STATUS "Found MFC/ATL (${_mfc_arch}) at: ${_mfc_dir}")
+                        include_directories(SYSTEM "${_mfc_dir}/include")
+                        link_directories("${_mfc_dir}/lib/${_mfc_arch}")
+                        return()
+                    elseif(EXISTS "${_mfc_dir}/lib/spectre/${_mfc_arch}")
+                        message(STATUS "Found MFC/ATL (${_mfc_arch}, spectre) at: ${_mfc_dir}")
+                        include_directories(SYSTEM "${_mfc_dir}/include")
+                        link_directories("${_mfc_dir}/lib/spectre/${_mfc_arch}")
+                        return()
                     endif()
-                    return()
                 endif()
             endforeach()
         endif()
     endforeach()
-    message(WARNING "MFC/ATL not found! Install via VS Installer: C++ MFC for v143 build tools")
+    message(WARNING "MFC/ATL (${_mfc_arch}) not found! Install via VS Installer: C++ MFC for v143 build tools")
 endfunction()
 
 find_and_add_mfc_paths()
@@ -115,6 +134,17 @@ include_directories(
 # can compile them without the real DirectX SDK headers.
 # =============================================================================
 
+set(VWORLDS_MIDL_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/midl")
+file(MAKE_DIRECTORY "${VWORLDS_MIDL_BUILD_DIR}")
+
+if(VWORLDS_IS_X64)
+    set(VWORLDS_MIDL_ENV_ARGS /env x64)
+    set(VWORLDS_MIDL_ODL_ARCH_ARGS /x64 /env x64)
+else()
+    set(VWORLDS_MIDL_ENV_ARGS /env win32)
+    set(VWORLDS_MIDL_ODL_ARCH_ARGS /win32 /env win32)
+endif()
+
 function(vworlds_midl_compile IDL_FILE)
     cmake_parse_arguments(MIDL "" "OUTPUT_DIR;HEADER;IID;PROXY;TLB;DLLDATA" "" ${ARGN})
 
@@ -131,12 +161,13 @@ function(vworlds_midl_compile IDL_FILE)
         set(MIDL_IID "${MIDL_OUTPUT_DIR}/${IDL_NAME}_i.c")
     endif()
 
-    set(MIDL_OUTPUTS ${MIDL_HEADER} ${MIDL_IID})
+    set(MIDL_STAMP "${VWORLDS_MIDL_BUILD_DIR}/${IDL_NAME}.midl.stamp")
+    set(MIDL_OUTPUTS ${MIDL_HEADER} ${MIDL_IID} ${MIDL_STAMP})
     set(MIDL_ARGS
         /nologo
         /D "_DEBUG"
         /char signed
-        /env win32
+        ${VWORLDS_MIDL_ENV_ARGS}
         /Oicf
         /h "${MIDL_HEADER}"
         /iid "${MIDL_IID}"
@@ -163,11 +194,14 @@ function(vworlds_midl_compile IDL_FILE)
     add_custom_command(
         OUTPUT ${MIDL_OUTPUTS}
         COMMAND midl ${MIDL_ARGS} "${IDL_FILE}"
+        COMMAND ${CMAKE_COMMAND} -E touch "${MIDL_STAMP}"
         DEPENDS "${IDL_FILE}"
         WORKING_DIRECTORY "${IDL_DIR}"
-        COMMENT "MIDL: ${IDL_NAME}.idl"
+        COMMENT "MIDL (${VWORLDS_ARCH_NAME}): ${IDL_NAME}.idl"
         VERBATIM
     )
+    list(APPEND VWORLDS_MIDL_OUTPUTS ${MIDL_OUTPUTS})
+    set(VWORLDS_MIDL_OUTPUTS "${VWORLDS_MIDL_OUTPUTS}" PARENT_SCOPE)
 endfunction()
 
 # =============================================================================
@@ -234,30 +268,22 @@ foreach(IDL_NAME ${VWORLDS_FOUNDATN_IDLS})
         "${VWORLDS_COMMON_DIR}/${IDL_NAME}.idl"
         OUTPUT_DIR "${VWORLDS_COMMON_DIR}"
     )
-    list(APPEND VWORLDS_MIDL_OUTPUTS
-        "${VWORLDS_COMMON_DIR}/${IDL_NAME}.h"
-        "${VWORLDS_COMMON_DIR}/${IDL_NAME}_i.c"
-    )
 endforeach()
 
-# IDLs that need proxy/stub generation
+# IDLs that need proxy/stub generation (generated into build dir per architecture)
 set(VWORLDS_PROXY_IDLS vwobject vwprop vwclient inetfile)
 
 foreach(IDL_NAME ${VWORLDS_CORE_IDLS})
     set(MIDL_EXTRA_ARGS)
     if(${IDL_NAME} IN_LIST VWORLDS_PROXY_IDLS)
         list(APPEND MIDL_EXTRA_ARGS
-            PROXY "${VWORLDS_COMMON_DIR}/${IDL_NAME}_p.c"
+            PROXY "${VWORLDS_MIDL_BUILD_DIR}/${IDL_NAME}_p.c"
         )
     endif()
     vworlds_midl_compile(
         "${VWORLDS_COMMON_DIR}/${IDL_NAME}.idl"
         OUTPUT_DIR "${VWORLDS_COMMON_DIR}"
         ${MIDL_EXTRA_ARGS}
-    )
-    list(APPEND VWORLDS_MIDL_OUTPUTS
-        "${VWORLDS_COMMON_DIR}/${IDL_NAME}.h"
-        "${VWORLDS_COMMON_DIR}/${IDL_NAME}_i.c"
     )
 endforeach()
 
@@ -266,11 +292,6 @@ vworlds_midl_compile(
     "${CMAKE_CURRENT_SOURCE_DIR}/vwsystem/vwsystem.idl"
     OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vwsystem"
     TLB "${CMAKE_CURRENT_SOURCE_DIR}/vwsystem/vwsystem.tlb"
-)
-list(APPEND VWORLDS_MIDL_OUTPUTS
-    "${CMAKE_CURRENT_SOURCE_DIR}/vwsystem/vwsystem.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/vwsystem/vwsystem_i.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/vwsystem/vwsystem.tlb"
 )
 
 # Graphics-dependent IDLs (only if building graphics)
@@ -310,14 +331,12 @@ if(VWORLDS_BUILD_GRAPHICS)
         webtools
     )
     foreach(IDL_NAME ${VWORLDS_GFX_IDLS})
-        vworlds_midl_compile(
-            "${VWORLDS_COMMON_DIR}/${IDL_NAME}.idl"
-            OUTPUT_DIR "${VWORLDS_COMMON_DIR}"
-        )
-        list(APPEND VWORLDS_MIDL_OUTPUTS
-            "${VWORLDS_COMMON_DIR}/${IDL_NAME}.h"
-            "${VWORLDS_COMMON_DIR}/${IDL_NAME}_i.c"
-        )
+        if(NOT ${IDL_NAME} IN_LIST VWORLDS_FOUNDATN_IDLS)
+            vworlds_midl_compile(
+                "${VWORLDS_COMMON_DIR}/${IDL_NAME}.idl"
+                OUTPUT_DIR "${VWORLDS_COMMON_DIR}"
+            )
+        endif()
     endforeach()
 endif()
 
@@ -327,20 +346,12 @@ vworlds_midl_compile(
     OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vwmm"
     TLB "${CMAKE_CURRENT_SOURCE_DIR}/vwmm/vwmm.tlb"
 )
-list(APPEND VWORLDS_MIDL_OUTPUTS
-    "${CMAKE_CURRENT_SOURCE_DIR}/vwmm/vwmm.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/vwmm/vwmm_i.c"
-)
 
 # vwstudio.idl is in vwstudio/ directory
 vworlds_midl_compile(
     "${CMAKE_CURRENT_SOURCE_DIR}/vwstudio/vwstudio.idl"
     OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vwstudio"
     TLB "${CMAKE_CURRENT_SOURCE_DIR}/vwstudio/vwstudio.tlb"
-)
-list(APPEND VWORLDS_MIDL_OUTPUTS
-    "${CMAKE_CURRENT_SOURCE_DIR}/vwstudio/vwstudio.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/vwstudio/vwstudio_i.c"
 )
 
 # Custom target for all MIDL outputs
@@ -453,11 +464,11 @@ set(VWSYSTEM_SOURCES
     tools/authntic/authobj.cpp
     tools/authntic/logon.cpp
 
-    # -- MIDL proxy/stub sources --
-    vwcommon/vwobject_p.c
-    vwcommon/vwclient_p.c
-    vwcommon/vwprop_p.c
-    vwcommon/inetfile_p.c
+    # -- MIDL proxy/stub sources (architecture-specific, generated in build dir) --
+    ${VWORLDS_MIDL_BUILD_DIR}/vwobject_p.c
+    ${VWORLDS_MIDL_BUILD_DIR}/vwclient_p.c
+    ${VWORLDS_MIDL_BUILD_DIR}/vwprop_p.c
+    ${VWORLDS_MIDL_BUILD_DIR}/inetfile_p.c
 )
 
 # Resource file
@@ -800,17 +811,20 @@ target_link_libraries(vwprops PRIVATE
 
 # Generate objexplr.tlb from objexplr.odl (legacy OCX type library)
 add_custom_command(
-    OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/objexplr/objexplr.tlb"
-    COMMAND midl /nologo /win32 /char signed /env win32
+    OUTPUT
+        "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/objexplr/objexplr.tlb"
+        "${VWORLDS_MIDL_BUILD_DIR}/objexplr.odl.stamp"
+    COMMAND midl /nologo ${VWORLDS_MIDL_ODL_ARCH_ARGS} /char signed
         /tlb "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/objexplr/objexplr.tlb"
         /h "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/objexplr/objexplr_h.h"
         /iid "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/objexplr/objexplr_i.c"
         /I "${VWORLDS_COMMON_DIR}"
         /I "${CMAKE_CURRENT_SOURCE_DIR}/vwsystem"
         "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/objexplr/objexplr.odl"
+    COMMAND ${CMAKE_COMMAND} -E touch "${VWORLDS_MIDL_BUILD_DIR}/objexplr.odl.stamp"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/objexplr/objexplr.odl"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/objexplr"
-    COMMENT "MIDL: objexplr.odl -> objexplr.tlb"
+    COMMENT "MIDL (${VWORLDS_ARCH_NAME}): objexplr.odl -> objexplr.tlb"
     VERBATIM
 )
 
@@ -849,6 +863,7 @@ add_library(objexplr SHARED
     vwocx/objexplr/objexplr.def
     # Type library must be generated before RC can embed it
     "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/objexplr/objexplr.tlb"
+    "${VWORLDS_MIDL_BUILD_DIR}/objexplr.odl.stamp"
 )
 
 add_dependencies(objexplr vworlds_midl)
@@ -879,21 +894,74 @@ target_link_libraries(objexplr PRIVATE
 )
 
 # =============================================================================
+# D3DRM runtime & import library (Win32 legacy / x64 import stub or SDL3 target)
+# =============================================================================
+set(D3DRM_LEGACY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86")
+# D3DRM-only headers: d3drm.h, d3drmobj.h, d3drmdef.h, d3drmwin.h
+# plus d3d.h/d3dcaps.h from the system SDK (symlinked/copied) for d3drmobj.h resolution.
+# d3dtypes.h and ddraw.h come from the SYSTEM SDK (compatible with MFC/DXGI).
+set(D3DRM_INCLUDE_DIR "${D3DRM_LEGACY_DIR}/include_d3drm_only")
+set(D3DRM_LIB_DIR "${D3DRM_LEGACY_DIR}/lib")
+set(D3DRM_BIN_DIR "${D3DRM_LEGACY_DIR}/bin")
+
+if(EXISTS "${D3DRM_INCLUDE_DIR}/d3drm.h")
+    message(STATUS "Found D3DRM headers at: ${D3DRM_INCLUDE_DIR}")
+    set(VWORLDS_HAS_D3DRM TRUE)
+else()
+    message(WARNING "D3DRM headers not found at ${D3DRM_INCLUDE_DIR} - graphics targets disabled")
+    set(VWORLDS_HAS_D3DRM FALSE)
+endif()
+
+add_library(vworlds_d3drm INTERFACE)
+if(VWORLDS_IS_X64)
+    # Modern Windows SDK dxguid.lib omits Direct3DRM IIDs/CLSIDs; provide
+    # selectany definitions for x64 targets.
+    add_library(d3drm_x64_guids STATIC compat/d3drm_guids.cpp)
+    set_target_properties(d3drm_x64_guids PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+    target_include_directories(d3drm_x64_guids PRIVATE "${D3DRM_INCLUDE_DIR}")
+    target_link_libraries(vworlds_d3drm INTERFACE d3drm_x64_guids)
+
+    if(TARGET d3drm)
+        target_link_libraries(vworlds_d3drm INTERFACE d3drm)
+    else()
+        set(_D3DRM_X64_DIR "${CMAKE_CURRENT_BINARY_DIR}/d3drm_x64")
+        file(MAKE_DIRECTORY "${_D3DRM_X64_DIR}")
+        set(_D3DRM_X64_LIB "${_D3DRM_X64_DIR}/d3drm.lib")
+        set(_D3DRM_X64_DEF "${CMAKE_CURRENT_SOURCE_DIR}/compat/d3drm_x64_stub.def")
+        add_custom_command(
+            OUTPUT "${_D3DRM_X64_LIB}"
+            COMMAND lib.exe /nologo /machine:x64 "/def:${_D3DRM_X64_DEF}" "/out:${_D3DRM_X64_LIB}"
+            DEPENDS "${_D3DRM_X64_DEF}"
+            COMMENT "Generating x64 d3drm.lib import library from compat/d3drm_x64_stub.def"
+            VERBATIM
+        )
+        add_custom_target(d3drm_x64_importlib DEPENDS "${_D3DRM_X64_LIB}")
+        add_dependencies(vworlds_d3drm d3drm_x64_importlib)
+        target_link_libraries(vworlds_d3drm INTERFACE "${_D3DRM_X64_LIB}")
+    endif()
+else()
+    target_link_libraries(vworlds_d3drm INTERFACE "${D3DRM_LIB_DIR}/d3drm.lib")
+endif()
+
+# =============================================================================
 # uictrl.ocx - UI Controls (reduced build, excludes vwsfvwct DirectDraw control)
 # =============================================================================
 
 # Generate uictrl.tlb from uictrl.odl
 add_custom_command(
-    OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/uictrl/uictrl.tlb"
-    COMMAND midl /nologo /win32 /char signed /env win32
+    OUTPUT
+        "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/uictrl/uictrl.tlb"
+        "${VWORLDS_MIDL_BUILD_DIR}/uictrl.odl.stamp"
+    COMMAND midl /nologo ${VWORLDS_MIDL_ODL_ARCH_ARGS} /char signed
         /tlb "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/uictrl/uictrl.tlb"
         /h "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/uictrl/uictrl_h.h"
         /iid "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/uictrl/uictrl_i.c"
         /I "${VWORLDS_COMMON_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/uictrl/uictrl.odl"
+    COMMAND ${CMAKE_COMMAND} -E touch "${VWORLDS_MIDL_BUILD_DIR}/uictrl.odl.stamp"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/uictrl/uictrl.odl"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/uictrl"
-    COMMENT "MIDL: uictrl.odl -> uictrl.tlb"
+    COMMENT "MIDL (${VWORLDS_ARCH_NAME}): uictrl.odl -> uictrl.tlb"
     VERBATIM
 )
 
@@ -933,6 +1001,7 @@ add_library(uictrl SHARED
     vwocx/uictrl/uictrl.def
     # TLB dependency
     "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/uictrl/uictrl.tlb"
+    "${VWORLDS_MIDL_BUILD_DIR}/uictrl.odl.stamp"
 )
 
 add_dependencies(uictrl vworlds_midl)
@@ -973,27 +1042,8 @@ target_link_libraries(uictrl PRIVATE
     wininet
     ddraw
     dxguid
-    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/lib/d3drm.lib
+    vworlds_d3drm
 )
-
-# =============================================================================
-# Legacy D3DRM runtime (Phase 5)
-# =============================================================================
-set(D3DRM_LEGACY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86")
-# D3DRM-only headers: d3drm.h, d3drmobj.h, d3drmdef.h, d3drmwin.h
-# plus d3d.h/d3dcaps.h from the system SDK (symlinked/copied) for d3drmobj.h resolution.
-# d3dtypes.h and ddraw.h come from the SYSTEM SDK (compatible with MFC/DXGI).
-set(D3DRM_INCLUDE_DIR "${D3DRM_LEGACY_DIR}/include_d3drm_only")
-set(D3DRM_LIB_DIR "${D3DRM_LEGACY_DIR}/lib")
-set(D3DRM_BIN_DIR "${D3DRM_LEGACY_DIR}/bin")
-
-if(EXISTS "${D3DRM_INCLUDE_DIR}/d3drm.h")
-    message(STATUS "Found legacy D3DRM at: ${D3DRM_LEGACY_DIR}")
-    set(VWORLDS_HAS_D3DRM TRUE)
-else()
-    message(WARNING "Legacy D3DRM not found at ${D3DRM_LEGACY_DIR} - graphics targets disabled")
-    set(VWORLDS_HAS_D3DRM FALSE)
-endif()
 
 # =============================================================================
 # vwmm.dll - Multimedia module (graphics, properties, rendering)
@@ -1073,8 +1123,11 @@ add_dependencies(vwmm vworlds_midl)
 
 # Note: d3dtypes suppression is handled in vwmm/stdafx.h by pre-defining
 # _D3DTYPES_H_, _D3D9TYPES_H_, __dxgitype_h__ guards before MFC includes.
-# /SAFESEH:NO needed for legacy D3DRM import libraries
-target_link_options(vwmm PRIVATE /SAFESEH:NO)
+# /SAFESEH:NO needed for legacy x86 D3DRM import libraries (not valid on x64)
+if(NOT VWORLDS_IS_X64)
+    target_link_directories(vwmm PRIVATE ${D3DRM_LIB_DIR})
+    target_link_options(vwmm PRIVATE /SAFESEH:NO)
+endif()
 # D3DRM-only headers (d3drm.h, d3drmobj.h, d3drmdef.h, d3drmwin.h) come from
 # the legacy bundle. System SDK provides d3d.h, d3dtypes.h, ddraw.h which are
 # MFC-compatible. Put D3DRM path AFTER system paths so d3d.h/ddraw.h resolve
@@ -1121,11 +1174,9 @@ target_precompile_headers(vwmm PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/vwmm/stdafx.h>"
 )
 
-target_link_directories(vwmm PRIVATE ${D3DRM_LIB_DIR})
-
 target_link_libraries(vwmm PRIVATE
     vwsystem
-    d3drm
+    vworlds_d3drm
     ddraw
     dsound
     dxguid
@@ -1136,13 +1187,15 @@ target_link_libraries(vwmm PRIVATE
     rpcrt4
 )
 
-# Copy d3drm.dll to output directory for app-local loading
-add_custom_command(TARGET vwmm POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${D3DRM_BIN_DIR}/d3drm.dll"
-        "$<TARGET_FILE_DIR:vwmm>/d3drm.dll"
-    COMMENT "Deploying d3drm.dll app-locally"
-)
+# Copy legacy x86 d3drm.dll to output directory for app-local loading (Win32 only)
+if(NOT VWORLDS_IS_X64)
+    add_custom_command(TARGET vwmm POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${D3DRM_BIN_DIR}/d3drm.dll"
+            "$<TARGET_FILE_DIR:vwmm>/d3drm.dll"
+        COMMENT "Deploying d3drm.dll app-locally"
+    )
+endif()
 
 # =============================================================================
 # vwstudio.dll - Studio authoring module
@@ -1210,12 +1263,14 @@ target_precompile_headers(vwstudio PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/vwstudio/stdafx.h>"
 )
 
-target_link_directories(vwstudio PRIVATE ${D3DRM_LIB_DIR})
-target_link_options(vwstudio PRIVATE /SAFESEH:NO)
+if(NOT VWORLDS_IS_X64)
+    target_link_directories(vwstudio PRIVATE ${D3DRM_LIB_DIR})
+    target_link_options(vwstudio PRIVATE /SAFESEH:NO)
+endif()
 
 target_link_libraries(vwstudio PRIVATE
     vwsystem
-    d3drm
+    vworlds_d3drm
     dxguid
     uuid
     ole32
@@ -1229,17 +1284,20 @@ target_link_libraries(vwstudio PRIVATE
 
 # Generate vwrendvw.tlb from VWRendVw.odl
 add_custom_command(
-    OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/vwrendvw/VWRendVw.tlb"
-    COMMAND midl /nologo /win32 /char signed /env win32
+    OUTPUT
+        "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/vwrendvw/VWRendVw.tlb"
+        "${VWORLDS_MIDL_BUILD_DIR}/VWRendVw.odl.stamp"
+    COMMAND midl /nologo ${VWORLDS_MIDL_ODL_ARCH_ARGS} /char signed
         /tlb "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/vwrendvw/VWRendVw.tlb"
         /h "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/vwrendvw/VWRendVw_h.h"
         /iid "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/vwrendvw/VWRendVw_i.c"
         /I "${VWORLDS_COMMON_DIR}"
         /I "${CMAKE_CURRENT_SOURCE_DIR}/vwsystem"
         "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/vwrendvw/VWRendVw.odl"
+    COMMAND ${CMAKE_COMMAND} -E touch "${VWORLDS_MIDL_BUILD_DIR}/VWRendVw.odl.stamp"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/vwrendvw/VWRendVw.odl"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/vwrendvw"
-    COMMENT "MIDL: VWRendVw.odl -> VWRendVw.tlb"
+    COMMENT "MIDL (${VWORLDS_ARCH_NAME}): VWRendVw.odl -> VWRendVw.tlb"
     VERBATIM
 )
 
@@ -1268,6 +1326,7 @@ add_library(vwrendvw SHARED
     vwocx/vwrendvw/VWRendVw.rc
     vwocx/vwrendvw/VWRendVw.def
     "${CMAKE_CURRENT_SOURCE_DIR}/vwocx/vwrendvw/VWRendVw.tlb"
+    "${VWORLDS_MIDL_BUILD_DIR}/VWRendVw.odl.stamp"
 )
 
 add_dependencies(vwrendvw vworlds_midl)
@@ -1291,11 +1350,13 @@ target_precompile_headers(vwrendvw PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/vwocx/vwrendvw/stdafx.h>"
 )
 
-target_link_directories(vwrendvw PRIVATE ${D3DRM_LIB_DIR})
-target_link_options(vwrendvw PRIVATE /SAFESEH:NO)
+if(NOT VWORLDS_IS_X64)
+    target_link_directories(vwrendvw PRIVATE ${D3DRM_LIB_DIR})
+    target_link_options(vwrendvw PRIVATE /SAFESEH:NO)
+endif()
 
 target_link_libraries(vwrendvw PRIVATE
-    d3drm
+    vworlds_d3drm
     ddraw
     dxguid
     uuid
@@ -1318,6 +1379,8 @@ add_executable(renderhost WIN32
     vwcommon/vwclient_i.c
     vwcommon/vwrender_i.c
 )
+
+add_dependencies(renderhost vworlds_midl)
 
 target_include_directories(renderhost PRIVATE
     ${VWORLDS_COMMON_DIR}
@@ -1344,7 +1407,7 @@ target_link_libraries(renderhost PRIVATE
     shell32
     advapi32
     comdlg32
-    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/lib/d3drm.lib
+    vworlds_d3drm
 )
 
 # =============================================================================
@@ -1406,30 +1469,34 @@ target_precompile_headers(wdbtest PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/vwmm/stdafx.h>"
 )
 
-target_link_directories(wdbtest PRIVATE ${D3DRM_LIB_DIR})
-target_link_options(wdbtest PRIVATE /SAFESEH:NO)  # legacy D3DRM import lib, as vwmm
+if(NOT VWORLDS_IS_X64)
+    target_link_directories(wdbtest PRIVATE ${D3DRM_LIB_DIR})
+    target_link_options(wdbtest PRIVATE /SAFESEH:NO)  # legacy x86 D3DRM import lib, as vwmm
+endif()
 
 target_link_libraries(wdbtest PRIVATE
     ole32
     oleaut32
     uuid
     dxguid
-    d3drm
+    vworlds_d3drm
 )
 
-# wdbtest needs d3drm.dll beside it at run time.
-add_custom_command(TARGET wdbtest POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/bin/d3drm.dll"
-        "$<TARGET_FILE_DIR:wdbtest>/d3drm.dll"
-)
+# wdbtest needs legacy x86 d3drm.dll beside it at run time (Win32 only).
+if(NOT VWORLDS_IS_X64)
+    add_custom_command(TARGET wdbtest POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/bin/d3drm.dll"
+            "$<TARGET_FILE_DIR:wdbtest>/d3drm.dll"
+    )
+endif()
 
 # =============================================================================
 # Summary
 # =============================================================================
 message(STATUS "")
 message(STATUS "VWorlds ${PROJECT_VERSION} Build Configuration:")
-message(STATUS "  Platform:    Win32 (x86)")
+message(STATUS "  Platform:    ${VWORLDS_ARCH_NAME}")
 message(STATUS "  Graphics:    ${VWORLDS_BUILD_GRAPHICS}")
 message(STATUS "  Apps:        ${VWORLDS_BUILD_APPS}")
 message(STATUS "  Foundatn:    ${VWORLDS_BUILD_FOUNDATN}")

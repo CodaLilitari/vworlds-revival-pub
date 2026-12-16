@@ -290,7 +290,7 @@ CVWSelfVwCtrl::CVWSelfVwCtrl()
 
 	// Need a unique cookie for the self view image.
 	char buff[34];
-	_ltoa_s(DWORD(this), buff, 10);
+	_ui64toa_s((unsigned __int64)(ULONG_PTR)this, buff, sizeof(buff), 10);
 	m_bstrSelfViewName = CComBSTR(buff);
 }
 
@@ -522,7 +522,7 @@ void CVWSelfVwCtrl::OnContextMenu(CWnd* pWnd, CPoint point)
 	long				lThingID;
 	CPropertyListPtr	plistMenu;
 	CComVariant			varResult;
-	UINT				wParam;
+	WPARAM				wParam;
 	HRESULT				hr = S_OK;
 
 	// point is in screen coords!
@@ -1498,7 +1498,7 @@ ERROR_ENCOUNTERED:
 	return hr;
 }
 
-void CVWSelfVwCtrl::OnTimer(UINT nIDEvent)
+void CVWSelfVwCtrl::OnTimer(UINT_PTR nIDEvent)
 {
 	DWORD dwVisibleImage, dwImageFrame;
 

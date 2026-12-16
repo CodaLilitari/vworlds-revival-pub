@@ -222,7 +222,7 @@ BOOL CWorkQueue::Post( CQueueMsg* pmsg, OVERLAPPED *pOverlapped )
         return FALSE;
 
     // post it to the completion port using the number of bytes parm to pass the pointer
-    BOOL fRet = PostQueuedCompletionStatus( m_hCompletionPort, 0, (DWORD) pmsg, pOverlapped );
+    BOOL fRet = PostQueuedCompletionStatus( m_hCompletionPort, 0, (ULONG_PTR) pmsg, pOverlapped );
 
 //    TRACE( "Post returned %s for request: %x\n", fRet ? "TRUE" : "FALSE", (DWORD) pmsg );
     return fRet;
@@ -283,8 +283,10 @@ void CWorkQueue::ProcessQueue()
         InterlockedIncrement( &m_cThreadWaitingOrStartingUp );
 
 		// wait until the completion port returns completion
-        BOOL ioSuccess = GetQueuedCompletionStatus( m_hCompletionPort, &dwBytes, (DWORD*) &pmsg, 
+        ULONG_PTR ulCompletionKey = 0;
+        BOOL ioSuccess = GetQueuedCompletionStatus( m_hCompletionPort, &dwBytes, &ulCompletionKey, 
                                                     &poverlapped, timeoutUsed );
+        pmsg = (CQueueMsg*) ulCompletionKey;
 
 		InterlockedIncrement( &m_nTotalRequestsQueued);
 		

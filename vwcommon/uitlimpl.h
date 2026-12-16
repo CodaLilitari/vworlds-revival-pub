@@ -173,7 +173,7 @@ public:
 		return S_OK;		
 	}
 
-	STDMETHOD(OnMessage)(IVWUIView *pVw,unsigned int nIDEvent,unsigned int wParam,long lParam,VARIANT_BOOL*pbHandled)
+	STDMETHOD(OnMessage)(IVWUIView *pVw,unsigned int nIDEvent,WPARAM wParam,LPARAM lParam,VARIANT_BOOL*pbHandled)
 	{
 		HRESULT hr = S_OK;
 		BOOL bHandled = FALSE;
@@ -203,37 +203,37 @@ public:
 		switch(nIDEvent)
 		{
 		case WM_LBUTTONDOWN:
-			bHandled = OnLButtonDown( wParam, pt );
+			bHandled = OnLButtonDown( (UINT)wParam, pt );
 		break;
 		case WM_LBUTTONUP:
-			bHandled = OnLButtonUp( wParam, pt);
+			bHandled = OnLButtonUp( (UINT)wParam, pt);
 		break;
 		case WM_LBUTTONDBLCLK:
-			bHandled = OnLButtonDblClk( wParam, pt );
+			bHandled = OnLButtonDblClk( (UINT)wParam, pt );
 		break;
 		case WM_RBUTTONDOWN:
-			bHandled = OnRButtonDown( wParam, pt );
+			bHandled = OnRButtonDown( (UINT)wParam, pt );
 		break;
 		case WM_RBUTTONUP:
-			bHandled = OnRButtonUp( wParam, pt );
+			bHandled = OnRButtonUp( (UINT)wParam, pt );
 		break;
 		case WM_RBUTTONDBLCLK:
-			bHandled = OnRButtonDblClk( wParam, pt );
+			bHandled = OnRButtonDblClk( (UINT)wParam, pt );
 		break;
 		case WM_MOUSEMOVE:
-			bHandled = OnMouseMove( wParam, pt );
+			bHandled = OnMouseMove( (UINT)wParam, pt );
 		break;
 		case WM_KEYUP:
-			bHandled = OnKeyUp( wParam, lParam );
+			bHandled = OnKeyUp( (UINT)wParam, lParam );
 		break;
 		case WM_KEYDOWN:
-			bHandled = OnKeyDown( wParam, lParam );
+			bHandled = OnKeyDown( (UINT)wParam, lParam );
 		break;
 		case WM_SETCURSOR:
 			bHandled = OnSetCursor( wParam, lParam );
 		break;
 		case WM_TIMER:
-			bHandled = OnTimer( wParam, (TIMERPROC *) lParam );
+			bHandled = OnTimer( (UINT)wParam, (TIMERPROC *) lParam );
 		break;
 		default:
 			bHandled = OnMessage( nIDEvent, wParam, lParam );

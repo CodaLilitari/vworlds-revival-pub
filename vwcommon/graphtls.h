@@ -58,8 +58,15 @@ HRESULT CreateGraphicsTools(IWorld *pWorld,
 				bValid)
 			{
 				((IWorld*)pWorld)->get_Tools(&pTools);
-				pTools->get_Long(CComBSTR("DirectDrawPointer"), (long*)ppDD);
-				(*ppDD)->AddRef();
+				{
+					CComVariant varDD;
+					pTools->get_Property(CComBSTR("DirectDrawPointer"), &varDD);
+					if (varDD.vt == VT_UNKNOWN && varDD.punkVal)
+					{
+						*ppDD = (IDirectDraw*)varDD.punkVal;
+						(*ppDD)->AddRef();
+					}
+				}
 				pTools.Release();
 			}
 			else
@@ -68,7 +75,7 @@ HRESULT CreateGraphicsTools(IWorld *pWorld,
 				if (FAILED(hr = (*ppDD)->SetCooperativeLevel(NULL, DDSCL_NORMAL))) goto ERROR_ENCOUNTERED;
 				((IWorld*)pWorld)->CreateToolFromInterface(CComBSTR("DirectDraw"), *ppDD);
 				((IWorld*)pWorld)->get_Tools(&pTools);
-				pTools->put_Long(CComBSTR("DirectDrawPointer"), (long)*ppDD);
+				pTools->put_Property(CComBSTR("DirectDrawPointer"), CComVariant((IUnknown*)*ppDD));
 				pTools.Release();
 			}
 		}
@@ -79,7 +86,7 @@ HRESULT CreateGraphicsTools(IWorld *pWorld,
 			{
 				((IWorld*)pWorld)->CreateToolFromInterface(CComBSTR("DirectDraw"), *ppDD);
 				((IWorld*)pWorld)->get_Tools(&pTools);
-				pTools->put_Long(CComBSTR("DirectDrawPointer"), (long)*ppDD);
+				pTools->put_Property(CComBSTR("DirectDrawPointer"), CComVariant((IUnknown*)*ppDD));
 				pTools.Release();
 			}
 		}
@@ -117,8 +124,15 @@ HRESULT CreateGraphicsTools(IWorld *pWorld,
 				bValid)
 			{
 				((IWorld*)pWorld)->get_Tools(&pTools);
-				pTools->get_Long(CComBSTR("Direct2DRMPointer"), (long*)ppD2DRM);
-				(*ppD2DRM)->AddRef();
+				{
+					CComVariant varD2D;
+					pTools->get_Property(CComBSTR("Direct2DRMPointer"), &varD2D);
+					if (varD2D.vt == VT_UNKNOWN && varD2D.punkVal)
+					{
+						*ppD2DRM = (IDirect2DRM*)varD2D.punkVal;
+						(*ppD2DRM)->AddRef();
+					}
+				}
 				pTools.Release();
 			}
 			else
@@ -128,7 +142,7 @@ HRESULT CreateGraphicsTools(IWorld *pWorld,
 				if (FAILED(hr = (*ppD2DRM)->Init(*ppDD)))
 					goto ERROR_ENCOUNTERED;
 				((IWorld*)pWorld)->get_Tools(&pTools);
-				pTools->put_Long(CComBSTR("Direct2DRMPointer"), (long)*ppD2DRM);
+				pTools->put_Property(CComBSTR("Direct2DRMPointer"), CComVariant((IUnknown*)*ppD2DRM));
 				pTools.Release();
 			}
 		}
@@ -139,7 +153,7 @@ HRESULT CreateGraphicsTools(IWorld *pWorld,
 			{
 				((IWorld*)pWorld)->CreateToolFromInterface(CComBSTR("Direct2DRM"), *ppD2DRM);
 				((IWorld*)pWorld)->get_Tools(&pTools);
-				pTools->put_Long(CComBSTR("Direct2DRMPointer"), (long)*ppD2DRM);
+				pTools->put_Property(CComBSTR("Direct2DRMPointer"), CComVariant((IUnknown*)*ppD2DRM));
 				pTools.Release();
 			}
 		}
