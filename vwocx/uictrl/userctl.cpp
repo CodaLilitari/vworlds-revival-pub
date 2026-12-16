@@ -1091,7 +1091,7 @@ HRESULT CUserListView::AddThing(IThing *pThing)
 			m_userMap[id] = CThingPtr(pThing);
 		}
 
-		VERIFY(SortItems(CompareUsers, (DWORD)m_pUserCtrl));
+		VERIFY(SortItems(CompareUsers, (DWORD_PTR)m_pUserCtrl));
 	}
 	return hr;
 }
@@ -1306,7 +1306,7 @@ HRESULT CUserListView::RefreshList(void)
 	}
 	
 CLEAN_UP:
-	VERIFY(SortItems(CompareUsers, DWORD(m_pUserCtrl)));
+	VERIFY(SortItems(CompareUsers, (DWORD_PTR)m_pUserCtrl));
 	SAFERELEASE(pContents);
 	SAFERELEASE(pContainer);
 	SAFERELEASE(pUser);
@@ -1419,7 +1419,7 @@ void CUserListView::OnContextMenu(CWnd* pWnd, CPoint point)
 			if (ListPtr != NULL )
 			{
 				// build the menu
-				UINT wParam = WM_USER;
+				WPARAM wParam = WM_USER;
 				hr = m_pUserCtrl->m_Menu.CreatePopupFromPropList(ListPtr, &wParam);
 				if (SUCCEEDED(hr))
 				{

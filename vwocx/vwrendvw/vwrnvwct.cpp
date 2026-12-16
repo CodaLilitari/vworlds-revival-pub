@@ -2666,9 +2666,18 @@ HRESULT CVWRenderViewCtrl::HandleOnUIEvent(IThing* pthing, BSTR bstrEventName, V
 			if (FAILED(hr = varArg.punkVal->QueryInterface(IID_IPropertyList,(void**)&pPropList)))
 				goto EXIT_FAIL;
 
-			pPropList->get_Long(0,&dwTmp);
-			((IUnknown*)dwTmp)->AddRef();
-			d3dAnim.Animation = (void*)dwTmp;
+			::VariantInit(&varTmp);
+			pPropList->get_Property(0, &varTmp);
+			if (varTmp.vt == VT_UNKNOWN && varTmp.punkVal)
+			{
+				varTmp.punkVal->AddRef();
+				d3dAnim.Animation = (void*)varTmp.punkVal;
+			}
+			else
+			{
+				d3dAnim.Animation = NULL;
+			}
+			::VariantClear(&varTmp);
 
 			pPropList->get_Long(1,&dwTmp);
 			d3dAnim.StartTime = dwTmp;

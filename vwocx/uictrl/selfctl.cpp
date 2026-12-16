@@ -687,7 +687,7 @@ void CInvList::InsertThing(IThing * pNewThing)
 				//return;
 			//ctl.SetItemText(item, 1, CString(bstrText.m_str));
 		}
-		VERIFY(SortItems(CompareInv, (DWORD)m_pParent));
+		VERIFY(SortItems(CompareInv, (DWORD_PTR)m_pParent));
 	}
 }
 
@@ -748,7 +748,7 @@ void CInvList::Refresh()
 		}
 		SAFERELEASE(pThing);
 	}
-	VERIFY(SortItems(CompareInv, (DWORD)m_pParent));
+	VERIFY(SortItems(CompareInv, (DWORD_PTR)m_pParent));
 CLEAN_UP:
 	SAFERELEASE(pContents);
 	SAFERELEASE(pUser);
@@ -864,7 +864,7 @@ void CInvList::OnContextMenu(CWnd* pWnd, CPoint point)
 		CPropertyListPtr ListPtr = varResult;
 		if (ListPtr != NULL )
 		{
-			UINT wParam = WM_USER;
+			WPARAM wParam = WM_USER;
 			hr = m_pParent->m_Menu.CreatePopupFromPropList(ListPtr, &wParam);
 			if (SUCCEEDED(hr))
 			{

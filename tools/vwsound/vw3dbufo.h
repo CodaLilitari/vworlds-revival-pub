@@ -70,5 +70,6 @@ protected:
 	IVWSound *				m_psound;
 	CString					m_strFile;
 	IDirectSoundBuffer	*	m_pbuf;
+	int					m_nDSHandle;
 	IDirectSound3DBuffer *	m_pbuf3D;
 };

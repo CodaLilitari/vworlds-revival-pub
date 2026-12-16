@@ -522,7 +522,7 @@ void CVWSelfVwCtrl::OnContextMenu(CWnd* pWnd, CPoint point)
 	long				lThingID;
 	CPropertyListPtr	plistMenu;
 	CComVariant			varResult;
-	UINT				wParam;
+	WPARAM				wParam;
 	HRESULT				hr = S_OK;
 
 	// point is in screen coords!

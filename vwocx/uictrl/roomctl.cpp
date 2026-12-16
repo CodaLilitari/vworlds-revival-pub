@@ -580,7 +580,7 @@ void CRoomList::InsertThing(IThing * pNewThing)
 			//ctl.SetItemText(item, 1, CString(bstrText.m_str));
 		}
 
-		VERIFY(SortItems(CompareFunc, (DWORD)m_pParent));
+		VERIFY(SortItems(CompareFunc, (DWORD_PTR)m_pParent));
 	}
 }
 
@@ -649,7 +649,7 @@ void CRoomList::Refresh()
 	}
 
 	// lets sort here
-	VERIFY(SortItems(CompareFunc, DWORD(m_pParent)));
+	VERIFY(SortItems(CompareFunc, (DWORD_PTR)m_pParent));
 	
 CLEAN_UP:
 	SAFERELEASE(pContents);
@@ -782,7 +782,7 @@ void CRoomList::OnContextMenu(CWnd* pWnd, CPoint point)
 		CPropertyListPtr ListPtr = varResult;
 		if (ListPtr != NULL )
 		{
-			UINT wParam = WM_USER;
+			WPARAM wParam = WM_USER;
 			hr = m_pParent->m_Menu.CreatePopupFromPropList(ListPtr, &wParam);
 			if (SUCCEEDED(hr))
 			{

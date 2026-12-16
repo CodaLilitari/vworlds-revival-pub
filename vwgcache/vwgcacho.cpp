@@ -50,7 +50,7 @@ void EnumObjectsCallback(LPDIRECT3DRMOBJECT lpD3DRMobj, LPVOID lpArg)
 	}
 
 	// Store the objects name in its app data.
-	lpD3DRMobj->SetAppData((DWORD)szName);
+	lpD3DRMobj->SetAppData((DWORD_PTR)szName);
 	((CPtrList*)lpArg)->AddHead(lpD3DRMobj);
 	lpD3DRMobj->SetName(NULL);
 	return;
@@ -81,6 +81,7 @@ CVWGeometryCacheObject::CVWGeometryCacheObject()
 	m_iGeomCacheSize = 0;
 	m_pWorld = NULL;
 	m_pDefaultImage = NULL;
+	m_lNextDownloadCookie = 1;
 	InitializeCriticalSection(&m_CS);
 }
 
@@ -634,9 +635,15 @@ void CVWGeometryCacheObject::DeleteFrame(IVWFrame *pvwFrame)
 			if (!(plistFacesForTexture = (CPtrList*)(pTexture->GetAppData())))
 				continue;
 			// Cancel download.
-			char buff[20];
-			_ltoa_s((DWORD)pTexture, buff, 10);
-			m_pInternetFileManager->FileDLDone(CComBSTR(CString(buff)));
+			long lTexCookie = 0;
+			if (m_mapTextureToCookie.Lookup(pTexture, lTexCookie))
+			{
+				m_mapTextureToCookie.RemoveKey(pTexture);
+				m_mapCookieToTexture.RemoveKey(lTexCookie);
+				char buff[20];
+				_ltoa_s(lTexCookie, buff, 10);
+				m_pInternetFileManager->FileDLDone(CComBSTR(CString(buff)));
+			}
 			// Cleanup the FacesForTexture list since it will now never be used.
 			for (pos2 = plistFacesForTexture->GetHeadPosition(); pos2 != NULL;)
 			{
@@ -707,7 +714,16 @@ STDMETHODIMP CVWGeometryCacheObject::OnDone_T2(HRESULT hresult, BSTR bstrFinalPa
 		strFinalPath = szDefaultTextureFailed;
 	}
 	
-	plistFacesForTexture = (CPtrList*)(((IDirect3DRMTexture*)lCookie)->GetAppData());
+	IDirect3DRMTexture *pDefaultTexture = NULL;
+	if (!m_mapCookieToTexture.Lookup(lCookie, pDefaultTexture) || !pDefaultTexture)
+	{
+		LeaveCriticalSection(&m_CS);
+		return hr;
+	}
+	m_mapCookieToTexture.RemoveKey(lCookie);
+	m_mapTextureToCookie.RemoveKey(pDefaultTexture);
+
+	plistFacesForTexture = (CPtrList*)(pDefaultTexture->GetAppData());
 	if (plistFacesForTexture)
 	{
 		// OK the texture-faces relationship has been created. Attach the new texture to
@@ -731,7 +747,7 @@ STDMETHODIMP CVWGeometryCacheObject::OnDone_T2(HRESULT hresult, BSTR bstrFinalPa
 
 			// Create the face-filename relationship, just for original frames.
 			if (hresult == S_OK && !pFace->GetAppData())
-				pFace->SetAppData((DWORD)(SysAllocString(bstrFinalPath)));
+				pFace->SetAppData((DWORD_PTR)(SysAllocString(bstrFinalPath)));
 
 			if (pTexture)
 				VERIFY(SUCCEEDED(pFace->SetTexture(pTexture)));
@@ -742,16 +758,16 @@ STDMETHODIMP CVWGeometryCacheObject::OnDone_T2(HRESULT hresult, BSTR bstrFinalPa
 		// The faces for texture list was only created so that default textures could
 		// be replaced with final textures on all the faces.
 		delete plistFacesForTexture;
-		((IDirect3DRMTexture*)lCookie)->SetAppData(NULL);
+		pDefaultTexture->SetAppData(NULL);
 	}
 
 	// Incase the texture-faces relationship has not been created, store this new texture 
 	// name in the default texture so it can be attached to the face when the texture-face
 	// relationship is figured out.
-	((IDirect3DRMTexture*)lCookie)->SetName(CString(szDefaultTextureName) + strFinalPath);
+	pDefaultTexture->SetName(CString(szDefaultTextureName) + strFinalPath);
 
 	// This was AddRef'd on GetFileAsync().
-	((IDirect3DRMTexture*)lCookie)->Release();
+	pDefaultTexture->Release();
 
 	SAFERELEASE(pImage);
 	SAFERELEASE(pTexture);
@@ -912,7 +928,7 @@ void CVWGeometryCacheObject::RecurseFaceTextures(LPDIRECT3DRMMESHBUILDER lpMeshB
 					}
 
 					// Create the face-filename relationship.
-					pFace->SetAppData((DWORD)bstrFinalPath);
+					pFace->SetAppData((DWORD_PTR)bstrFinalPath);
 
 					// Release local var to re-use.
 					SAFERELEASE(pTexture);
@@ -949,7 +965,7 @@ void CVWGeometryCacheObject::RecurseFaceTextures(LPDIRECT3DRMMESHBUILDER lpMeshB
 						if (!plistFacesForTexture)
 						{
 							plistFacesForTexture = new CPtrList;
-							pTexture->SetAppData((DWORD)plistFacesForTexture);
+							pTexture->SetAppData((DWORD_PTR)plistFacesForTexture);
 						}
 						plistFacesForTexture->AddHead(pFace);
 						SAFEADDREF(pFace);
@@ -968,7 +984,7 @@ void CVWGeometryCacheObject::RecurseFaceTextures(LPDIRECT3DRMMESHBUILDER lpMeshB
 						}
 						// Set AppData on face to not NULL since filename is not needed on 
 						// face when file is downloaded.
-						pFace->SetAppData(0xffffffff);
+						pFace->SetAppData((DWORD_PTR)-1);
 					}
 				}
 				// Create the frame-faces relationship (only needed for original frames).
@@ -1167,14 +1183,20 @@ STDMETHODIMP CVWGeometryCacheObject::LoadTextureInt(BSTR bstrName, IDirect3DRMFa
 	{
 		// AddRef texture until OnDone().
 		(*ppd3dTexture)->AddRef();
+		long lDownloadCookie = m_lNextDownloadCookie++;
+		if (m_lNextDownloadCookie <= 0) m_lNextDownloadCookie = 1;
+		m_mapCookieToTexture.SetAt(lDownloadCookie, *ppd3dTexture);
+		m_mapTextureToCookie.SetAt(*ppd3dTexture, lDownloadCookie);
 		if (FAILED
 			(hr = m_pInternetFileManager->GetFileAsync(CComBSTR(strURLToLoad),
-															 (long)(*ppd3dTexture),
+															 lDownloadCookie,
 															 (IIFMCallback*)this,
 															 VARIANT_FALSE)
 															 )
 			)
 		{
+			m_mapCookieToTexture.RemoveKey(lDownloadCookie);
+			m_mapTextureToCookie.RemoveKey(*ppd3dTexture);
 			m_pWorld->Report(CComBSTR(CString("VWGeometryCache: Failed to set up file download for file: ") + strURLToLoad), -1);
 			(*ppd3dTexture)->Release();
 		}

@@ -8,6 +8,7 @@
 #include "stdafx.h"
 #include <mmsystem.h>
 #include "VWBufO.h"
+#include "utils.h"
 
 /////////////////////////////////////////////////////////////////////////////
 // ErrorInfo stuff
@@ -32,12 +33,15 @@ STDMETHODIMP CSoundBufferObject::InterfaceSupportsErrorInfo(REFIID riid)
 
 CSoundBufferObject::CSoundBufferObject() :
 	m_psound(NULL),
-	m_pbuf(NULL)
+	m_pbuf(NULL),
+	m_nDSHandle(0)
 {
 }
 
 CSoundBufferObject::~CSoundBufferObject()
 {
+	VWSoundFreeBufferHandle(m_nDSHandle);
+	m_nDSHandle = 0;
 	SAFERELEASE(m_psound);
 	SAFERELEASE(m_pbuf);
 }
@@ -52,7 +56,9 @@ STDMETHODIMP CSoundBufferObject::Initialize(IVWSound *psound, BSTR bstrFile, int
 	// stow handle
 	ASSERT( nDSHandle != 0 );
 	ASSERT( psound != NULL );
-	m_pbuf = (IDirectSoundBuffer *) (void *) nDSHandle;
+	m_nDSHandle = nDSHandle;
+	m_pbuf = VWSoundLookupBufferHandle(nDSHandle);
+	if (!m_pbuf) return E_INVALIDARG;
 	m_pbuf->AddRef();
 	m_psound = psound;
 	psound->AddRef();
@@ -96,7 +102,7 @@ STDMETHODIMP CSoundBufferObject::Play(VARIANT_BOOL bLoop)
 		if (FAILED(hr))
 			goto ERROR_ENCOUNTERED;
 
-		hr = m_psound->Reload( CComBSTR(m_strFile), (int) (void *) m_pbuf );
+		hr = m_psound->Reload( CComBSTR(m_strFile), m_nDSHandle );
 		if (FAILED(hr))
 			goto ERROR_ENCOUNTERED;
 

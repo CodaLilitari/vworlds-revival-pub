@@ -163,7 +163,7 @@ BOOL CSelectionDialog::AddThingToList(IThing * pThing)
 	strName = bstrName;
 	nAdded = m_listControl.InsertItem( m_listControl.GetItemCount(), strName );
 	
-	m_listControl.SetItemData(nAdded, (DWORD) pThing);
+	m_listControl.SetItemData(nAdded, (DWORD_PTR) pThing);
 
 	return TRUE;
 }

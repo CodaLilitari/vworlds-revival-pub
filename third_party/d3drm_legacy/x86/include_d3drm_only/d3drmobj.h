@@ -35,8 +35,8 @@ extern "C" {
     STDMETHOD(Clone)                    (THIS_ LPUNKNOWN pUnkOuter, REFIID riid, LPVOID *ppvObj) kind; \
     STDMETHOD(AddDestroyCallback)       (THIS_ D3DRMOBJECTCALLBACK, LPVOID argument) kind; \
     STDMETHOD(DeleteDestroyCallback)    (THIS_ D3DRMOBJECTCALLBACK, LPVOID argument) kind; \
-    STDMETHOD(SetAppData)               (THIS_ DWORD data) kind; \
-    STDMETHOD_(DWORD, GetAppData)       (THIS) kind; \
+    STDMETHOD(SetAppData)               (THIS_ DWORD_PTR data) kind; \
+    STDMETHOD_(DWORD_PTR, GetAppData)   (THIS) kind; \
     STDMETHOD(SetName)                  (THIS_ LPCSTR) kind; \
     STDMETHOD(GetName)                  (THIS_ LPDWORD lpdwSize, LPSTR lpName) kind; \
     STDMETHOD(GetClassName)             (THIS_ LPDWORD lpdwSize, LPSTR lpName) kind

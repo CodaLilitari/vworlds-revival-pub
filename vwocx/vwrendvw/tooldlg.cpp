@@ -272,7 +272,7 @@ BOOL CToolDialog::AddWindowTool(UINT nControlID)
 	ti.cbSize = sizeof TOOLINFO;
 	ti.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
 	ti.hwnd = GetDlgItem(nControlID)->GetParent()->GetSafeHwnd();
-	ti.uId = (UINT) GetDlgItem(nControlID)->GetSafeHwnd();
+	ti.uId = (UINT_PTR) GetDlgItem(nControlID)->GetSafeHwnd();
 	ti.hinst = AfxGetInstanceHandle();
 	ti.lpszText = (char*) (LPCTSTR) tmpstr;
 
@@ -430,7 +430,7 @@ BOOL CToolDialog::OnUpdateUserInterface(IVWControlManager* pCtrlManager, IVWRend
 
 					szTmp.Format("%s",CString(bstrName));//, (nCount > 1) ? "..." : "");
 					nAdded = SendDlgItemMessage(IDC_DB_SELECTED, CB_ADDSTRING, 0, (LPARAM) (LPCTSTR) szTmp);
-					SendDlgItemMessage(IDC_DB_SELECTED, CB_SETITEMDATA, nAdded, (long) thingPtr.p);
+					SendDlgItemMessage(IDC_DB_SELECTED, CB_SETITEMDATA, nAdded, (LPARAM) thingPtr.p);
 					nSelNum++;
 				}
 

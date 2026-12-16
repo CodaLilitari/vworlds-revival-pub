@@ -231,3 +231,38 @@ BOOL DSParseWaveResource(void *pvRes, WAVEFORMATEX **ppWaveHeader, BYTE **ppbWav
 exit:
     return FALSE;
 }
+
+#include <afxtempl.h>
+
+static CComAutoCriticalSection g_dsBufTableCS;
+static CMap<int, int, IDirectSoundBuffer*, IDirectSoundBuffer*> g_dsBufHandleMap;
+static int g_nNextDSBufHandle = 1;
+
+int VWSoundAllocBufferHandle(IDirectSoundBuffer *pDSB)
+{
+    g_dsBufTableCS.Lock();
+    int h = g_nNextDSBufHandle++;
+    if (g_nNextDSBufHandle <= 0) g_nNextDSBufHandle = 1;
+    g_dsBufHandleMap.SetAt(h, pDSB);
+    g_dsBufTableCS.Unlock();
+    return h;
+}
+
+IDirectSoundBuffer *VWSoundLookupBufferHandle(int nHandle)
+{
+    IDirectSoundBuffer *pDSB = NULL;
+    g_dsBufTableCS.Lock();
+    if (!g_dsBufHandleMap.Lookup(nHandle, pDSB))
+        pDSB = NULL;
+    g_dsBufTableCS.Unlock();
+    return pDSB;
+}
+
+void VWSoundFreeBufferHandle(int nHandle)
+{
+    if (nHandle == 0)
+        return;
+    g_dsBufTableCS.Lock();
+    g_dsBufHandleMap.RemoveKey(nHandle);
+    g_dsBufTableCS.Unlock();
+}

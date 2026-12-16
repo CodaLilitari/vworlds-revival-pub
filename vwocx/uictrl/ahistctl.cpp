@@ -1209,7 +1209,7 @@ void CHistoryCtrl::OnContextMenu(CWnd* pWnd, CPoint point)
 
 }
 
-DWORD CALLBACK MyWrite(DWORD dwCookie, LPBYTE pbBuffer, LONG cb, LONG *pcb)
+DWORD CALLBACK MyWrite(DWORD_PTR dwCookie, LPBYTE pbBuffer, LONG cb, LONG *pcb)
 {
 	FILE *	pFile = (FILE*) dwCookie;
 
@@ -1230,7 +1230,7 @@ void CHistoryCtrl::OnSaveHistory()
 		if ( pFile )
 		{
 			EDITSTREAM es;
-			es.dwCookie = (DWORD) pFile;
+			es.dwCookie = (DWORD_PTR) pFile;
 			es.dwError = 0;
 			es.pfnCallback = MyWrite;
 
@@ -1904,7 +1904,7 @@ void CHistoryCtrl::PerformAutosave()
 		if ( pFile )
 		{
 			EDITSTREAM es;
-			es.dwCookie = (DWORD) pFile;
+			es.dwCookie = (DWORD_PTR) pFile;
 			es.dwError = 0;
 			es.pfnCallback = MyWrite;
 

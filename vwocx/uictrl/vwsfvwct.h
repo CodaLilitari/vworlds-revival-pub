@@ -127,7 +127,7 @@ private:
 	DWORD					m_nSVWidth, m_nSVHeight;
 	ISpriteManager			*m_pSpriteManager;
 	CComBSTR				m_bstrGeometryName;
-	DWORD					m_dwTimerID;
+	UINT_PTR				m_dwTimerID;
 	CComBSTR				m_bstrSelfViewName;
 	COLORREF				m_crBackgroundColor;
 	BOOL					m_bHandleWorldEvents;

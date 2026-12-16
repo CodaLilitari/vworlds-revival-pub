@@ -213,11 +213,15 @@ STDMETHODIMP CVWSoundObject::Create(BSTR bstrFile, ISoundBuffer **ppBuffer )
 	}
 
 	// set the DS buffer
-	hr = pbuf->Initialize(this, bstrFile, (int)(void *)pdsb);
-	if (FAILED(hr))
 	{
-		TRACE("CVWSoundObject::Create: ISoundBuffer::Initialize failed\n");
-		goto ERROR_ENCOUNTERED;
+		int hBuf = VWSoundAllocBufferHandle(pdsb);
+		hr = pbuf->Initialize(this, bstrFile, hBuf);
+		if (FAILED(hr))
+		{
+			VWSoundFreeBufferHandle(hBuf);
+			TRACE("CVWSoundObject::Create: ISoundBuffer::Initialize failed\n");
+			goto ERROR_ENCOUNTERED;
+		}
 	}
 
 	// return
@@ -271,11 +275,15 @@ STDMETHODIMP CVWSoundObject::Create3D(BSTR bstrFile, ISound3DBuffer **pp3DBuffer
 	}
 
 	// set the DS buffer
-	hr = pbuf->Initialize(this, bstrFile, (int)(void *)pdsb);
-	if (FAILED(hr))
 	{
-		TRACE("CVWSoundObject::Create3D: ISound3DBuffer::Initialize failed\n");
-		goto ERROR_ENCOUNTERED;
+		int hBuf = VWSoundAllocBufferHandle(pdsb);
+		hr = pbuf->Initialize(this, bstrFile, hBuf);
+		if (FAILED(hr))
+		{
+			VWSoundFreeBufferHandle(hBuf);
+			TRACE("CVWSoundObject::Create3D: ISound3DBuffer::Initialize failed\n");
+			goto ERROR_ENCOUNTERED;
+		}
 	}
 
 	// return
@@ -296,7 +304,7 @@ STDMETHODIMP CVWSoundObject::Reload(BSTR bstrFile, int hBuffer)
 {
 	HRESULT hr = S_OK;
 	CString str(bstrFile);
-	IDirectSoundBuffer *pbuf = (IDirectSoundBuffer *) (void *) hBuffer;
+	IDirectSoundBuffer *pbuf = VWSoundLookupBufferHandle(hBuffer);
 	
 	ASSERT(pbuf != NULL );
 	hr = ReloadSoundBuffer( str, pbuf );

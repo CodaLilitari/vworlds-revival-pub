@@ -1553,7 +1553,7 @@ void CVWRenderViewCtrl::DoMenu(CPoint pt)
 			plistMenu = varResult;
 			if ( plistMenu != NULL )
 			{
-				UINT wParam = WM_USER;
+				WPARAM wParam = WM_USER;
 				hr = m_Menu.CreatePopupFromPropList(plistMenu, &wParam);
 				if (SUCCEEDED(hr))
 				{
@@ -1583,7 +1583,7 @@ void CVWRenderViewCtrl::DoMenu(CPoint pt)
 //							if (strItemName == strToolsMenuName)
 //								UpdateToolsMenu(pToolMenu);
 					
-							m_Menu.AppendMenu(MF_STRING | MF_POPUP, (UINT) pToolMenu->m_hMenu, strItemName);
+							m_Menu.AppendMenu(MF_STRING | MF_POPUP, (UINT_PTR) pToolMenu->m_hMenu, strItemName);
 						}
 						else				//Otherwise add it as a menu item.
 						{
@@ -1622,7 +1622,7 @@ void CVWRenderViewCtrl::DoMenu(CPoint pt)
 
 		mStudioMenu.GetMenuString( 1, strItemName, MF_BYPOSITION);
 		pToolMenu = mStudioMenu.GetSubMenu(1);
-		m_Menu.AppendMenu(MF_STRING | MF_POPUP, (UINT) pToolMenu->m_hMenu, strItemName);
+		m_Menu.AppendMenu(MF_STRING | MF_POPUP, (UINT_PTR) pToolMenu->m_hMenu, strItemName);
 		UpdateMenus(&m_Menu);
 		VERIFY(m_Menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, this));
 

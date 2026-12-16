@@ -58,7 +58,7 @@ BOOL CVWPickTool::OnLButtonDown( unsigned int nFlags, POINT point )
 
 		m_pUIView->get_HWND(&hWnd);
 		m_dispparams.rgvarg[2].vt = VT_I4;
-		m_dispparams.rgvarg[2].lVal = (long) hWnd;
+		m_dispparams.rgvarg[2].lVal = (long)(INT_PTR) hWnd;
 		m_dispparams.rgvarg[1].vt = VT_I4;
 		m_dispparams.rgvarg[1].lVal = point.x;
 		m_dispparams.rgvarg[0].vt = VT_I4;
@@ -87,7 +87,7 @@ BOOL CVWPickTool::OnLButtonDblClk(unsigned int nFlags, POINT point )
 
 		m_pUIView->get_HWND(&hWnd);
 		m_dispparams.rgvarg[2].vt = VT_I4;
-		m_dispparams.rgvarg[2].lVal = (long) hWnd;
+		m_dispparams.rgvarg[2].lVal = (long)(INT_PTR) hWnd;
 
 		m_dispparams.rgvarg[1].vt = VT_I4;
 		m_dispparams.rgvarg[1].lVal = point.x;
@@ -121,7 +121,7 @@ BOOL CVWPickTool::OnLButtonUp(unsigned int nFlags, POINT point )
 
 		m_pUIView->get_HWND(&hWnd);
 		m_dispparams.rgvarg[2].vt = VT_I4;
-		m_dispparams.rgvarg[2].lVal = (long) hWnd;
+		m_dispparams.rgvarg[2].lVal = (long)(INT_PTR) hWnd;
 		m_dispparams.rgvarg[1].vt = VT_I4;
 		m_dispparams.rgvarg[1].lVal = point.x;
 		m_dispparams.rgvarg[0].vt = VT_I4;
@@ -152,7 +152,7 @@ BOOL CVWPickTool::OnRButtonDown( unsigned int nFlags, POINT point )
 
 		m_pUIView->get_HWND(&hWnd);
 		m_dispparams.rgvarg[2].vt = VT_I4;
-		m_dispparams.rgvarg[2].lVal = (long) hWnd;
+		m_dispparams.rgvarg[2].lVal = (long)(INT_PTR) hWnd;
 		m_dispparams.rgvarg[1].vt = VT_I4;
 		m_dispparams.rgvarg[1].lVal = point.x;
 		m_dispparams.rgvarg[0].vt = VT_I4;
@@ -180,7 +180,7 @@ BOOL CVWPickTool::OnRButtonDblClk(unsigned int nFlags, POINT point )
 
 		m_pUIView->get_HWND(&hWnd);
 		m_dispparams.rgvarg[2].vt = VT_I4;
-		m_dispparams.rgvarg[2].lVal = (long) hWnd;
+		m_dispparams.rgvarg[2].lVal = (long)(INT_PTR) hWnd;
 		m_dispparams.rgvarg[1].vt = VT_I4;
 		m_dispparams.rgvarg[1].lVal = point.x;
 		m_dispparams.rgvarg[0].vt = VT_I4;
@@ -213,7 +213,7 @@ BOOL CVWPickTool::OnRButtonUp(unsigned int nFlags, POINT point )
 
 		m_pUIView->get_HWND(&hWnd);
 		m_dispparams.rgvarg[2].vt = VT_I4;
-		m_dispparams.rgvarg[2].lVal = (long) hWnd;
+		m_dispparams.rgvarg[2].lVal = (long)(INT_PTR) hWnd;
 		m_dispparams.rgvarg[1].vt = VT_I4;
 		m_dispparams.rgvarg[1].lVal = point.x;
 		m_dispparams.rgvarg[0].vt = VT_I4;

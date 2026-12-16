@@ -115,6 +115,9 @@ private:
 	CPtrList				m_listNotReferenced;
 	int						m_iGeomCacheSize;
 	CVWMap<IVWFrame*, IVWFrame*&, CPtrList*, CPtrList*&> m_mapVWFrameToFaces;
+	CMap<long, long, IDirect3DRMTexture*, IDirect3DRMTexture*> m_mapCookieToTexture;
+	CMap<IDirect3DRMTexture*, IDirect3DRMTexture*, long, long> m_mapTextureToCookie;
+	long					m_lNextDownloadCookie;
 	CRITICAL_SECTION		m_CS;
 
 	IVWFrame				*pvwfParentFrameForLoading;
