@@ -17,12 +17,29 @@ concurrency:
 
 jobs:
   build:
-    name: Build (Win32 ${{ matrix.config }})
+    name: Build (${{ matrix.arch }} ${{ matrix.config }})
     runs-on: windows-2022
+    continue-on-error: ${{ matrix.allow_fail }}
     strategy:
       fail-fast: false
       matrix:
-        config: [Release, Debug]
+        include:
+          - arch: Win32
+            arch_slug: win32
+            config: Release
+            allow_fail: false
+          - arch: Win32
+            arch_slug: win32
+            config: Debug
+            allow_fail: false
+          - arch: x64
+            arch_slug: x64
+            config: Release
+            allow_fail: true
+          - arch: x64
+            arch_slug: x64
+            config: Debug
+            allow_fail: true
     steps:
       - uses: actions/checkout@v7
 
@@ -38,13 +55,15 @@ jobs:
         shell: pwsh
         continue-on-error: true
 
-      - name: Configure CMake (Win32/x86)
-        run: cmake -B build -G "Visual Studio 17 2022" -A Win32 -DVWORLDS_BUILD_GRAPHICS=ON
+      - name: Configure CMake (${{ matrix.arch }})
+        run: cmake -B build -G "Visual Studio 17 2022" -A ${{ matrix.arch }} -DVWORLDS_BUILD_GRAPHICS=ON
 
       - name: Build
         shell: pwsh
         run: |
-          cmake --build build --config ${{ matrix.config }} -- /m /fl1 "/flp1:logfile=$env:GITHUB_WORKSPACE\build-warnings.log;warningsonly;NoSummary"
+          cmake --build build --config ${{ matrix.config }} -- /m `
+            /fl1 "/flp1:logfile=$env:GITHUB_WORKSPACE\build-warnings.log;warningsonly;NoSummary" `
+            /fl2 "/flp2:logfile=$env:GITHUB_WORKSPACE\build-errors.log;errorsonly;NoSummary"
 
       - name: Summarize warnings
         if: always()
@@ -53,7 +72,10 @@ jobs:
           if (Test-Path build-warnings.log) {
             $lines = Select-String -Path build-warnings.log -Pattern 'warning (C|LNK|MSB|MIDL)\d+'
             $codes = $lines | ForEach-Object { if ($_.Line -match 'warning ((C|LNK|MSB|MIDL)\d+)') { $Matches[1] } }
-            "### Win32 ${{ matrix.config }}: $($lines.Count) warnings" >> $env:GITHUB_STEP_SUMMARY
+            $c4311 = ($codes | Where-Object { $_ -eq 'C4311' }).Count
+            $c4312 = ($codes | Where-Object { $_ -eq 'C4312' }).Count
+            $c4302 = ($codes | Where-Object { $_ -eq 'C4302' }).Count
+            "### ${{ matrix.arch }} ${{ matrix.config }}: $($lines.Count) warnings (C4311=$c4311, C4312=$c4312, C4302=$c4302)" >> $env:GITHUB_STEP_SUMMARY
             "| Code | Count |" >> $env:GITHUB_STEP_SUMMARY
             "| --- | ---: |" >> $env:GITHUB_STEP_SUMMARY
             $codes | Group-Object | Sort-Object Count -Descending | Select-Object -First 15 |
@@ -64,15 +86,23 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: build-warnings-win32-${{ matrix.config }}
+          name: build-warnings-${{ matrix.arch_slug }}-${{ matrix.config }}
           path: build-warnings.log
+          if-no-files-found: ignore
+
+      - name: Upload errors log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-errors-${{ matrix.arch_slug }}-${{ matrix.config }}
+          path: build-errors.log
           if-no-files-found: ignore
 
       - name: Upload binaries
         if: matrix.config == 'Release'
         uses: actions/upload-artifact@v7
         with:
-          name: vworlds-win32-release
+          name: vworlds-${{ matrix.arch_slug }}-release
           path: |
             build/Release/*.dll
             build/Release/*.exe
