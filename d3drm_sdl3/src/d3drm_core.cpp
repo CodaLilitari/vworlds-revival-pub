@@ -265,13 +265,11 @@ HRESULT FrameImpl::BaseClone(LPUNKNOWN, REFIID riid, void** ppv) {
     c->matOverride_ = matOverride_;
     c->hasMatOverride_ = hasMatOverride_;
 
-    // Clone visuals (share refs matching D3DRM shallow frame clone, clone child frames? Wait: D3DRM Frame::Clone clones visuals refs + lights refs; V-Worlds D3DFrameCopy traverses manually)
-    for (auto* v : visuals_) {
-        c->AddVisual(v);
-    }
-    for (auto* l : lights_) {
-        c->AddLight(l);
-    }
+    // Real Direct3DRM IDirect3DRMFrame::Clone does NOT copy visuals, lights, or
+    // child frames (V-Worlds' D3DFrameCopy explicitly iterates GetVisuals/GetLights/
+    // GetChildren, clones each one, and adds them to the cloned frame). Sharing the
+    // source frame's MeshBuilder here caused doubled visuals/lights AND let copied
+    // frames overwrite cached Face AppData with -1, crashing SysFreeString on exit.
 
     HRESULT hr = c->BaseQueryInterface(riid, ppv);
     c->BaseRelease();

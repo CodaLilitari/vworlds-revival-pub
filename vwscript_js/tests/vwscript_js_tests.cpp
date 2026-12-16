@@ -493,6 +493,37 @@ void TestAll35InWorldCorpus(const fs::path& content_root) {
                   traces.find("Done with CreateWorld") != std::string::npos,
               "vwcore.scr::CreateWorld traced completion", traces);
     }
+
+    // 4. Dynamic VBScript `this` / `super` -> World.This / World.Super
+    {
+        vwscript::QjsRuntime rt;
+        rt.Initialize();
+        rt.LoadCode(
+            "globalThis.World = globalThis.world = {"
+            "  This: { Name: 'QJSRoom', Description: '' },"
+            "  Super: { Name: 'Room_Exemplar' }"
+            "};",
+            vwscript::ScriptLanguage::JavaScript, "this_mock.js");
+        const std::string vbs =
+            "Function VbsThisTest(x)\n"
+            "  this.Description = \"Set:\" & CStr(x)\n"
+            "  VbsThisTest = this.Name & \"|\" & super.Name & \"|\" & this.Description\n"
+            "End Function\n";
+        Check(rt.LoadCode(vbs, vwscript::ScriptLanguage::VBScript, "this_test.vbs"),
+              "Load VBScript using unqualified this/super", rt.GetLastError().message);
+        std::string out;
+        Check(rt.CallFunctionJson("VbsThisTest", {"42"}, &out) &&
+                  out == "\"QJSRoom|Room_Exemplar|Set:42\"",
+              "VBScript this/super resolves dynamically to World.This / World.Super", out);
+
+        Check(rt.LoadCode("function JsThisTest(a, b) { return 'JS:' + (a + b) + ':' + this.Name; }",
+                          vwscript::ScriptLanguage::JavaScript, "this_js.js"),
+              "Load native JS using `this`", rt.GetLastError().message);
+        std::string js_out;
+        Check(rt.CallFunctionJson("JsThisTest", {"19", "23"}, &js_out) &&
+                  js_out == "\"JS:42:QJSRoom\"",
+              "Native JS `this` binds to World.This", js_out);
+    }
 }
 
 }  // namespace

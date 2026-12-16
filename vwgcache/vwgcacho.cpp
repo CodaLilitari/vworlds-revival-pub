@@ -619,7 +619,7 @@ void CVWGeometryCacheObject::DeleteFrame(IVWFrame *pvwFrame)
 	IDirect3DRMTexture	*pTexture;
 	CPtrList			*plistFacesForTexture, *plistFaces, listFreed;
 	POSITION			pos, pos2;
-	BSTR				bstrFile, bstrImageFile;
+	BSTR				bstrFile = NULL, bstrImageFile = NULL;
 	CString				strFile;
 
 	// Remove entry in the frame-faces map and release associated face/texture data.
@@ -659,9 +659,9 @@ void CVWGeometryCacheObject::DeleteFrame(IVWFrame *pvwFrame)
 			// Release the AddRef done on GetFileAsync().
 			pTexture->Release();
 		}
-		// Free the BSTR names in the faces AppData's.
+		// Free the BSTR names in the faces AppData's (guard against NULL and the (DWORD_PTR)-1 copy sentinel).
 		bstrImageFile = (BSTR)(pFace->GetAppData());
-		if (!listFreed.Find(bstrImageFile))
+		if (bstrImageFile && bstrImageFile != (BSTR)(DWORD_PTR)-1 && !listFreed.Find(bstrImageFile))
 		{
 			SysFreeString(bstrImageFile);
 			listFreed.AddHead(bstrImageFile);
@@ -909,6 +909,7 @@ void CVWGeometryCacheObject::RecurseFaceTextures(LPDIRECT3DRMMESHBUILDER lpMeshB
 		{
 			if (SUCCEEDED(pFace->GetTexture(&pTexture)) && pTexture)
 			{
+				dwMAX_PATH = _MAX_PATH;
 				pTexture->GetName((DWORD*)&dwMAX_PATH, szFinalPath);
 				strFinalPath = CString(szFinalPath);
 				if (strFinalPath.GetLength() > iDefaultTextureName &&

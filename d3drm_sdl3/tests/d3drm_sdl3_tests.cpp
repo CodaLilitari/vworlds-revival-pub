@@ -375,6 +375,35 @@ void TestAnimationSetAndInterpolators() {
     if (anims) anims->Release();
     clonedSet->Release();
 
+    // Frame::Clone must NOT share source visuals or lights (matches Microsoft D3DRM & V-Worlds D3DFrameCopy)
+    {
+        LPDIRECT3DRMFRAME srcF = nullptr, dstF = nullptr;
+        LPDIRECT3DRMMESHBUILDER srcMb = nullptr;
+        LPDIRECT3DRMLIGHT srcLt = nullptr;
+        CHECK_HR(rm->CreateFrame(nullptr, &srcF), "Frame::Clone srcFrame");
+        CHECK_HR(rm->CreateMeshBuilder(&srcMb), "Frame::Clone srcMesh");
+        CHECK_HR(rm->CreateLightRGB(D3DRMLIGHT_POINT, 1.0f, 1.0f, 1.0f, &srcLt), "Frame::Clone srcLight");
+        CHECK_HR(srcF->AddVisual(srcMb), "Frame::Clone AddVisual");
+        CHECK_HR(srcF->AddLight(srcLt), "Frame::Clone AddLight");
+        CHECK_HR(srcF->SetPosition(nullptr, 3.0f, 4.0f, 5.0f), "Frame::Clone SetPosition");
+        CHECK_HR(srcF->Clone(nullptr, D3DRM_IID_IDirect3DRMFrame, reinterpret_cast<void**>(&dstF)), "Frame::Clone");
+        LPDIRECT3DRMVISUALARRAY dstVis = nullptr;
+        LPDIRECT3DRMLIGHTARRAY dstLts = nullptr;
+        CHECK_HR(dstF->GetVisuals(&dstVis), "Frame::Clone GetVisuals");
+        CHECK_HR(dstF->GetLights(&dstLts), "Frame::Clone GetLights");
+        CHECK(dstVis && dstVis->GetSize() == 0, "Frame::Clone does not share source visuals");
+        CHECK(dstLts && dstLts->GetSize() == 0, "Frame::Clone does not share source lights");
+        D3DVECTOR cpos{};
+        CHECK_HR(dstF->GetPosition(nullptr, &cpos), "Frame::Clone GetPosition");
+        CHECK(Near(cpos.x, 3.0f) && Near(cpos.y, 4.0f) && Near(cpos.z, 5.0f), "Frame::Clone preserves transform");
+        if (dstVis) dstVis->Release();
+        if (dstLts) dstLts->Release();
+        dstF->Release();
+        srcLt->Release();
+        srcMb->Release();
+        srcF->Release();
+    }
+
     // FrameInterpolator + LightInterpolator (V-Worlds mmthing.cpp pattern)
     LPDIRECT3DRMINTERPOLATOR fi = nullptr;
     CHECK_HR(rm->CreateObject(D3DRM_CLSID_CDirect3DRMFrameInterpolator, nullptr, D3DRM_IID_IDirect3DRMInterpolator, reinterpret_cast<void**>(&fi)),
