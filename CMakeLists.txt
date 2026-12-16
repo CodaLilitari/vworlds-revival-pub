@@ -945,14 +945,17 @@ else()
 endif()
 
 add_library(vworlds_d3drm INTERFACE)
-if(VWORLDS_IS_X64)
+if(NOT VWORLDS_D3DRM_IS_LEGACY)
     # Modern Windows SDK dxguid.lib omits Direct3DRM IIDs/CLSIDs; provide
-    # selectany definitions for x64 targets.
-    add_library(d3drm_x64_guids STATIC compat/d3drm_guids.cpp)
-    set_target_properties(d3drm_x64_guids PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
-    target_include_directories(d3drm_x64_guids PRIVATE "${D3DRM_INCLUDE_DIR}")
-    target_link_libraries(vworlds_d3drm INTERFACE d3drm_x64_guids)
+    # selectany definitions whenever we don't link the legacy x86 D3DRM bundle
+    # (both x64 and Win32 with VWORLDS_D3DRM_BACKEND=sdl3).
+    add_library(d3drm_guids STATIC compat/d3drm_guids.cpp)
+    set_target_properties(d3drm_guids PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+    target_include_directories(d3drm_guids PRIVATE "${D3DRM_INCLUDE_DIR}")
+    target_link_libraries(vworlds_d3drm INTERFACE d3drm_guids)
+endif()
 
+if(VWORLDS_IS_X64)
     if(VWORLDS_D3DRM_BACKEND STREQUAL "sdl3" AND TARGET d3drm)
         target_link_libraries(vworlds_d3drm INTERFACE d3drm)
     else()
