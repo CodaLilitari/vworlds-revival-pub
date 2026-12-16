@@ -108,6 +108,8 @@ jobs:
           & ..\d3drm_sdl3\Release\d3drm_sdl3_probe.exe
           if ($LASTEXITCODE -ne 0) { Pop-Location; throw "x64 d3drm_probe failed" }
           Pop-Location
+          python tools/fuzz/test_wdbtest_hostile.py .\build\Release\wdbtest.exe
+          if ($LASTEXITCODE -ne 0) { throw "x64 wdbtest hostile corpus failed" }
 
       - name: Upload binaries
         if: matrix.config == 'Release'
@@ -144,6 +146,12 @@ jobs:
       - name: Run Microsoft d3drmwin.h binary ABI test
         working-directory: build-d3drm/Release
         run: .\d3drm_ms_header_abi_test.exe
+
+      - name: Build and run adversarial fuzz regression suite (${{ matrix.arch }})
+        run: |
+          cmake -S tools/fuzz -B build-fuzz -G "Visual Studio 17 2022" -A ${{ matrix.arch }}
+          cmake --build build-fuzz --config Release -- /m
+          .\build-fuzz\Release\vworlds_fuzz_regression.exe content
 
       - name: Upload d3drm_sdl3 DLL (${{ matrix.arch }})
         uses: actions/upload-artifact@v7
@@ -187,6 +195,8 @@ jobs:
           if ($out -notmatch '"ok":true' -or $out -notmatch '"vertices":3' -or $out -notmatch '"faces":1' -or $out -notmatch '"lights":1') {
             throw "Unexpected wdbtest JSON: $out"
           }
+          python tools/fuzz/test_wdbtest_hostile.py .\build-sdl3\Release\wdbtest.exe
+          if ($LASTEXITCODE -ne 0) { throw "Win32 wdbtest hostile corpus failed" }
 
       - name: Run d3drm_probe against deployed d3drm.dll
         working-directory: build-sdl3/Release
@@ -199,3 +209,20 @@ jobs:
           path: |
             build-sdl3/Release/*.dll
             build-sdl3/Release/*.exe
+
+  fuzz-regression:
+    name: Fuzz Regression (Linux Clang ASan+UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure and build vworlds_fuzz_regression with ASan+UBSan
+        run: |
+          cmake -S tools/fuzz -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DFUZZ_SANITIZERS=ON
+          cmake --build build-fuzz --parallel
+
+      - name: Run adversarial fuzz regression suite under ASan+LSan+UBSan
+        env:
+          ASAN_OPTIONS: "detect_leaks=1:abort_on_error=1"
+          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+        run: ./build-fuzz/vworlds_fuzz_regression content
