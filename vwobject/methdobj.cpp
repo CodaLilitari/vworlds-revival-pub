@@ -971,14 +971,23 @@ STDMETHODIMP CMethodObject::MarshallToScript(DWORD dwOptions, BSTR bstrContext, 
 	// handle in-line and other cases differently
 	if (m_lFlags & METHOD_INLINE)
 	{
-		// REVIEW: Todo: handle non-VBScript inline.  Would have to look at
-		// language associated with dummy module
+		CString strInlineLang("VBScript");
+		if (m_pModule != NULL)
+		{
+			CComBSTR bstrInlineMod;
+			if (SUCCEEDED(m_pModule->get_ModuleName(&bstrInlineMod.m_str)))
+			{
+				CString strModName(bstrInlineMod);
+				if (strModName.CompareNoCase(":JavaScript") == 0 || strModName.CompareNoCase(":JS") == 0)
+					strInlineLang = "JavaScript";
+			}
+		}
 		strCode = m_bstrCode;
 		Quotify(strCode);
 		strOut.Format(	"\tSet %s = World.CreateInlineMethod(%s, \"%s\", \"%s\", %s)\n",
 						(LPCTSTR) strContext,
 						(m_lFlags & METHOD_SERVER) ? ((m_lFlags & METHOD_CLIENT) ? (LPCTSTR) "World.METHOD_CLIENT + World.METHOD_SERVER" : "World.METHOD_SERVER") : (LPCTSTR) "World.METHOD_CLIENT",
-						(LPCTSTR) "VBScript",
+						(LPCTSTR) strInlineLang,
 						(LPCTSTR) CString(m_bstrMethodName),
 						(LPCTSTR) strCode);
 	}

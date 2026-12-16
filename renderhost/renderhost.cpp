@@ -269,7 +269,19 @@ public:
         // Create VBScript engine
         hr = CoCreateInstance(CLSID_VBScript, NULL, CLSCTX_INPROC_SERVER,
             IID_IActiveScript, (void**)&m_pScript);
-        if (FAILED(hr)) { Log("CmdWin: CoCreateInstance(VBScript) failed hr=0x%08X", hr); return; }
+        if (FAILED(hr)) {
+            if (hr == REGDB_E_CLASSNOTREG) {
+                const char* msg =
+                    "VBScript engine (CLSID_VBScript) is not registered (REGDB_E_CLASSNOTREG). "
+                    "On Windows 11 Phase 2+, install VBScript FoD via elevated PowerShell: "
+                    "Add-WindowsCapability -Online -Name 'VBSCRIPT~~~~'";
+                Log("CmdWin: %s", msg);
+                m_outputText += CString(msg) + "\r\n";
+            } else {
+                Log("CmdWin: CoCreateInstance(VBScript) failed hr=0x%08X", hr);
+            }
+            return;
+        }
 
         hr = m_pScript->QueryInterface(IID_IActiveScriptParse, (void**)&m_pParse);
         if (FAILED(hr)) { Log("CmdWin: QI(IActiveScriptParse) failed hr=0x%08X", hr); return; }

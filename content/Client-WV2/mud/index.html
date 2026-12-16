@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>V-Worlds MUD Client (WebView2)</title>
+  <link rel="stylesheet" href="../shared/styles.css" />
+  <style>
+    .mud-layout {
+      display: grid;
+      grid-template-columns: 1fr 250px;
+      grid-template-rows: 42px 1fr 48px;
+      height: 100vh;
+    }
+    .mud-layout .topbar { grid-column: 1 / -1; }
+    .mud-transcript {
+      background: #0b0f14;
+      border-right: 1px solid var(--border);
+    }
+    .mud-sidebar {
+      display: grid;
+      grid-template-rows: 1fr 1fr;
+      background: var(--bg);
+      overflow: hidden;
+    }
+    .mud-pane {
+      display: flex;
+      flex-direction: column;
+      border-bottom: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .mud-input-bar {
+      grid-column: 1 / -1;
+      display: flex;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+    .mud-input-bar input {
+      flex: 1;
+      font-family: var(--mono);
+    }
+  </style>
+</head>
+<body>
+  <div class="mud-layout">
+    <header class="topbar">
+      <span class="brand">V-Worlds MUD</span>
+      <span id="status-pill" class="status-pill">Disconnected</span>
+      <span class="spacer"></span>
+      <button id="btn-logon" class="primary">Log On</button>
+      <button id="btn-new-avatar">New Avatar</button>
+      <button id="btn-look">Look</button>
+      <button id="btn-disconnect" disabled>Log Off</button>
+    </header>
+
+    <main id="transcript" class="log-feed mud-transcript" aria-live="polite"></main>
+
+    <aside class="mud-sidebar">
+      <section class="mud-pane">
+        <div class="panel-header">
+          <span id="room-title">Room</span>
+          <button id="btn-refresh-room" title="Refresh room">↻</button>
+        </div>
+        <ul id="room-list" class="list-items"></ul>
+      </section>
+      <section class="mud-pane">
+        <div class="panel-header"><span>Inventory</span></div>
+        <ul id="inventory-list" class="list-items"></ul>
+      </section>
+    </aside>
+
+    <form id="cmd-form" class="mud-input-bar">
+      <input id="cmd-input" type="text" autocomplete="off" placeholder="Enter MUD command (LOOK, SAY, TELL, EMOTE, GO, @THINGS, HELP)..." />
+      <button type="submit" class="primary">Send</button>
+    </form>
+  </div>
+
+  <dialog id="dlg-logon">
+    <h3>Log On to V-Worlds</h3>
+    <form id="form-logon" method="dialog">
+      <div class="form-grid">
+        <label for="in-server">Server</label>
+        <input id="in-server" type="text" value="localhost" />
+        <label for="in-world">World</label>
+        <input id="in-world" type="text" value="Gallery" />
+        <label for="in-avatar">Avatar</label>
+        <select id="in-avatar"></select>
+        <label for="in-password">Password</label>
+        <input id="in-password" type="password" value="" />
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="btn-cancel-logon">Cancel</button>
+        <button type="submit" class="primary">Connect</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-new-avatar">
+    <h3>Create New Avatar</h3>
+    <form id="form-new-avatar" method="dialog">
+      <div class="form-grid">
+        <label for="av-name">Name</label>
+        <input id="av-name" type="text" required />
+        <label for="av-sprite">Sprite</label>
+        <input id="av-sprite" type="text" value="default.spr" />
+        <label for="av-desc">Description</label>
+        <input id="av-desc" type="text" value="A traveler in Virtual Worlds." />
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="btn-cancel-avatar">Cancel</button>
+        <button type="submit" class="primary">Create</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

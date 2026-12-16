@@ -31,6 +31,9 @@ endif()
 set(VWORLDS_D3DRM_BACKEND "${_VWORLDS_D3DRM_DEFAULT}" CACHE STRING "D3DRM implementation backend: legacy (Win32 Microsoft DLL), sdl3 (clean-room SDL3 facade), or stub (x64 import lib only)")
 set_property(CACHE VWORLDS_D3DRM_BACKEND PROPERTY STRINGS legacy sdl3 stub)
 option(VWORLDS_BUILD_D3DRM_SDL3 "Build clean-room SDL3-backed d3drm.dll facade (auto-ON when VWORLDS_D3DRM_BACKEND=sdl3)" OFF)
+option(VWORLDS_ENABLE_QUICKJS "Enable QuickJS-ng embedded JavaScript + VBScript transpiler backend for CScriptSite" ON)
+option(VWORLDS_BUILD_WEBVIEW2 "Build modern Microsoft Edge WebView2 host (webclient-wv2.exe)" ON)
+set(VWORLDS_WEBVIEW2_VERSION "1.0.2903.40" CACHE STRING "Microsoft.Web.WebView2 NuGet package version")
 
 if(VWORLDS_D3DRM_BACKEND STREQUAL "sdl3")
     set(VWORLDS_BUILD_D3DRM_SDL3 ON CACHE BOOL "" FORCE)
@@ -46,6 +49,11 @@ if(VWORLDS_BUILD_D3DRM_SDL3)
         # Keep third-party SDL3 C warnings out of VWorlds first-party warning tallies
         target_compile_options(SDL3-static PRIVATE /W0)
     endif()
+endif()
+
+# Build QuickJS-ng embedded script engine + VBS->JS transpiler before legacy global overrides
+if(VWORLDS_ENABLE_QUICKJS)
+    add_subdirectory(vwscript_js)
 endif()
 
 if(VWORLDS_D3DRM_BACKEND STREQUAL "sdl3")
@@ -592,6 +600,11 @@ target_link_libraries(vwsystem PRIVATE
     shlwapi
 )
 
+if(VWORLDS_ENABLE_QUICKJS)
+    target_compile_definitions(vwsystem PRIVATE VWORLDS_ENABLE_QUICKJS=1)
+    target_link_libraries(vwsystem PRIVATE vwscript_js)
+endif()
+
 # =============================================================================
 # sengine.exe - Script Engine (MFC MDI Application)
 # =============================================================================
@@ -641,6 +654,11 @@ target_link_libraries(sengine PRIVATE
     shell32
     comdlg32
 )
+
+if(VWORLDS_ENABLE_QUICKJS)
+    target_compile_definitions(sengine PRIVATE VWORLDS_ENABLE_QUICKJS=1)
+    target_link_libraries(sengine PRIVATE vwscript_js)
+endif()
 
 add_dependencies(sengine vworlds_midl)
 
@@ -1095,6 +1113,11 @@ target_link_libraries(uictrl PRIVATE
     dxguid
     vworlds_d3drm
 )
+
+if(VWORLDS_ENABLE_QUICKJS)
+    target_compile_definitions(uictrl PRIVATE VWORLDS_ENABLE_QUICKJS=1)
+    target_link_libraries(uictrl PRIVATE vwscript_js)
+endif()
 
 # =============================================================================
 # mmimage (static library) & d2d.dll - Direct2D Retained Mode COM Server
@@ -1579,6 +1602,87 @@ target_link_libraries(webclient PRIVATE
 )
 
 # =============================================================================
+# webclient-wv2.exe - Modern Microsoft Edge WebView2 Host (Lane F)
+# Coexists alongside classic IE webclient.exe; works natively on Win32 and x64.
+# =============================================================================
+if(VWORLDS_BUILD_WEBVIEW2)
+    set(_WV2_SDK_DIR "${CMAKE_CURRENT_BINARY_DIR}/webview2_sdk/${VWORLDS_WEBVIEW2_VERSION}")
+    set(_WV2_NUPKG "${_WV2_SDK_DIR}/Microsoft.Web.WebView2.${VWORLDS_WEBVIEW2_VERSION}.nupkg")
+    set(_WV2_HEADER "${_WV2_SDK_DIR}/build/native/include/WebView2.h")
+
+    if(NOT EXISTS "${_WV2_HEADER}")
+        file(MAKE_DIRECTORY "${_WV2_SDK_DIR}")
+        set(_WV2_URL "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/${VWORLDS_WEBVIEW2_VERSION}")
+        message(STATUS "Downloading Microsoft.Web.WebView2 ${VWORLDS_WEBVIEW2_VERSION} NuGet SDK...")
+        file(DOWNLOAD "${_WV2_URL}" "${_WV2_NUPKG}"
+            TLS_VERIFY ON
+            STATUS _wv2_dl_status
+        )
+        list(GET _wv2_dl_status 0 _wv2_dl_code)
+        list(GET _wv2_dl_status 1 _wv2_dl_msg)
+        if(NOT _wv2_dl_code EQUAL 0)
+            message(FATAL_ERROR "Failed to download WebView2 SDK (${_WV2_URL}): ${_wv2_dl_msg}")
+        endif()
+        execute_process(
+            COMMAND ${CMAKE_COMMAND} -E tar xf "${_WV2_NUPKG}"
+            WORKING_DIRECTORY "${_WV2_SDK_DIR}"
+            RESULT_VARIABLE _wv2_tar_rc
+        )
+        if(NOT _wv2_tar_rc EQUAL 0)
+            message(FATAL_ERROR "Failed to extract WebView2 NuGet archive ${_WV2_NUPKG}")
+        endif()
+    endif()
+
+    if(VWORLDS_IS_X64)
+        set(_WV2_LOADER_LIB "${_WV2_SDK_DIR}/build/native/x64/WebView2LoaderStatic.lib")
+    else()
+        set(_WV2_LOADER_LIB "${_WV2_SDK_DIR}/build/native/x86/WebView2LoaderStatic.lib")
+    endif()
+
+    add_executable(webclient-wv2 WIN32
+        webclient-wv2/main.cpp
+        webclient-wv2/vworlds_bridge.cpp
+        vwcommon/vwclient_i.c
+        vwcommon/vwobject_i.c
+        vwcommon/vwprop_i.c
+    )
+    add_dependencies(webclient-wv2 vworlds_midl)
+    set_target_properties(webclient-wv2 PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+
+    target_include_directories(webclient-wv2 PRIVATE
+        "${_WV2_SDK_DIR}/build/native/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/webclient-wv2"
+        ${VWORLDS_COMMON_DIR}
+    )
+
+    target_compile_definitions(webclient-wv2 PRIVATE
+        _ATL_APARTMENT_THREADED
+        _AFXDLL
+        _ATL_ALLOW_DEPRECATED_FUNCTIONS
+        _CRT_SECURE_NO_WARNINGS
+    )
+
+    target_link_libraries(webclient-wv2 PRIVATE
+        "${_WV2_LOADER_LIB}"
+        ole32
+        oleaut32
+        uuid
+        user32
+        gdi32
+        shell32
+        advapi32
+        comdlg32
+        shlwapi
+        version
+    )
+
+    if(VWORLDS_ENABLE_QUICKJS)
+        target_compile_definitions(webclient-wv2 PRIVATE VWORLDS_ENABLE_QUICKJS=1)
+        target_link_libraries(webclient-wv2 PRIVATE vwscript_js)
+    endif()
+endif()
+
+# =============================================================================
 # wdbtest.exe - headless .wdb load check (tools/wdb_harness.py drives it)
 # =============================================================================
 
@@ -1642,4 +1746,6 @@ message(STATUS "  Graphics:    ${VWORLDS_BUILD_GRAPHICS}")
 message(STATUS "  D3DRM:       ${VWORLDS_D3DRM_BACKEND} (build sdl3=${VWORLDS_BUILD_D3DRM_SDL3})")
 message(STATUS "  Apps:        ${VWORLDS_BUILD_APPS}")
 message(STATUS "  Foundatn:    ${VWORLDS_BUILD_FOUNDATN}")
+message(STATUS "  QuickJS:     ${VWORLDS_ENABLE_QUICKJS}")
+message(STATUS "  WebView2:    ${VWORLDS_BUILD_WEBVIEW2} (${VWORLDS_WEBVIEW2_VERSION})")
 message(STATUS "")

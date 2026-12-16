@@ -234,8 +234,10 @@ library VWSYSTEMLib
 			[id(8)] void OnUIEvent(IDispatch* pthing, BSTR bstrEventName, VARIANT varArg);
 	};
 
+	// Distinct CLSID (D4898804) so vwsystem.dll does not collide with uictrl.dll
+	// VWCLIENTUI.ClientCtrl.1 which canonically owns {D4898803-20EF-11D0-8A96-00A0C9082583}.
 	[
-		uuid(D4898803-20EF-11D0-8A96-00A0C9082583),
+		uuid(D4898804-20EF-11D0-8A96-00A0C9082583),
 		helpstring("VWClientOCX Class")
 	]
 	coclass VWClientOCX

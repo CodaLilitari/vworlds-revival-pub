@@ -29,6 +29,9 @@
 #include <sys/stat.h>
 #include <stdio.h>
 #include <scripts.h>
+#ifdef VWORLDS_ENABLE_QUICKJS
+#include <vwscript_js/qjs_runtime.h>
+#endif
 
 // strerror_s into a local buffer: the safe form of ::strerror(errno).
 static CString ErrnoText(int nErr)
@@ -127,16 +130,97 @@ The General flow is like
 
 */
 
+#ifdef VWORLDS_ENABLE_QUICKJS
+BOOL CScriptSite::ShouldPreferQuickJs(const CString& strScript, BOOL* pbNativeJs) const
+{
+	BOOL bNative = FALSE;
+	if (strScript.CompareNoCase(":JavaScript") == 0 || strScript.CompareNoCase(":JS") == 0)
+	{
+		bNative = TRUE;
+		if (pbNativeJs) *pbNativeJs = bNative;
+		return TRUE;
+	}
+	int len = strScript.GetLength();
+	if ((len >= 3 && strScript.Right(3).CompareNoCase(".js") == 0) ||
+	    (len >= 4 && strScript.Right(4).CompareNoCase(".mjs") == 0))
+	{
+		bNative = TRUE;
+		if (pbNativeJs) *pbNativeJs = bNative;
+		return TRUE;
+	}
+	if (pbNativeJs) *pbNativeJs = bNative;
+	std::string mode = vwscript::GetConfiguredScriptEngineMode();
+	return (mode == "quickjs" || mode == "qjs" || mode == "js") ? TRUE : FALSE;
+}
+
+HRESULT CScriptSite::InitQuickJs(BOOL bNativeJs)
+{
+	if (!m_pQjs)
+	{
+		m_pQjs = new vwscript::QjsRuntime();
+		if (!m_pQjs || !m_pQjs->Initialize())
+		{
+			if (m_pQjs)
+			{
+				runtime_error = m_pQjs->GetLastError().message.c_str();
+				delete m_pQjs;
+				m_pQjs = NULL;
+			}
+			m_ERROR = E_CREATE_ENGINE_FAILED;
+			return E_FAIL;
+		}
+		m_pQjs->SetDefaultTimeoutMs(m_timeout > 0 ? m_timeout : 2000);
+		POSITION pos = m_IUnknownMap.GetStartPosition();
+		while (pos)
+		{
+			void* pv = NULL;
+			CString key;
+			m_IUnknownMap.GetNextAssoc(pos, key, pv);
+			if (pv)
+				m_pQjs->AddNamedComObject((LPCSTR)key, (IUnknown*)pv);
+		}
+	}
+	m_bUseQuickJs = TRUE;
+	m_bQuickJsNative = bNativeJs;
+	return S_OK;
+}
+#endif
+
 HRESULT CScriptSite::LoadScript(CString& strScript, CString& strNameSpace)
 {
 	HRESULT hr;
 
 	m_strCodeFile = strScript;
 
+	BOOL bIsSpecialInline = (strScript.CompareNoCase(":VBScript") == 0 ||
+	                         strScript.CompareNoCase(":JavaScript") == 0 ||
+	                         strScript.CompareNoCase(":JS") == 0);
+
+#ifdef VWORLDS_ENABLE_QUICKJS
+	BOOL bNativeJs = FALSE;
+	if (ShouldPreferQuickJs(strScript, &bNativeJs))
+	{
+		hr = InitQuickJs(bNativeJs);
+		if (FAILED(hr))
+			return hr;
+		if (!bIsSpecialInline)
+		{
+			vwscript::ScriptLanguage lang = bNativeJs ? vwscript::ScriptLanguage::JavaScript : vwscript::ScriptLanguage::VBScript;
+			if (!m_pQjs->LoadFile((LPCSTR)strScript, lang, m_timeout))
+			{
+				runtime_error = m_pQjs->GetLastError().message.c_str();
+				m_ERROR = m_pQjs->GetLastError().timed_out ? E_TIMEOUT : E_RUNTIME;
+				return E_FAIL;
+			}
+		}
+		return S_OK;
+	}
+#endif
+
 	// load code, load it
-	// REVIEW: if this is the "special" VBScript module, just initialize
+	// REVIEW: if this is a special inline module (:VBScript / :JavaScript), just initialize
 	// the engine
-	if (strScript != ":VBScript")
+	if (!bIsSpecialInline)
 	{
 		hr = ParseFile(strScript, strNameSpace);
 
@@ -158,6 +242,11 @@ HRESULT CScriptSite::LoadScript(CString& strScript, CString& strNameSpace)
 		}
 	}
 
+#ifdef VWORLDS_ENABLE_QUICKJS
+	if (m_bUseQuickJs && m_pQjs)
+		return S_OK;
+#endif
+
 	// set the script state
 	hr = m_ps->SetScriptState(SCRIPTSTATE_CONNECTED);
 	if (FAILED(hr))
@@ -176,7 +265,11 @@ DEFINE_GUID(CLSID_NULL,0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 extern const CLSID CLSID_VBScript;
 
 CScriptSite::CScriptSite() :
-	m_cref(1), m_ps(NULL), m_psp(NULL), m_clsidEngine(CLSID_NULL), m_ERROR(-1),
+	m_cref(1), m_ps(NULL), m_psp(NULL),
+#ifdef VWORLDS_ENABLE_QUICKJS
+	m_pQjs(NULL), m_bUseQuickJs(FALSE), m_bQuickJsNative(FALSE),
+#endif
+	m_clsidEngine(CLSID_NULL), m_ERROR(-1),
 	m_clineOffset(0), m_bEnableActiveScriptSiteWindow(TRUE), m_bExceptionRaised(FALSE),
 	m_timeout(2000)
 {
@@ -339,6 +432,16 @@ void CScriptSite::Close(void)
 		m_ps->Release();
 		m_ps = NULL;
 	}
+#ifdef VWORLDS_ENABLE_QUICKJS
+	if (m_pQjs)
+	{
+		m_pQjs->Close();
+		delete m_pQjs;
+		m_pQjs = NULL;
+	}
+	m_bUseQuickJs = FALSE;
+	m_bQuickJsNative = FALSE;
+#endif
 }
 
 
@@ -595,6 +698,26 @@ HRESULT CScriptSite::CreateScriptEngine(CString strItemName)
 	{
 		m_ps = NULL;
 		m_ERROR = E_CREATE_ENGINE_FAILED;
+		if (hr == REGDB_E_CLASSNOTREG && m_clsidEngine == CLSID_VBScript)
+		{
+#ifdef VWORLDS_ENABLE_QUICKJS
+			if (vwscript::GetConfiguredScriptEngineMode() != "vbs")
+			{
+				TRACE("CScriptSite::CreateScriptEngine: CLSID_VBScript not registered; falling back to QuickJS-ng transpiler backend\n");
+				if (SUCCEEDED(InitQuickJs(FALSE)))
+				{
+					m_ERROR = -1;
+					return S_OK;
+				}
+			}
+#endif
+			runtime_error =
+				"VBScript COM engine (CLSID_VBScript) is not registered (REGDB_E_CLASSNOTREG / 0x80040154). "
+				"On Windows 11 Phase 2+ where VBScript is disabled by default, enable the VBScript Feature on Demand "
+				"(elevated PowerShell: Add-WindowsCapability -Online -Name 'VBSCRIPT~~~~') "
+				"or set VWORLDS_SCRIPT_ENGINE=quickjs.";
+			TRACE("CScriptSite::CreateScriptEngine: %s\n", (LPCTSTR)runtime_error);
+		}
 		return E_FAIL;
 	}
 
@@ -640,8 +763,11 @@ HRESULT CScriptSite::CreateScriptEngine(CString strItemName)
 	hr = m_ps->QueryInterface(IID_IActiveScriptParse, (void **)&m_psp);
 	if FAILED(hr)
 	{
-		m_psp->Release();
-		m_psp = NULL;
+		if (m_psp)
+		{
+			m_psp->Release();
+			m_psp = NULL;
+		}
 		m_ERROR = E_PARSE_UNSUPPORTED;
 		return E_FAIL;
 	}
@@ -916,6 +1042,14 @@ HRESULT CScriptSite::ParseFile(CString& pszFileName, CString& pstrItemName, int 
 		{
 		case 1:   // $ENGINE
 			{
+#ifdef VWORLDS_ENABLE_QUICKJS
+			if (_stricmp(pszArg, "JavaScript") == 0 || _stricmp(pszArg, "JS") == 0 || _stricmp(pszArg, "QuickJS") == 0)
+			{
+				hr = InitQuickJs(TRUE);
+				if (FAILED(hr)) goto Error;
+				break;
+			}
+#endif
 			MAKE_WIDEPTR_FROMANSI(pwszCLSID, pszArg);
 
 			CLSID  clsidEngine;
@@ -988,7 +1122,11 @@ HRESULT CScriptSite::ParseFile(CString& pszFileName, CString& pstrItemName, int 
 		}
 	}
     // Make sure we've created the scripting engine
+#ifdef VWORLDS_ENABLE_QUICKJS
+	if (!m_ps && !m_bUseQuickJs)
+#else
 	if (!m_ps)
+#endif
 	{
 	  hr = this->CreateScriptEngine(pstrItemName);
 	  if FAILED(hr)
@@ -998,6 +1136,24 @@ HRESULT CScriptSite::ParseFile(CString& pszFileName, CString& pstrItemName, int 
   // If there's anything left, assume it's code
 	if (*pszT)
 	{
+#ifdef VWORLDS_ENABLE_QUICKJS
+		if (m_bUseQuickJs && m_pQjs)
+		{
+			vwscript::ScriptLanguage lang = m_bQuickJsNative ? vwscript::ScriptLanguage::JavaScript : vwscript::ScriptLanguage::VBScript;
+			if (!m_pQjs->LoadCode(pszT, lang, (LPCSTR)pszFileName, m_timeout))
+			{
+				runtime_error = m_pQjs->GetLastError().message.c_str();
+				m_ERROR = m_pQjs->GetLastError().timed_out ? E_TIMEOUT : E_RUNTIME;
+				hr = E_FAIL;
+			}
+			else
+			{
+				hr = S_OK;
+			}
+		}
+		else
+#endif
+		{
 		// ##### BEGIN ACTIVEX SCRIPTING SUPPORT #####
 
 		// Hand it the code
@@ -1009,6 +1165,7 @@ HRESULT CScriptSite::ParseFile(CString& pszFileName, CString& pstrItemName, int 
 		//hr = S_OK;    // Ignore parse errors, so user can press F9 to view source...
 
 		// #####  END  ACTIVEX SCRIPTING SUPPORT #####
+		}
 	}
 
 Error:
@@ -1043,6 +1200,10 @@ HRESULT CScriptSite::AddNamedItem(CString strname, IUnknown *pUnk, ITypeInfo *pT
 
 	m_IUnknownMap[strname] = (void*)pUnk;
 	m_ITypeInfoMap[strname] = (void*)pTypeInfo;
+#ifdef VWORLDS_ENABLE_QUICKJS
+	if (m_bUseQuickJs && m_pQjs && pUnk)
+		m_pQjs->AddNamedComObject((LPCSTR)strname, pUnk);
+#endif
 
 	return S_OK;
 }
@@ -1223,7 +1384,7 @@ CString CScriptSite::strerror(INT errnum)
 	if (errnum >= E_MAX) 
 		return strError;
 
-	if (errnum == E_RUNTIME)
+	if (errnum == E_RUNTIME || (errnum == E_CREATE_ENGINE_FAILED && !runtime_error.IsEmpty()))
 		strError = runtime_error;
 	else
 		strError = error_list[errnum];
@@ -1301,6 +1462,25 @@ HRESULT CScriptSite::InvokeByName(BSTR bstrName,
 	// reset error id
 	m_ERROR = -1;
 
+#ifdef VWORLDS_ENABLE_QUICKJS
+	if (m_bUseQuickJs && m_pQjs)
+	{
+		hresult = m_pQjs->InvokeByNameCom(bstrName ? bstrName : L"", pdispparams, pvar, timeout);
+		if (pinvokehr) *pinvokehr = hresult;
+		if (FAILED(hresult))
+		{
+			runtime_error = m_pQjs->GetLastError().message.c_str();
+			if (m_pQjs->GetLastError().timed_out)
+				m_ERROR = E_TIMEOUT;
+			else if (hresult == DISP_E_UNKNOWNNAME)
+				m_ERROR = E_NO_IDOFNAME;
+			else
+				m_ERROR = E_RUNTIME;
+		}
+		return hresult;
+	}
+#endif
+
 	if (!m_ps) 
 	{
 		m_ERROR = E_NO_ENGINE;
@@ -1358,6 +1538,20 @@ HRESULT CScriptSite::InvokeByDispID(DISPID dispid,
 	// reset error id
 	m_ERROR = -1;
 
+#ifdef VWORLDS_ENABLE_QUICKJS
+	if (m_bUseQuickJs && m_pQjs)
+	{
+		hresult = m_pQjs->InvokeByDispIdCom(dispid, pdispparams, pvar, timeout);
+		if (pinvokehr) *pinvokehr = hresult;
+		if (FAILED(hresult))
+		{
+			runtime_error = m_pQjs->GetLastError().message.c_str();
+			m_ERROR = m_pQjs->GetLastError().timed_out ? E_TIMEOUT : E_RUNTIME;
+		}
+		return hresult;
+	}
+#endif
+
 	if (!m_ps) 
   	{
   		m_ERROR = E_NO_ENGINE;
@@ -1401,6 +1595,20 @@ HRESULT CScriptSite::InvokeScriptlet(CString &strScript, CString &strContext, in
 
 	// reset error id
 	m_ERROR = -1;
+
+#ifdef VWORLDS_ENABLE_QUICKJS
+	if (m_bUseQuickJs && m_pQjs)
+	{
+		vwscript::ScriptLanguage lang = m_bQuickJsNative ? vwscript::ScriptLanguage::JavaScript : vwscript::ScriptLanguage::VBScript;
+		hresult = m_pQjs->EvalScriptletCom((LPCSTR)strScript, lang, pVariant, timeout);
+		if (FAILED(hresult))
+		{
+			runtime_error = m_pQjs->GetLastError().message.c_str();
+			m_ERROR = m_pQjs->GetLastError().timed_out ? E_TIMEOUT : E_RUNTIME;
+		}
+		return hresult;
+	}
+#endif
 
 	if (!m_psp) 
 	{

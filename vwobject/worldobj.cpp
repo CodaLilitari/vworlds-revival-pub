@@ -200,7 +200,7 @@ CWorldObject::CWorldObject() : m_bUserConnected(VARIANT_FALSE),
 	m_bTerminated(VARIANT_FALSE), m_bLogging(VARIANT_TRUE), m_bInPropChange(VARIANT_FALSE),
 	m_bShouldExecute(VARIANT_TRUE), m_bShouldExecuteSync(VARIANT_TRUE), m_bInProcessMessage(VARIANT_FALSE),
 	m_bShouldRemote(VARIANT_TRUE), m_bShouldRemoteSync(VARIANT_FALSE), m_bShouldNotify(VARIANT_TRUE),
-	m_pmodVBScript(NULL), m_bAbortEvent(VARIANT_FALSE), m_pMarshBuf(NULL), m_bTrace(VARIANT_TRUE),
+	m_pmodVBScript(NULL), m_pmodJavaScript(NULL), m_bAbortEvent(VARIANT_FALSE), m_pMarshBuf(NULL), m_bTrace(VARIANT_TRUE),
 	m_idNext(idMinDoctored), m_ucCurrentMessage(' ')
 
 {
@@ -432,6 +432,7 @@ STDMETHODIMP CWorldObject::Terminate()
 #endif
 
 		SAFERELEASE(m_pmodVBScript);
+		SAFERELEASE(m_pmodJavaScript);
 
 		SAFERELEASE(m_pGlobal);
 
@@ -1220,6 +1221,20 @@ STDMETHODIMP CWorldObject::get_Module(BSTR bstrName, IModule** ppmodule)
 
 		// return it
 		*ppmodule = m_pmodVBScript;
+		SAFEADDREF(*ppmodule);
+	}
+	else if (strName.CompareNoCase(":JavaScript") == 0 || strName.CompareNoCase(":JS") == 0)
+	{
+		// see if the special JavaScript module has been created
+		if (m_pmodJavaScript == NULL)
+		{
+			CComBSTR bstrJsMod(":JavaScript");
+			hr = CreateLocalScriptModuleEx(bstrJsMod, &m_pmodJavaScript);
+			if (FAILED(hr))
+				goto ERROR_ENCOUNTERED;
+		}
+
+		*ppmodule = m_pmodJavaScript;
 		SAFEADDREF(*ppmodule);
 	}
 	else
@@ -4521,6 +4536,11 @@ STDMETHODIMP CWorldObject::CreateInlineMethod(long lFlags, BSTR bstrLanguage, BS
 	{
 		// VBScript - synthesize the special module name
 		hr = get_Module(CComBSTR(":VBScript"), &pmod);
+	}
+	else if (strLanguage.CompareNoCase("JavaScript") == 0 || strLanguage.CompareNoCase("JS") == 0)
+	{
+		// JavaScript - synthesize the special QuickJS module name
+		hr = get_Module(CComBSTR(":JavaScript"), &pmod);
 	}
 	else
 	{
