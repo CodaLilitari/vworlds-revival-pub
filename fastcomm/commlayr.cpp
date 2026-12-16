@@ -709,7 +709,7 @@ CConnection::CConnection()
 		// have access to 1/4 of the total available physical pages. So our absolute maximum
 		// no of unconfirmed sends (i.e. buffers/pages locked by WinSock) is 1/16 of the
 		// total available physical memory. We will allow 75% of this for safety.
-		m_lMaxNoAsyncSendsInWinsockQueue = (memstatus.dwTotalPhys/16384)*0.75;
+		m_lMaxNoAsyncSendsInWinsockQueue = (long)((memstatus.dwTotalPhys/16384)*3/4);
 	}
 }
 

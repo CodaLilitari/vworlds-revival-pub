@@ -784,7 +784,14 @@ STDMETHODIMP CMarshallBufferObject::WriteToDisk(BSTR bstrFilename)
 		goto ERROR_ENCOUNTERED;
 	}
 
-	lSize = m_marshFile.GetLength();
+	// The on-disk header is a DWORD length; refuse rather than wrap.
+	ULONGLONG ullLength = m_marshFile.GetLength();
+	if (ullLength > 0xFFFFFFFF)
+	{
+		hr = VWOBJECT_E_FILEEXCEPTION;
+		goto ERROR_ENCOUNTERED;
+	}
+	lSize = (DWORD)ullLength;
 
 	// allocate memory
 	pbuffer = new BYTE[lSize];

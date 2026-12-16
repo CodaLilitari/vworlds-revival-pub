@@ -1,4 +1,4 @@
-// Copyright © 2000 Microsoft Corporation.  All rights reserved.
+// Copyright ï¿½ 2000 Microsoft Corporation.  All rights reserved.
 // In installing/viewing this source code, you agree to the terms of the
 // Microsoft Research Source License (MSRSL) included in the root of this source tree
 // and available from http://www.vworlds.org/license.asp.
@@ -94,7 +94,10 @@ public:
 	{
 		ASSERT(plval);
 
-		*plval = m_marshFile.GetLength();
+		// The IDL length is DWORD; saturate rather than wrap if a buffer
+		// ever reaches 4GB (impossible for a CMemFile on Win32 today).
+		ULONGLONG ullLength = m_marshFile.GetLength();
+		*plval = (ullLength > 0xFFFFFFFF) ? 0xFFFFFFFF : (DWORD)ullLength;
 
 		return S_OK;
 	};
@@ -124,7 +127,12 @@ public:
 		if (m_pbytes)
 			return VWOBJECT_E_FILEEXCEPTION;
 
-		*plval = m_marshFile.GetLength();
+		// Detach hands the caller a raw pointer plus this length, so a
+		// wrapped length would corrupt the caller; fail instead.
+		ULONGLONG ullLength = m_marshFile.GetLength();
+		if (ullLength > 0xFFFFFFFF)
+			return VWOBJECT_E_FILEEXCEPTION;
+		*plval = (DWORD)ullLength;
 		// throws CFileException
 
 		// save off buffer so we can destroy it
@@ -202,7 +210,10 @@ public:
 	{
 		ASSERT(plval);
 
-		*plval = m_marshFile.GetLength();
+		// The IDL length is DWORD; saturate rather than wrap if a buffer
+		// ever reaches 4GB (impossible for a CMemFile on Win32 today).
+		ULONGLONG ullLength = m_marshFile.GetLength();
+		*plval = (ullLength > 0xFFFFFFFF) ? 0xFFFFFFFF : (DWORD)ullLength;
 
 		return S_OK;
 	};
