@@ -349,7 +349,7 @@ CreateSurfaceWithText(LPDIRECTDRAW pDD, CColorManager *pColMgr,
 	PALETTEENTRY		rgpe[256];
 	SIZE				sizText;
 	RECT				rText, rDrawText;
-	int					cTextLength = strlen(szText), px, py, nXOffset = 0, nYOffset = 0, i = 0, j = 0;
+	int					cTextLength = (int)strlen(szText), px, py, nXOffset = 0, nYOffset = 0, i = 0, j = 0;
     DDCOLORKEY          ddck;
 	DWORD				dwTransColorBGR, dwTransColorDD;
 	UINT				fuOptions;
@@ -683,7 +683,7 @@ void
 ZeroDWORDAligned(LPDWORD pdw, DWORD cEntries)
 {
 	// verify alignment
-	MMASSERT((((DWORD) pdw) & 0x3) == 0);
+	MMASSERT((((DWORD_PTR) pdw) & 0x3) == 0);
 	LPDWORD pdwLimit = pdw + cEntries;
 	// REVIEW: use DM machine
 	for (; pdw != pdwLimit; *pdw++ = 0);

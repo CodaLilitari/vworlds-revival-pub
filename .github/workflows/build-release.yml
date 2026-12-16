@@ -86,7 +86,7 @@ jobs:
             4. Run `launch.bat DesktopWorld` for the full lobby experience
 
             ### What's included
-            - Pre-built x86 binaries (8 COM DLLs + 4 executables)
+            - Pre-built x86 binaries (9 COM DLLs including d2d.dll + 4 executables)
             - d3drm.dll legacy Direct3D Retained Mode runtime
             - Full content: sprites, 3D models, avatar graphics, SDK world kits
             - World creation scripts (Gallery, Home, Landscape, Office, DesktopWorld)

@@ -113,7 +113,7 @@ CMFImage::AddFrame(CRLESurface *pRLE, LPDIRECTDRAWSURFACE pDDS, DWORD nDelay)
 		return E_NOTINITIALIZED;
 
 	// make sure at least one object specifies the pixels
-	if (((DWORD) pRLE | (DWORD) pDDS) == 0)
+	if ((pRLE == NULL) && (pDDS == NULL))
 		return E_INVALIDOBJECT;
 
 	CMFImageFrame *pmfif = new CMFImageFrame();

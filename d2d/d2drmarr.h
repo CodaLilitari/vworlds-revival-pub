@@ -26,7 +26,7 @@ typedef struct ArrayElement {
 } ArrayElement;
 
 class ATL_NO_VTABLE CDirect2DRMArray :
-	public CComDualImpl<ID2DRMArrayPrivate, &IID_IDirect2DRMArray, &LIBID_D2DLib>,
+	public IDispatchImpl<ID2DRMArrayPrivate, &IID_IDirect2DRMArray, &LIBID_D2DLib>,
 	public ISupportErrorInfo,
 	public CComObjectRoot,
 	public CComCoClass<CDirect2DRMArray, &CLSID_CDirect2DRMArray>
@@ -39,7 +39,7 @@ public:
 		COM_INTERFACE_ENTRY(IDispatch)
 		COM_INTERFACE_ENTRY(IDirect2DRMObject)
 		COM_INTERFACE_ENTRY(IDirect2DRMArray)
-		COM_INTERFACE_ENTRY(ID2DRMArrayPrivate)
+		COM_INTERFACE_ENTRY_IID(IID_ID2DRMArrayPrivate, ID2DRMArrayPrivate)
 		COM_INTERFACE_ENTRY(ISupportErrorInfo)
 	END_COM_MAP()
 	

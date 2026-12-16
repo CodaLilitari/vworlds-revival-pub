@@ -9,4 +9,5 @@
 
 #include "stdafx.h"
 
-#include <atlimpl.cpp>
+// Modern ATL no longer has separate atlimpl.cpp
+// #include <atlimpl.cpp>

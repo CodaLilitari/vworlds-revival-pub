@@ -16,7 +16,7 @@
 // -@- 10/2/96 (MM) created
 
 #define D2D_GENERIC_BASE(x, y, z) \
-	public CComDualImpl<I##x, &IID_I##x, &LIBID_##y>, \
+	public IDispatchImpl<I##x, &IID_I##x, &LIBID_##y>, \
 	public ISupportErrorInfo, \
 	public CComObjectRoot, \
 	public CComCoClass<C##z, &CLSID_C##z>
@@ -82,7 +82,7 @@ public: \
 	D2DOBJMETHODS_DECL()
 
 
-#define D2DREG_DECL(__class, __filename) DECLARE_REGISTRY(C##__class, _T("D2D."###__class##".1"), _T("D2D."###__class), IDS_##__filename##_DESC, THREADFLAGS_BOTH)
+#define D2DREG_DECL(__class, __filename) DECLARE_REGISTRY(C##__class, _T("D2D.") _T(#__class) _T(".1"), _T("D2D.") _T(#__class), IDS_##__filename##_DESC, THREADFLAGS_BOTH)
 #define D2DOBJREG_DECL(__class_suffix, __filename) D2DREG_DECL(Direct2DRM##__class_suffix, __filename)
 
 #endif

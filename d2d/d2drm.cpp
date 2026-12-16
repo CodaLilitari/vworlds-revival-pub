@@ -258,8 +258,9 @@ CDirect2DRM::GetDefaultFont(DWORD nPointHeight)
 IFont*
 CDirect2DRM::GetDefaultFont()
 {
+	static WCHAR szDefFontName[] = L"Century Gothic";
 	static FONTDESC _fontdescHeading =
-	  { sizeof(FONTDESC), OLESTR("Century Gothic"), FONTSIZE( 12 ), FW_BOLD, 
+	  { sizeof(FONTDESC), szDefFontName, FONTSIZE( 12 ), FW_BOLD, 
      ANSI_CHARSET, FALSE, FALSE, FALSE };
 
 	if (m_pDefFont) {
@@ -289,7 +290,8 @@ CDirect2DRM::CreateImageFromText(BSTR bstrText, DWORD nPointHeight, BOOL bShadow
 	CString strText(bstrText);
 	IFont *pFont = NULL;
 	HFONT hFont = NULL;
-	CY size = {nPointHeight*10000, 0};
+	CY size;
+	size.int64 = (LONGLONG)nPointHeight * 10000;
 	
 	pFont = GetDefaultFont();
 	pFont->put_Size(size);
@@ -398,10 +400,11 @@ CDirect2DRM::CreateImageFromWrappedTextExt(
 	HRESULT hr;
 	LPD2DRMIMAGEPRIVATE pImagePriv = NULL;
 	CMFImage *pmfi = NULL;
-	SIZE size = {width, height };
+	SIZE size = { (LONG)width, (LONG)height };
 	CString strText(bstrText);
 	IFont *pIFont = NULL;
-	CY ptsize = {nPoint*10000, 0};
+	CY ptsize;
+	ptsize.int64 = (LONGLONG)nPoint * 10000;
 
 	HFONT hFont = NULL;
 	if ( pFont != NULL )
@@ -561,7 +564,8 @@ CDirect2DRM::Tick(DWORD nElapsedTime)
 	// which will be called from TextureDestroyCallback (inside D3D CS).
 	EnterCriticalSection(&m_CSTickedList);
 
-	for (POSITION pos = m_listTicked.GetHeadPosition(); pos;)
+	POSITION pos;
+	for (pos = m_listTicked.GetHeadPosition(); pos;)
 	{
 		pd2di = (LPD2DRMIMAGEPRIVATE) m_listTicked.GetNext(pos);
 

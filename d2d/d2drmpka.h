@@ -13,7 +13,7 @@
 // d2d
 
 class ATL_NO_VTABLE CDirect2DRMPick :
-	public CComDualImpl<ID2DRMPickPrivate, &IID_IDirect2DRMPick, &LIBID_D2DLib>,
+	public IDispatchImpl<ID2DRMPickPrivate, &IID_IDirect2DRMPick, &LIBID_D2DLib>,
 	public ISupportErrorInfo,
 	public CComObjectRoot,
 	public CComCoClass<CDirect2DRMPick, &CLSID_CDirect2DRMPick>
@@ -26,7 +26,7 @@ public:
 		COM_INTERFACE_ENTRY(IDispatch)
 		COM_INTERFACE_ENTRY(IDirect2DRMObject)
 		COM_INTERFACE_ENTRY(IDirect2DRMPick)
-		COM_INTERFACE_ENTRY(ID2DRMPickPrivate)
+		COM_INTERFACE_ENTRY_IID(IID_ID2DRMPickPrivate, ID2DRMPickPrivate)
 		COM_INTERFACE_ENTRY(ISupportErrorInfo)
 	END_COM_MAP()
 

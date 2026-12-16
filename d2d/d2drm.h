@@ -15,7 +15,7 @@
 
 
 class ATL_NO_VTABLE CDirect2DRM :
-	public CComDualImpl<ID2DRMPrivate, &IID_IDirect2DRM, &LIBID_D2DLib>,
+	public IDispatchImpl<ID2DRMPrivate, &IID_IDirect2DRM, &LIBID_D2DLib>,
 	public ISupportErrorInfo,
 	public IObjectSafetyImpl<CDirect2DRM, INTERFACESAFE_FOR_UNTRUSTED_CALLER>,
 	public CComObjectRoot,
@@ -28,7 +28,7 @@ public:
 	BEGIN_COM_MAP(CDirect2DRM)
 		COM_INTERFACE_ENTRY(IDispatch)
 		COM_INTERFACE_ENTRY(IDirect2DRM)
-		COM_INTERFACE_ENTRY(ID2DRMPrivate)
+		COM_INTERFACE_ENTRY_IID(IID_ID2DRMPrivate, ID2DRMPrivate)
 		COM_INTERFACE_ENTRY(ISupportErrorInfo)
 		COM_INTERFACE_ENTRY(IObjectSafety)
 	END_COM_MAP()

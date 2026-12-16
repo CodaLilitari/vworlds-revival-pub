@@ -33,7 +33,7 @@ if %ERRORLEVEL% NEQ 0 (
 echo   Build OK
 
 echo [3/6] Registering DLLs...
-for %%d in (vwsystem vwmm vwfound vwprops vwstudio vwrendvw objexplr uictrl) do (
+for %%d in (vwsystem d2d vwmm vwfound vwprops vwstudio vwrendvw objexplr uictrl) do (
     %REGSVR% /s /c "%BUILD%\%%d.dll"
 )
 echo   Done
