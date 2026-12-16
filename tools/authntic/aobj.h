@@ -17,6 +17,7 @@
 #include "resource.h"       // main symbols
 #include <propbase.h>
 #include "authobj.h"
+static_assert(sizeof(SECHANDLE) == sizeof(SecHandle), "SECHANDLE must match SSPI SecHandle size");
 
 EXTERN_C const CLSID CLSID_Authentication;
 
