@@ -80,11 +80,17 @@ Twenty-six years after someone at Microsoft Research wrote the joint system and 
 ### Build
 
 ```bash
-# Configure (must be Win32/x86 — code casts pointers to long)
+# Classic 32-bit (Win32/x86) build using legacy Microsoft d3drm.dll (default)
 cmake -B build -G "Visual Studio 17 2022" -A Win32 -DVWORLDS_BUILD_GRAPHICS=ON
+cmake --build build --config Release
 
-# Build all targets
-cmake --build build --config Debug
+# 32-bit build opting into the clean-room SDL3-backed d3drm.dll facade
+cmake -B build-sdl3 -G "Visual Studio 17 2022" -A Win32 -DVWORLDS_BUILD_GRAPHICS=ON -DVWORLDS_D3DRM_BACKEND=sdl3
+cmake --build build-sdl3 --config Release
+
+# 64-bit (x64) build (defaults to the clean-room 64-bit SDL3 d3drm.dll facade)
+cmake -B build-x64 -G "Visual Studio 17 2022" -A x64 -DVWORLDS_BUILD_GRAPHICS=ON
+cmake --build build-x64 --config Release
 
 # Or individual targets
 cmake --build build --target vwsystem --config Debug    # Core platform DLL
@@ -92,6 +98,8 @@ cmake --build build --target vwmm --config Debug        # Graphics/multimedia
 cmake --build build --target renderhost --config Debug  # 3D render client
 cmake --build build --target serverV2 --config Debug    # Server
 ```
+
+With the SDL3 `d3drm.dll` backend, set `VWORLDS_RENDER_MODE=modern` for SDL3 GPU rendering (default `classic` keeps the original D3DRM look).
 
 ### Build Outputs
 
@@ -160,8 +168,8 @@ scripts/                Build, launch, and test automation
 
 ## Key Design Decisions
 
-- **x86 only** — code casts pointers to `long`; 64-bit would require extensive changes
-- **App-local d3drm.dll** — legacy Direct3D Retained Mode runtime bundled in `third_party/`, deployed alongside binaries
+- **Win32 (classic) and x64 (modernized)** — classic Win32 stays buildable with Microsoft's legacy `d3drm.dll`; x64 builds cleanly with zero `C4311`/`C4312`/`C4302` warnings alongside the 64-bit SDL3 `d3drm.dll` façade (`d3drm_sdl3/`)
+- **App-local d3drm.dll** — Win32 defaults to the legacy Direct3D Retained Mode runtime in `third_party/`; `-DVWORLDS_D3DRM_BACKEND=sdl3` (default on x64, opt-in on Win32) builds and deploys our clean-room SDL3-backed `d3drm.dll` alongside binaries
 - **COM/ATL architecture** — all objects are COM components, methods registered on exemplars, properties replicate across clients
 - **Headless world creation** — `cscript.exe` with VBScript creates worlds via `CreateObject("VWSYSTEM.Client.1")`
 
