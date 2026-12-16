@@ -3658,7 +3658,7 @@ STDMETHODIMP CMultimediaExemplarObject::HandleStopAnimationWithRequest(BSTR bstr
 
 	if (strPropertyName.CompareNoCase(strFile)!=0) 
 	{
-		_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+		_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 		bstrInterpName = buff;
 		bstrInterpName.Append(bstrPropertyName);
 
@@ -3695,7 +3695,7 @@ STDMETHODIMP CMultimediaExemplarObject::HandleStopAnimationWithRequest(BSTR bstr
 			return S_OK;
 		}
 		pAnimationSet->GetName(&dwSize, szAnimName);
-		_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+		_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 		bstrInterpName = buff;
 		bstrInterpName.Append(szAnimName);
 		if (FAILED(hr = m_pWorld->FireUIEvent(NULL,bstrDeleteInterp,CComVariant(bstrInterpName))))
@@ -4828,7 +4828,7 @@ STDMETHODIMP CMultimediaExemplarObject::HandleStartAnimation(BSTR bstrPropertyNa
 		if (FAILED(hr = pPathMap->get_IsEmpty(&bIsEmpty)))
 			goto ERROR_ENCOUNTERED;
 
-		_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+		_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 		bstrInterpName = buff;
 		bstrInterpName.Append(bstrPropertyName);
 
@@ -4896,7 +4896,7 @@ STDMETHODIMP CMultimediaExemplarObject::HandleStopAnimation(BSTR bstrPropertyNam
 
 	if (strPropertyName.CompareNoCase(strFile)!=0) 
 	{
-		_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+		_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 		bstrInterpName = buff;
 		bstrInterpName.Append(bstrPropertyName);
 
@@ -4936,7 +4936,7 @@ STDMETHODIMP CMultimediaExemplarObject::HandleStopAnimation(BSTR bstrPropertyNam
 			return S_OK;
 		}
 		pAnimationSet->GetName(&dwSize, szAnimName);
-		_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+		_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 		bstrInterpName = buff;
 		bstrInterpName.Append(szAnimName);
 		if (FAILED(hr = m_pWorld->FireUIEvent(NULL,bstrDeleteInterp,CComVariant(bstrInterpName))))
@@ -4999,7 +4999,7 @@ STDMETHODIMP CMultimediaExemplarObject::HandleSetAnimationIndex(BSTR bstrPropert
 	}
 	if (strPropertyName.CompareNoCase(strFile)!=0) 
 	{
-		_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+		_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 		bstrInterpName = buff;
 		bstrInterpName.Append(bstrPropertyName);
 
@@ -5057,7 +5057,7 @@ STDMETHODIMP CMultimediaExemplarObject::HandleSetAnimationIndex(BSTR bstrPropert
 		//this will allow the file to pesist its current position for clients
 		pAnimationSet->SetTime(fIndex);
 
-		_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+		_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 		bstrInterpName = buff;
 		bstrInterpName.Append(szAnimName);
 
@@ -5158,7 +5158,7 @@ STDMETHODIMP CMultimediaExemplarObject::StartFileAnimation(float fTimeScale, flo
 	char								buff[50];
 
 	//Create the unique name for the animation
-	_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+	_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 	bstrInterpName = buff;
 
 	//validate duration and range values by searching for highest key value throughout the set
@@ -5315,7 +5315,7 @@ STDMETHODIMP CMultimediaExemplarObject::StartPositionPathAnimation(IPropertyMap*
 	static CComBSTR						bstrAddInterp("AddAnimation");
 
 	//Create the unique name for the animation
-	_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+	_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 	bstrInterpName = buff;
 	bstrInterpName.Append("Position");
 	
@@ -5535,7 +5535,7 @@ STDMETHODIMP CMultimediaExemplarObject::StartDirectionPathAnimation(IPropertyMap
 	static CComBSTR						bstrAddInterp("AddAnimation");
 
 	//Create the unique name for the animation
-	_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+	_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 	bstrInterpName = buff;
 	bstrInterpName.Append("Direction");
 	
@@ -5758,7 +5758,7 @@ STDMETHODIMP CMultimediaExemplarObject::StartUpPathAnimation(IPropertyMap* pPath
 	static CComBSTR						bstrSystemTime("SystemTime");
 
 	//Create the unique name for the animation
-	_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+	_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 	bstrInterpName = buff;
 	bstrInterpName.Append("Up");
 	
@@ -5990,7 +5990,7 @@ STDMETHODIMP CMultimediaExemplarObject::StartScalePathAnimation(IPropertyMap* pP
 	CString								strMethodName(bstrName);
 
 	//Create the unique name for the animation
-	_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+	_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 	bstrInterpName = buff;
 	bstrInterpName.Append("Scale");
 	
@@ -6215,7 +6215,7 @@ STDMETHODIMP CMultimediaExemplarObject::StartLightPropertyPathAnimation(long lPr
 	static CComBSTR						bstrAddInterp("AddAnimation");
 
 	//Create the unique name for the animation
-	_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+	_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 	bstrInterpName = buff;
 	bstrInterpName.Append("LightColor");
 	
@@ -8379,7 +8379,7 @@ STDMETHODIMP CMultimediaExemplarObject::RecoverAnimation(BSTR bstrPropertyName, 
 			DWORD					dwSize = 256;
 			//CComPtr<IDirect3DRMAnimationSet2> pAnimationSet;
 
-			_ui64toa_s((unsigned __int64)(ULONG_PTR)pThis, buff, sizeof(buff), 16);
+			_ui64toa_s((unsigned __int64)(ULONG_PTR)(void*)pThis, buff, sizeof(buff), 16);
 			bstrInterpName = buff;
 			bstrInterpName.Append(bstrPropertyName);
 

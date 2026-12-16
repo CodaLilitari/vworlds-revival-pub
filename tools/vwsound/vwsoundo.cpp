@@ -9,6 +9,7 @@
 #include <mmsystem.h>
 #include <inetfile.h>
 #include "VWSoundO.h"
+#include "utils.h"
 
 EXTERN_C const CLSID CLSID_Sound3DBuffer;
 EXTERN_C const CLSID CLSID_SoundBuffer;
