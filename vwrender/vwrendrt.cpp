@@ -96,7 +96,7 @@ STDMETHODIMP CVWRenderRoot::HandleActivate(WPARAM wParam)
 
 	EnterCriticalSection(&m_CS);
 
-	if (FAILED(hRes = m_pVWRender2D->HandleActivate(wParam)))
+	if (m_pVWRender2D && FAILED(hRes = m_pVWRender2D->HandleActivate(wParam)))
 		goto ERROR_ENCOUNTERED;
 	if (FAILED(hRes = m_pVWRender3D->HandleActivate(wParam)))
 		goto ERROR_ENCOUNTERED;
@@ -130,7 +130,7 @@ STDMETHODIMP CVWRenderRoot::HandlePaint(HDC hDC)
 	if (m_iCurrentCX < rectWnd.Width()  || m_iCurrentCY < rectWnd.Height())
 		CDC::FromHandle(hDC)->FillSolidRect(rectWnd,m_crBackgroundColor);
 
-	if (m_bUseBackBuffer || !m_bUseHWAcceleration)
+	if ((m_bUseBackBuffer || !m_bUseHWAcceleration) && m_pVWRender2D)
 	{
 		if (FAILED(hr = m_pVWRender2D->HandlePaint(hDC)))
 			goto ERROR_ENCOUNTERED;
@@ -158,7 +158,7 @@ STDMETHODIMP CVWRenderRoot::Init(HWND hWnd, LPDIRECTDRAW pdd, LPDIRECT3DRM pd3dr
 	m_pDD = pdd;
 	m_pDD->AddRef();
 	m_pD2DRM = pd2drm;
-	m_pD2DRM->AddRef();
+	SAFEADDREF(m_pD2DRM);
 
 	m_hWnd = hWnd;
 
@@ -180,18 +180,22 @@ STDMETHODIMP CVWRenderRoot::Init(HWND hWnd, LPDIRECTDRAW pdd, LPDIRECT3DRM pd3dr
 		goto e_Init;
 
 	//
-	// create the 2d renderer
+	// create the 2d renderer (optional if Direct2DRM is unavailable)
 	//
-	if (FAILED(hr = CLSIDFromProgID(CComBSTR("VWSYSTEM.Render2D.1"), &clsidVWRender2D)) ||
-		FAILED(hr = CoCreateInstance(clsidVWRender2D, 
-								NULL,
-								CLSCTX_INPROC_SERVER,
-								IID_IVWRender2D,
-								(void **)&m_pVWRender2D)) ||
-		FAILED(hr = m_pVWRender2D->Init(hWnd, pd2drm)))
+	if (pd2drm)
 	{
-		ASSERT(FALSE);
-		goto e_Init;
+		if (FAILED(hr = CLSIDFromProgID(CComBSTR("VWSYSTEM.Render2D.1"), &clsidVWRender2D)) ||
+			FAILED(hr = CoCreateInstance(clsidVWRender2D, 
+									NULL,
+									CLSCTX_INPROC_SERVER,
+									IID_IVWRender2D,
+									(void **)&m_pVWRender2D)) ||
+			FAILED(hr = m_pVWRender2D->Init(hWnd, pd2drm)))
+		{
+			TRACE("CVWRenderRoot::Init: Render2D init failed (0x%08lx); continuing in 3D-only mode\n", hr);
+			MMRELEASE(m_pVWRender2D);
+			hr = S_OK;
+		}
 	}
 
 	//
@@ -280,7 +284,7 @@ STDMETHODIMP CVWRenderRoot::Render()
 	if (FAILED(hr = m_pVWRender3D->Clear()))
 		goto e_Render;
 
-	if (m_bUseBackBuffer || !m_bUseHWAcceleration)
+	if ((m_bUseBackBuffer || !m_bUseHWAcceleration) && m_pVWRender2D)
 	{
 		if (m_bFPSEnabled)
 			dw2DClearTime = GetTickCount();	
@@ -301,7 +305,7 @@ STDMETHODIMP CVWRenderRoot::Render()
 	if (m_bFPSEnabled)
 		dw3DRenderTime = GetTickCount() - dw3DRenderTime;	
 
-	if ((m_bUseBackBuffer || !m_bUseHWAcceleration) && m_bOverlayEnabled)
+	if ((m_bUseBackBuffer || !m_bUseHWAcceleration) && m_bOverlayEnabled && m_pVWRender2D)
 	{
 		if (m_bFPSEnabled)
 			dw2DRenderTime = GetTickCount();	
@@ -334,11 +338,12 @@ STDMETHODIMP CVWRenderRoot::Update()
 	if (m_bFPSEnabled)
 		dwBltTime = GetTickCount();
 
-	if (GetWindowRect(m_hWnd, &rectWnd) == NULL)
+	if (!GetClientRect(m_hWnd, &rectWnd))
 	{
 		ASSERT(FALSE);
 		goto e_Update;
 	}
+	MapWindowPoints(m_hWnd, NULL, (LPPOINT)&rectWnd, 2);
 
 	if (m_pddsFrontBuffer && m_pddsFrontBuffer->IsLost() == DDERR_SURFACELOST)
 	{
@@ -423,7 +428,7 @@ STDMETHODIMP CVWRenderRoot::HitTest(VARIANT varHitParams, VARIANT_BOOL vbReturnA
 	if (!m_pVWRender3D)
 		return E_NOTINITIALIZED;
 
-	if (m_bUseBackBuffer || !m_bUseHWAcceleration)
+	if ((m_bUseBackBuffer || !m_bUseHWAcceleration) && m_pVWRender2D)
 	{
 		if (FAILED(hr = m_pVWRender2D->HitTest(varHitParams, vbReturnAllPicked, pvarHitResult)))
 			return hr;
@@ -451,7 +456,8 @@ STDMETHODIMP CVWRenderRoot::put_FastMode(VARIANT_BOOL bFastMode)
 		// render in non-fast mode, and then Blt as fastmode
 		EnterCriticalSection(&m_CS);
 		m_bFastMode = bFastMode;
-		if (FAILED(hr = m_pVWRender2D->SetFastMode(bFastMode)) ||
+		hr = S_OK;
+		if ((m_pVWRender2D && FAILED(hr = m_pVWRender2D->SetFastMode(bFastMode))) ||
 			FAILED(hr = m_pVWRender3D->SetFastMode(bFastMode)))
 			TRACE(CString(D3DRMErrorToString(hr))+ CString("\n"));
 		LeaveCriticalSection(&m_CS);
@@ -501,7 +507,7 @@ STDMETHODIMP CVWRenderRoot::put_ColorModel(int d3drmColorModel)
 		m_pVWRender3D->put_ColorModel(d3drmColorModel);
 		if (!m_bUseHWAcceleration)
 		{
-			GetWindowRect(m_hWnd, &rectWnd);
+			GetClientRect(m_hWnd, &rectWnd);
 			return HandleSizeInternal(rectWnd.Width(), rectWnd.Height(), m_bUseHWAcceleration, VARIANT_TRUE);
 		}
 	}
@@ -519,7 +525,7 @@ STDMETHODIMP CVWRenderRoot::put_UseHWAcceleration(VARIANT_BOOL bUseHWAcceleratio
 	// This really just sets up a back buffer if necessary.
 	if (m_pVWRender3D)
 	{
-		GetWindowRect(m_hWnd, &rectWnd);
+		GetClientRect(m_hWnd, &rectWnd);
 		if (FAILED(hr = HandleSizeInternal(rectWnd.Width(), rectWnd.Height(), bUseHWAcceleration, VARIANT_TRUE)))
 			return hr;
 	}
@@ -548,7 +554,7 @@ STDMETHODIMP CVWRenderRoot::put_UseBackBuffer(VARIANT_BOOL bUseBackBuffer)
 	// This really just sets up a back buffer if necessary.
 	if (m_pVWRender3D)
 	{
-		GetWindowRect(m_hWnd, &rectWnd);
+		GetClientRect(m_hWnd, &rectWnd);
 		if (FAILED(hr = HandleSizeInternal(rectWnd.Width(), rectWnd.Height(), m_bUseHWAcceleration, VARIANT_TRUE)))
 			return hr;
 	}
@@ -595,7 +601,7 @@ STDMETHODIMP CVWRenderRoot::RebuildDevice()
 
 	if (m_pVWRender3D)
 	{
-		GetWindowRect(m_hWnd, &rectWnd);
+		GetClientRect(m_hWnd, &rectWnd);
 		hr = HandleSizeInternal(rectWnd.Width(), rectWnd.Height(), m_bUseHWAcceleration, VARIANT_TRUE);
 	}
 	return hr;
@@ -615,12 +621,12 @@ HRESULT CVWRenderRoot::HandleSizeInternal(int cx, int cy, VARIANT_BOOL bUseHWAcc
 	if (bRebuild3DDevice)
 	{
 		m_pVWRender3D->ReleaseDevice();
-		if (m_pddsBackBuffer)
+		if (m_pddsBackBuffer && m_pVWRender2D)
 			m_pVWRender2D->ReleaseDevice();
 
 		SAFERELEASE(m_pddsBackBuffer);
 	}
-	else if (m_pddsBackBuffer)
+	else if (m_pddsBackBuffer && m_pVWRender2D)
 		m_pVWRender2D->ReleaseDevice();
 
 	if (bRebuild3DDevice)
@@ -652,7 +658,7 @@ HRESULT CVWRenderRoot::HandleSizeInternal(int cx, int cy, VARIANT_BOOL bUseHWAcc
 		goto ERROR_ENCOUNTERED;
 	}
 	
-	if (m_bUseBackBuffer || !bUseHWAcceleration)
+	if ((m_bUseBackBuffer || !bUseHWAcceleration) && m_pVWRender2D)
 	{
 		if (FAILED(hRes = m_pVWRender2D->HandleSize(m_pddsBackBuffer)))
 			goto ERROR_ENCOUNTERED;
@@ -715,7 +721,7 @@ STDMETHODIMP CVWRenderRoot::put_Scene(IVWFrame *pvwfScene)
 	{
 		m_pvwfScene->AddRef();
 
-		if (m_bUseBackBuffer || !m_bUseHWAcceleration)
+		if ((m_bUseBackBuffer || !m_bUseHWAcceleration) && m_pVWRender2D)
 		{
 			if (FAILED(hr = m_pvwfScene->get_Frame2D(&pd2drmf)))
 			{
@@ -743,7 +749,7 @@ STDMETHODIMP CVWRenderRoot::put_Scene(IVWFrame *pvwfScene)
 	}
 	else
 	{
-		if (m_bUseBackBuffer || !m_bUseHWAcceleration)
+		if ((m_bUseBackBuffer || !m_bUseHWAcceleration) && m_pVWRender2D)
 		{
 			if (FAILED(hr = m_pVWRender2D->put_Scene(NULL)))
 			{
@@ -787,7 +793,7 @@ STDMETHODIMP CVWRenderRoot::SetBackgroundColor(BYTE r, BYTE g, BYTE b)
 
 	EnterCriticalSection(&m_CS);
 
-	if (m_bUseBackBuffer || !m_bUseHWAcceleration)
+	if ((m_bUseBackBuffer || !m_bUseHWAcceleration) && m_pVWRender2D)
 	{
 		if (FAILED(hr = m_pVWRender2D->SetBackgroundColor(r, g, b)))
 			goto ERROR_ENCOUNTERED;
@@ -823,14 +829,14 @@ STDMETHODIMP CVWRenderRoot::get_VWRender2D(IVWRender2D **ppVWRender2D)
 
 STDMETHODIMP CVWRenderRoot::get_Camera(IVWFrame **ppvwfCamera)
 {
-	HRESULT hr;
+	HRESULT hr = S_OK;
 	IDirect3DRMFrame *pd3drmf = NULL;
 	IDirect2DRMFrame *pd2drmf = NULL;
 
 	if (!m_pVWRender3D)
 		return E_NOTINITIALIZED;
 
-	if (m_bUseBackBuffer || !m_bUseHWAcceleration)
+	if ((m_bUseBackBuffer || !m_bUseHWAcceleration) && m_pVWRender2D)
 	{
 		if (FAILED(hr = m_pVWRender2D->get_Camera(&pd2drmf)))
 			goto e_get_Camera;

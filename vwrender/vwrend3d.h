@@ -17,9 +17,11 @@ typedef struct _D3DDeviceInfo
 {
 	BOOL		  bFindHWDevice;
 	D3DCOLORMODEL cm;
-	LPGUID        lpHWGuid;
+	GUID          HWGuid;
+	BOOL          bHasHWGuid;
 	D3DDEVICEDESC HWDeviceDesc;
-	LPGUID        lpSWGuid;
+	GUID          SWGuid;
+	BOOL          bHasSWGuid;
 	D3DDEVICEDESC SWDeviceDesc;
 } D3DDeviceInfo;
 

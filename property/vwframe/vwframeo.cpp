@@ -378,7 +378,7 @@ STDMETHODIMP CVWFrameObject::AddChild(IVWFrame *pvwfChild)
 			}
 		}
 	}
-	else if (pd2drmfChild || m_pd2drmf)
+	else if ((pd2drmfChild || m_pd2drmf) && m_pDirect2DRM)
 	{
 		if (!m_pd2drmf)
 		{
@@ -2105,9 +2105,8 @@ STDMETHODIMP CVWFrameObject::put_World(IWorld* pworld)
 
 	if (!m_pDirect2DRM)
 	{
-		if (FAILED(m_pWorld->get_Tool(bstrDirect2DRM, (IUnknown**)&m_pDirect2DRM)))
-			goto EXIT_FAIL;
-
+		// Direct2DRM is optional; allow 3D frames and Animator to initialize if unavailable.
+		m_pWorld->get_Tool(bstrDirect2DRM, (IUnknown**)&m_pDirect2DRM);
 	}
 
 	if (!m_pVWAnimator)
@@ -3255,6 +3254,8 @@ STDMETHODIMP CVWFrameObject::SetMeshTextureFromURL(long nMeshIndex, BSTR bstrTex
 			return hr;
 		if (FAILED(hr = pINetFile->GetFileEx(bstrTexture, VARIANT_TRUE, &bstrFinalURL.m_str, &bstrFinalPath.m_str)))
 			return hr;
+		if (!m_pDirect2DRM)
+			return E_FAIL;
 		if (FAILED(hr = m_pDirect2DRM->CreateImageFromImageFile(bstrFinalPath, 0, &pImage)))
 			return hr;
 		if (FAILED(hr = pImage->GetD3DTexture(m_pDirect3DRM, &pTexture)))
@@ -3372,6 +3373,8 @@ STDMETHODIMP CVWFrameObject::CreateDecalFromURL(BSTR bstrTexture)
 		return hr;
 	if (FAILED(hr = pINetFile->GetFileEx(bstrTexture, VARIANT_TRUE, &bstrFinalURL.m_str, &bstrFinalPath.m_str)))
 		return hr;
+	if (!m_pDirect2DRM)
+		return E_FAIL;
 	if (FAILED(hr = m_pDirect2DRM->CreateImageFromImageFile(bstrFinalPath, 0, &pImage)))
 		return hr;
 	if (FAILED(hr = pImage->GetD3DTexture(m_pDirect3DRM, &pTexture)))
