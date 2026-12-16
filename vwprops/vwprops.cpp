@@ -99,7 +99,11 @@ STDAPI DllRegisterServer(void)
 		RegisterCLSIDInCategory(CLSID_Sound, CATID_VWObjectProperty);
 	}
 
-	hr = _Module.RegisterServer(TRUE);
+	// vwprops carries no type library of its own: its classes declare
+	// LIBID_VWMMLib (registered by vwmm.dll), so RegisterServer(TRUE)
+	// would try to register a TYPELIB resource this DLL does not have
+	// and fail after the classes are written (regsvr32 exit code 5).
+	hr = _Module.RegisterServer(FALSE);
 	return hr;
 }
 
@@ -109,6 +113,6 @@ STDAPI DllUnregisterServer(void)
 	// UnRegisterCLSIDInCategory(CLSID_Boundary, CATID_VWObjectProperty); // deferred
 	UnRegisterCLSIDInCategory(CLSID_Sound, CATID_VWObjectProperty);
 
-	HRESULT hr = _Module.UnregisterServer(TRUE);
+	HRESULT hr = _Module.UnregisterServer(FALSE);
 	return hr;
 }

@@ -758,6 +758,7 @@ add_library(vwprops SHARED
     # Category helpers from vwcommon
     vwcommon/Cathelp.cpp
     vwprops/vwprops.def
+    vwprops/vwprops.rc
 )
 
 add_dependencies(vwprops vworlds_midl)

@@ -1,0 +1,28 @@
+// vwprops.rc : resources for vwprops.dll.
+//
+// vwprops.cpp registers with RegisterServer(FALSE) because the type
+// library for these classes (LIBID_VWMMLib) is owned by vwmm.dll, so
+// this file deliberately has no TYPELIB resource. It exists so the
+// DECLARE_REGISTRY / DECLARE_OBJECTPROPERTY string ids in resource.h
+// resolve to real strings; without a STRINGTABLE ATL wrote empty
+// class descriptions. Wording matches vwmm/vwmm.rc for the same ids.
+
+#include "resource.h"
+#include "afxres.h"
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+#pragma code_page(1252)
+
+STRINGTABLE DISCARDABLE
+BEGIN
+    IDS_VECTOR_DESC                 "Vector Class"
+    IDS_VECTOR_TYPE                 "Vector"
+    IDS_SOUND_DESC                  "Sound Class"
+    IDS_SOUND_TYPE                  "Sound"
+    IDS_VWPICKDATAOBJECT_DESC       "Pick Data Class"
+    IDS_VWPICKDATAOBJECT_TYPE       "PickData"
+    IDS_VWACCESSORYDATAOBJECT_DESC  "Accessory Data Class"
+    IDS_VWACCESSORYDATAOBJECT_TYPE  "Accessory Data"
+    IDS_VWINTERSECTDATAOBJECT_DESC  "Intersect Data Class"
+    IDS_VWINTERSECTDATAOBJECT_TYPE  "IntersectData"
+END
