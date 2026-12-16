@@ -120,7 +120,36 @@ jobs:
           python tools/fuzz/test_wdbtest_hostile.py .\build\Release\wdbtest.exe
           if ($LASTEXITCODE -ne 0) { throw "x64 wdbtest hostile corpus failed" }
 
-      - name: Upload binaries
+      - name: Stage and verify portable zip (and x64 NSIS installer)
+        if: matrix.config == 'Release'
+        shell: pwsh
+        run: |
+          $variant = if ("${{ matrix.arch }}" -eq "x64") { "x64-sdl3" } else { "win32-classic" }
+          $archTag = if ("${{ matrix.arch }}" -eq "x64") { "x64" } else { "x86" }
+          $zipPath = "dist/VWorlds-$variant.zip"
+          python scripts/dist/stage_release.py `
+            --build-dir build/Release `
+            --variant $variant `
+            --out-dir dist/stage `
+            --zip $zipPath `
+            --version "ci-${{ github.sha }}"
+          if ($LASTEXITCODE -ne 0) { throw "stage_release.py failed for $variant" }
+          if ("${{ matrix.arch }}" -eq "x64") {
+            $makensis = (Get-Command makensis.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+            if (-not $makensis -and (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+              $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+            }
+            if (-not $makensis) {
+              choco install nsis -y --no-progress
+              $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+            }
+            $stageAbs = (Resolve-Path "dist/stage").Path
+            $outAbs = Join-Path (Resolve-Path "dist").Path "VWorlds-Setup-$variant.exe"
+            & $makensis "/DVERSION=ci" "/DVARIANT=$variant" "/DARCH=$archTag" "/DSTAGE_DIR=$stageAbs" "/DOUT_FILE=$outAbs" "scripts\dist\vworlds.nsi"
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $outAbs)) { throw "NSIS installer build failed for $variant" }
+          }
+
+      - name: Upload binaries & portable package
         if: matrix.config == 'Release'
         uses: actions/upload-artifact@v7
         with:
@@ -128,6 +157,8 @@ jobs:
           path: |
             build/Release/*.dll
             build/Release/*.exe
+            dist/VWorlds-*.zip
+            dist/VWorlds-Setup-*.exe
 
   d3drm-sdl3:
     name: d3drm_sdl3 (${{ matrix.arch }} Release)
@@ -211,13 +242,25 @@ jobs:
         working-directory: build-sdl3/Release
         run: ..\d3drm_sdl3\Release\d3drm_sdl3_probe.exe
 
-      - name: Upload VWorlds SDL3 binaries
+      - name: Stage and verify Win32+SDL3 portable zip
+        shell: pwsh
+        run: |
+          python scripts/dist/stage_release.py `
+            --build-dir build-sdl3/Release `
+            --variant win32-sdl3 `
+            --out-dir dist/stage `
+            --zip dist/VWorlds-win32-sdl3.zip `
+            --version "ci-${{ github.sha }}"
+          if ($LASTEXITCODE -ne 0) { throw "stage_release.py failed for win32-sdl3" }
+
+      - name: Upload VWorlds SDL3 binaries & portable package
         uses: actions/upload-artifact@v7
         with:
           name: vworlds-sdl3-win32-release
           path: |
             build-sdl3/Release/*.dll
             build-sdl3/Release/*.exe
+            dist/VWorlds-win32-sdl3.zip
 
   fuzz-regression:
     name: Fuzz Regression (Linux Clang ASan+UBSan)
@@ -253,6 +296,9 @@ jobs:
 
       - name: Run scripts/py/tests (Python WSH replacements)
         run: python3 -m unittest discover -s scripts/py/tests -v
+
+      - name: Run scripts/dist/test_stage_release.py (portable zip staging checks)
+        run: python3 -m unittest discover -s scripts/dist -p 'test_*.py' -v
 
       - name: Run WebView2 client JS + C++ JSON-RPC schema tests
         run: |
