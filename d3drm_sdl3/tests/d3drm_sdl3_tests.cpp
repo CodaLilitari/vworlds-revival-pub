@@ -1,0 +1,764 @@
+#include "d3drm_abi.h"
+#include "d3drm_internal.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+int g_passed = 0;
+int g_failed = 0;
+
+#define CHECK(cond, msg) do { \
+    if (cond) { \
+        ++g_passed; \
+    } else { \
+        ++g_failed; \
+        std::fprintf(stderr, "[FAIL] %s:%d: %s\n", __FILE__, __LINE__, (msg)); \
+    } \
+} while (0)
+
+#define CHECK_HR(hr, msg) CHECK(SUCCEEDED(hr), msg)
+
+constexpr float kPi = 3.1415926535f;
+
+bool Near(float a, float b, float eps = 1e-3f) {
+    return std::fabs(a - b) <= eps;
+}
+
+void GetPixelRGB(const uint32_t* rgba, uint32_t w, uint32_t x, uint32_t y, uint8_t& r, uint8_t& g, uint8_t& b) {
+    uint32_t p = rgba[static_cast<size_t>(y) * w + x];
+    r = static_cast<uint8_t>(p & 0xFFu);
+    g = static_cast<uint8_t>((p >> 8) & 0xFFu);
+    b = static_cast<uint8_t>((p >> 16) & 0xFFu);
+}
+
+// =============================================================================
+// Test 1: COM QI, AddRef/Release, Identity, AppData (64-bit DWORD_PTR), Vtable slots
+// =============================================================================
+void TestComAndVtableSlots() {
+    std::printf("--- Test 1: COM ABI, vtable slots [0..4], identity, DWORD_PTR AppData ---\n");
+    LPDIRECT3DRM rm = nullptr;
+    CHECK_HR(Direct3DRMCreate(&rm), "Direct3DRMCreate");
+    CHECK(rm != nullptr, "rm non-null");
+
+    // Exact d3drm_probe/main.cpp raw vtable check: vtbl[1] AddRef, vtbl[2] Release, vtbl[4] CreateFrame!
+    using AddRefFn = ULONG (STDMETHODCALLTYPE*)(void*);
+    using ReleaseFn = ULONG (STDMETHODCALLTYPE*)(void*);
+    using CreateFrameFn = HRESULT (STDMETHODCALLTYPE*)(void*, LPDIRECT3DRMFRAME, LPDIRECT3DRMFRAME*);
+    void** vtbl = *reinterpret_cast<void***>(rm);
+    ULONG r1 = reinterpret_cast<AddRefFn>(vtbl[1])(rm);
+    CHECK(r1 == 2, "raw vtbl[1] AddRef returns 2");
+    ULONG r2 = reinterpret_cast<ReleaseFn>(vtbl[2])(rm);
+    CHECK(r2 == 1, "raw vtbl[2] Release returns 1");
+
+    LPDIRECT3DRMFRAME rawFrame = nullptr;
+    HRESULT hrCF = reinterpret_cast<CreateFrameFn>(vtbl[4])(rm, nullptr, &rawFrame);
+    CHECK_HR(hrCF, "raw vtbl[4] CreateFrame succeeds");
+    CHECK(rawFrame != nullptr, "raw vtbl[4] CreateFrame produced frame");
+
+    // QI between IDirect3DRM, IDirect3DRM2, IDirect3DRM3
+    LPDIRECT3DRM2 rm2 = nullptr;
+    LPDIRECT3DRM3 rm3 = nullptr;
+    CHECK_HR(rm->QueryInterface(D3DRM_IID_IDirect3DRM2, reinterpret_cast<void**>(&rm2)), "QI IDirect3DRM2");
+    CHECK_HR(rm->QueryInterface(D3DRM_IID_IDirect3DRM3, reinterpret_cast<void**>(&rm3)), "QI IDirect3DRM3");
+    CHECK(rm2 != nullptr && rm3 != nullptr, "rm2 and rm3 non-null");
+
+    // COM identity on Frame3 tear-off (required by V-Worlds D3DFrameCopy!)
+    LPDIRECT3DRMFRAME3 f3a = nullptr, f3b = nullptr;
+    CHECK_HR(rawFrame->QueryInterface(D3DRM_IID_IDirect3DRMFrame3, reinterpret_cast<void**>(&f3a)), "Frame QI Frame3 #1");
+    CHECK_HR(rawFrame->QueryInterface(D3DRM_IID_IDirect3DRMFrame3, reinterpret_cast<void**>(&f3b)), "Frame QI Frame3 #2");
+    CHECK(f3a == f3b, "Frame3 COM identity stable");
+    f3a->Release();
+    f3b->Release();
+
+    // Full pointer-width DWORD_PTR AppData round-trip (Lane D x64 requirement!)
+    int sentinel = 42;
+    DWORD_PTR ptrVal = reinterpret_cast<DWORD_PTR>(&sentinel);
+    CHECK_HR(rawFrame->SetAppData(ptrVal), "SetAppData(DWORD_PTR)");
+    CHECK(rawFrame->GetAppData() == ptrVal, "GetAppData preserves full pointer width");
+
+    // GetName / SetName contract (0 when unnamed, strlen+1 when named)
+    DWORD nameSz = 99;
+    CHECK_HR(rawFrame->GetName(&nameSz, nullptr), "GetName unnamed size");
+    CHECK(nameSz == 0, "unnamed GetName size == 0");
+    CHECK_HR(rawFrame->SetName("HeroFrame"), "SetName");
+    CHECK_HR(rawFrame->GetName(&nameSz, nullptr), "GetName named size");
+    CHECK(nameSz == 10, "named GetName size == strlen+1");
+    char nameBuf[32]{};
+    CHECK_HR(rawFrame->GetName(&nameSz, nameBuf), "GetName buffer");
+    CHECK(std::strcmp(nameBuf, "HeroFrame") == 0, "GetName string matches");
+
+    // GetNamedObject & EnumerateObjects (verify AddRef ownership)
+    LPDIRECT3DRMOBJECT found = nullptr;
+    CHECK_HR(rm->GetNamedObject("HeroFrame", &found), "GetNamedObject");
+    CHECK(found != nullptr, "GetNamedObject returned object");
+    if (found) found->Release();
+
+    int enumCount = 0;
+    auto enumCb = [](LPDIRECT3DRMOBJECT obj, LPVOID arg) {
+        auto* cnt = static_cast<int*>(arg);
+        ++(*cnt);
+        if (obj) obj->Release(); // V-Worlds vwgcacho.cpp releases every enumerated object!
+    };
+    CHECK_HR(rm->EnumerateObjects(+enumCb, &enumCount), "EnumerateObjects");
+    CHECK(enumCount >= 1, "EnumerateObjects visited created frame");
+
+    // DestroyCallback fires on final Release
+    bool destroyed = false;
+    auto destroyCb = [](LPDIRECT3DRMOBJECT, LPVOID arg) {
+        *static_cast<bool*>(arg) = true;
+    };
+    CHECK_HR(rawFrame->AddDestroyCallback(+destroyCb, &destroyed), "AddDestroyCallback");
+    rawFrame->Release();
+    CHECK(destroyed, "DestroyCallback fired upon final Release");
+
+    rm3->Release();
+    rm2->Release();
+    rm->Release();
+}
+
+// =============================================================================
+// Test 2: Exported Math & Color C API
+// =============================================================================
+void TestMathAndColor() {
+    std::printf("--- Test 2: Exported D3DRM math & color functions ---\n");
+    D3DCOLOR col = D3DRMCreateColorRGBA(1.0f, 0.5f, 0.25f, 0.75f);
+    CHECK(Near(D3DRMColorGetRed(col), 1.0f, 0.01f), "ColorGetRed");
+    CHECK(Near(D3DRMColorGetGreen(col), 0.5f, 0.01f), "ColorGetGreen");
+    CHECK(Near(D3DRMColorGetBlue(col), 0.25f, 0.01f), "ColorGetBlue");
+    CHECK(Near(D3DRMColorGetAlpha(col), 0.75f, 0.01f), "ColorGetAlpha");
+
+    D3DVECTOR a{ 1, 0, 0 }, b{ 0, 1, 0 }, c{};
+    D3DRMVectorCrossProduct(&c, &a, &b);
+    CHECK(Near(c.x, 0) && Near(c.y, 0) && Near(c.z, 1), "CrossProduct X x Y = Z");
+    CHECK(Near(D3DRMVectorDotProduct(&a, &b), 0.0f), "DotProduct orthogonal = 0");
+
+    D3DVECTOR rot{};
+    D3DVECTOR axisY{ 0, 1, 0 };
+    D3DRMVectorRotate(&rot, &a, &axisY, kPi * 0.5f);
+    CHECK(Near(D3DRMVectorModulus(&rot), 1.0f), "VectorRotate preserves length");
+
+    D3DRMQUATERNION q0, q1, qMid;
+    D3DRMQuaternionFromRotation(&q0, &axisY, 0.0f);
+    D3DRMQuaternionFromRotation(&q1, &axisY, kPi * 0.5f);
+    D3DRMQuaternionSlerp(&qMid, &q0, &q1, 0.5f);
+    D3DRMMATRIX4D mat;
+    D3DRMMatrixFromQuaternion(mat, &qMid);
+    CHECK(Near(mat[1][1], 1.0f), "QuaternionSlerp Y-axis matrix preserves Y");
+    CHECK(Near(mat[0][0], std::cos(kPi * 0.25f), 1e-2f), "QuaternionSlerp midpoint cos(45 deg)");
+}
+
+// =============================================================================
+// Helper: Build exact d3drm_probe/cube_main.cpp colored cube
+// =============================================================================
+HRESULT BuildProbeCube(LPDIRECT3DRM rm, LPDIRECT3DRMMESHBUILDER* outMesh) {
+    LPDIRECT3DRMMESHBUILDER mesh = nullptr;
+    HRESULT hr = rm->CreateMeshBuilder(&mesh);
+    if (FAILED(hr)) return hr;
+
+    auto addQuad = [&](D3DVECTOR a, D3DVECTOR b, D3DVECTOR c, D3DVECTOR d, float r, float g, float bl) -> HRESULT {
+        LPDIRECT3DRMFACE f = nullptr;
+        HRESULT rhr = rm->CreateFace(&f);
+        if (FAILED(rhr)) return rhr;
+        f->AddVertex(a.x, a.y, a.z);
+        f->AddVertex(b.x, b.y, b.z);
+        f->AddVertex(c.x, c.y, c.z);
+        f->AddVertex(d.x, d.y, d.z);
+        f->SetColorRGB(r, g, bl);
+        rhr = mesh->AddFace(f);
+        f->Release();
+        return rhr;
+    };
+
+    const D3DVECTOR p000{-1,-1,-1}, p001{-1,-1,1}, p010{-1,1,-1}, p011{-1,1,1};
+    const D3DVECTOR p100{ 1,-1,-1}, p101{ 1,-1,1}, p110{ 1,1,-1}, p111{ 1,1,1};
+    addQuad(p001, p101, p111, p011, 0.90f, 0.20f, 0.20f); // +Z red
+    addQuad(p100, p000, p010, p110, 0.20f, 0.90f, 0.20f); // -Z green
+    addQuad(p000, p001, p011, p010, 0.20f, 0.20f, 0.90f); // -X blue
+    addQuad(p101, p100, p110, p111, 0.90f, 0.90f, 0.20f); // +X yellow
+    addQuad(p010, p011, p111, p110, 0.20f, 0.90f, 0.90f); // +Y cyan
+    addQuad(p000, p100, p101, p001, 0.90f, 0.20f, 0.90f); // -Y magenta
+
+    *outMesh = mesh;
+    return D3DRM_OK;
+}
+
+// =============================================================================
+// Test 3: Cube scene render (Classic + Modern modes) + Viewport::Pick
+// =============================================================================
+void TestCubeRenderAndPick(const char* modeName) {
+    std::printf("--- Test 3 (%s mode): Cube render + rotation + Viewport::Pick ---\n", modeName);
+#if defined(_WIN32)
+    _putenv_s("VWORLDS_RENDER_MODE", modeName);
+#else
+    setenv("VWORLDS_RENDER_MODE", modeName, 1);
+#endif
+
+    LPDIRECT3DRM rm = nullptr;
+    CHECK_HR(Direct3DRMCreate(&rm), "Direct3DRMCreate");
+    LPDIRECT3DRMDEVICE dev = nullptr;
+    CHECK_HR(rm->CreateDevice(640, 480, &dev), "CreateDevice(640,480)");
+
+    LPDIRECT3DRMFRAME scene = nullptr, cam = nullptr, lightFrame = nullptr, cubeFrame = nullptr;
+    CHECK_HR(rm->CreateFrame(nullptr, &scene), "CreateFrame scene");
+    CHECK_HR(rm->CreateFrame(scene, &cam), "CreateFrame camera");
+    CHECK_HR(rm->CreateFrame(scene, &lightFrame), "CreateFrame light");
+    CHECK_HR(rm->CreateFrame(scene, &cubeFrame), "CreateFrame cube");
+
+    LPDIRECT3DRMLIGHT amb = nullptr, dir = nullptr;
+    CHECK_HR(rm->CreateLightRGB(D3DRMLIGHT_AMBIENT, 0.35f, 0.35f, 0.35f, &amb), "Create ambient");
+    CHECK_HR(rm->CreateLightRGB(D3DRMLIGHT_DIRECTIONAL, 0.80f, 0.80f, 0.80f, &dir), "Create directional");
+    scene->AddLight(amb);
+    lightFrame->AddLight(dir);
+
+    LPDIRECT3DRMMESHBUILDER cubeMesh = nullptr;
+    CHECK_HR(BuildProbeCube(rm, &cubeMesh), "BuildProbeCube");
+    cubeFrame->AddVisual(cubeMesh);
+
+    scene->SetSceneBackgroundRGB(0.08f, 0.08f, 0.16f);
+    cubeFrame->SetPosition(scene, 0.0f, 0.0f, 0.0f);
+    cam->SetPosition(scene, 0.0f, 0.0f, -8.0f);
+    cam->LookAt(cubeFrame, scene, D3DRMCONSTRAIN_Z);
+    lightFrame->SetPosition(scene, -2.0f, 3.0f, -4.0f);
+    lightFrame->LookAt(cubeFrame, scene, D3DRMCONSTRAIN_Z);
+
+    LPDIRECT3DRMVIEWPORT vp = nullptr;
+    CHECK_HR(rm->CreateViewport(dev, cam, 0, 0, 640, 480, &vp), "CreateViewport");
+    vp->SetBack(100.0f);
+    vp->SetFront(1.0f);
+    vp->SetField(kPi / 4.0f);
+    vp->SetProjection(D3DRMPROJECT_PERSPECTIVE);
+    vp->SetUniformScaling(TRUE);
+
+    CHECK_HR(vp->Clear(), "Viewport::Clear");
+    CHECK_HR(vp->Render(scene), "Viewport::Render initial");
+    CHECK_HR(dev->Update(), "Device::Update");
+    CHECK(dev->GetTrianglesDrawn() >= 12, "Cube drew at least 12 triangles");
+
+    const uint32_t* fb = nullptr;
+    uint32_t fbW = 0, fbH = 0;
+    CHECK(d3drm::GetDeviceFramebufferForTest(dev, &fb, &fbW, &fbH), "GetDeviceFramebufferForTest");
+    CHECK(fbW == 640 && fbH == 480, "Framebuffer is 640x480");
+
+    uint8_t br, bg, bb, cr, cg, cb;
+    GetPixelRGB(fb, fbW, 5, 5, br, bg, bb);
+    GetPixelRGB(fb, fbW, 320, 240, cr, cg, cb);
+    std::printf("  [%s] corner=(%u,%u,%u) center_front=(%u,%u,%u) tris=%u\n",
+                modeName, br, bg, bb, cr, cg, cb, static_cast<unsigned>(dev->GetTrianglesDrawn()));
+
+    // Background corner should match (0.08, 0.08, 0.16) ~= (20, 20, 41)
+    CHECK(std::abs(int(br) - 20) <= 3 && std::abs(int(bg) - 20) <= 3 && std::abs(int(bb) - 41) <= 3,
+          "Corner matches dark blue background");
+    // Center pixel hits -Z green face -> green channel dominates!
+    CHECK(cg > 120 && cg > cr + 60 && cg > cb + 60, "Center pixel shows lit GREEN -Z cube face");
+
+    // Count total non-background pixels
+    size_t nonBg = 0;
+    uint32_t bgSample = fb[5 * fbW + 5];
+    for (size_t i = 0; i < size_t(fbW) * fbH; ++i) {
+        if (fb[i] != bgSample) ++nonBg;
+    }
+    CHECK(nonBg > 4000, "Substantial cube coverage (>4000 non-background pixels)");
+
+    // Rotate cube 180 deg around Y -> +Z red face now faces camera!
+    cubeFrame->AddRotation(D3DRMCOMBINE_BEFORE, 0.0f, 1.0f, 0.0f, kPi);
+    CHECK_HR(vp->Clear(), "Clear after rotate");
+    CHECK_HR(vp->Render(scene), "Render after 180 deg Y rotate");
+    GetPixelRGB(fb, fbW, 320, 240, cr, cg, cb);
+    std::printf("  [%s] center_rotated_180=(%u,%u,%u)\n", modeName, cr, cg, cb);
+    CHECK(cr > 120 && cr > cg + 60 && cr > cb + 60, "Rotated center pixel shows lit RED +Z cube face");
+
+    // Viewport::Pick center (should hit cubeMesh inside [scene, cubeFrame]) vs corner (miss)
+    LPDIRECT3DRMPICKEDARRAY pickedCenter = nullptr;
+    CHECK_HR(vp->Pick(320, 240, &pickedCenter), "Viewport::Pick center");
+    CHECK(pickedCenter && pickedCenter->GetSize() >= 1, "Pick center hit cube");
+    if (pickedCenter && pickedCenter->GetSize() >= 1) {
+        LPDIRECT3DRMVISUAL hitVis = nullptr;
+        LPDIRECT3DRMFRAMEARRAY hitFrames = nullptr;
+        D3DRMPICKDESC desc{};
+        CHECK_HR(pickedCenter->GetPick(0, &hitVis, &hitFrames, &desc), "GetPick(0)");
+        CHECK(hitVis != nullptr && hitFrames != nullptr, "Pick returned visual and frame path");
+        CHECK(hitFrames->GetSize() == 2, "Pick frame path length == 2 (scene -> cubeFrame)");
+        if (hitVis) hitVis->Release();
+        if (hitFrames) hitFrames->Release();
+    }
+    if (pickedCenter) pickedCenter->Release();
+
+    LPDIRECT3DRMPICKEDARRAY pickedCorner = nullptr;
+    CHECK_HR(vp->Pick(5, 5, &pickedCorner), "Viewport::Pick corner");
+    CHECK(pickedCorner && pickedCorner->GetSize() == 0, "Pick corner missed cube (0 hits)");
+    if (pickedCorner) pickedCorner->Release();
+
+    vp->Release();
+    cubeMesh->Release();
+    dir->Release();
+    amb->Release();
+    cubeFrame->Release();
+    lightFrame->Release();
+    cam->Release();
+    scene->Release();
+    dev->Release();
+    rm->Release();
+}
+
+// =============================================================================
+// Test 4: AnimationSet2 / Animation2 keyframe interpolation + Clone round-trip
+// =============================================================================
+void TestAnimationSetAndInterpolators() {
+    std::printf("--- Test 4: AnimationSet2/Animation2 + FrameInterpolator/LightInterpolator ---\n");
+    LPDIRECT3DRM rm = nullptr;
+    LPDIRECT3DRM3 rm3 = nullptr;
+    CHECK_HR(Direct3DRMCreate(&rm), "Direct3DRMCreate");
+    CHECK_HR(rm->QueryInterface(D3DRM_IID_IDirect3DRM3, reinterpret_cast<void**>(&rm3)), "QI RM3");
+
+    LPDIRECT3DRMFRAME3 scene = nullptr, node = nullptr;
+    CHECK_HR(rm3->CreateFrame(nullptr, &scene), "CreateFrame3 scene");
+    CHECK_HR(rm3->CreateFrame(scene, &node), "CreateFrame3 node");
+
+    LPDIRECT3DRMANIMATIONSET2 aset = nullptr;
+    LPDIRECT3DRMANIMATION2 anim = nullptr;
+    CHECK_HR(rm3->CreateAnimationSet(&aset), "CreateAnimationSet2");
+    CHECK_HR(rm3->CreateAnimation(&anim), "CreateAnimation2");
+    CHECK_HR(anim->SetFrame(node), "Animation2::SetFrame");
+
+    // Verify GetFrame COM identity matches node exactly (D3DFrameCopy depends on ==)
+    LPDIRECT3DRMFRAME3 gotNode = nullptr;
+    CHECK_HR(anim->GetFrame(&gotNode), "Animation2::GetFrame");
+    CHECK(gotNode == node, "Animation2::GetFrame identity == Frame3");
+    gotNode->Release();
+
+    // Add position, scale, and rotation keys
+    CHECK_HR(anim->AddPositionKey(0.0f, 0.0f, 0.0f, 0.0f), "AddPositionKey t=0");
+    CHECK_HR(anim->AddPositionKey(10.0f, 10.0f, 20.0f, 30.0f), "AddPositionKey t=10");
+    CHECK_HR(anim->AddScaleKey(0.0f, 1.0f, 1.0f, 1.0f), "AddScaleKey t=0");
+    CHECK_HR(anim->AddScaleKey(10.0f, 3.0f, 3.0f, 3.0f), "AddScaleKey t=10");
+    D3DVECTOR yAxis{ 0, 1, 0 };
+    D3DRMQUATERNION q0, q1;
+    D3DRMQuaternionFromRotation(&q0, &yAxis, 0.0f);
+    D3DRMQuaternionFromRotation(&q1, &yAxis, kPi * 0.5f);
+    CHECK_HR(anim->AddRotateKey(0.0f, &q0), "AddRotateKey t=0");
+    CHECK_HR(anim->AddRotateKey(10.0f, &q1), "AddRotateKey t=10");
+
+    // GetKeys count and retrieval
+    DWORD keyCount = 0;
+    CHECK_HR(anim->GetKeys(0.0f, 10.0f, &keyCount, nullptr), "GetKeys count");
+    CHECK(keyCount == 6, "GetKeys count == 6");
+    std::vector<D3DRMANIMATIONKEY> keys(keyCount);
+    CHECK_HR(anim->GetKeys(0.0f, 10.0f, &keyCount, keys.data()), "GetKeys fill");
+    CHECK(keyCount == 6, "GetKeys filled 6 keys");
+
+    CHECK_HR(aset->AddAnimation(anim), "AddAnimation");
+    CHECK_HR(aset->SetTime(5.0f), "AnimationSet2::SetTime(5.0)");
+
+    D3DVECTOR pos{};
+    node->GetPosition(scene, &pos);
+    CHECK(Near(pos.x, 5.0f) && Near(pos.y, 10.0f) && Near(pos.z, 15.0f), "Position interpolated to midpoint (5,10,15)");
+
+    // Clone AnimationSet2 round-trip (D3DFrameCopy pattern)
+    LPDIRECT3DRMANIMATIONSET2 clonedSet = nullptr;
+    CHECK_HR(aset->Clone(nullptr, D3DRM_IID_IDirect3DRMAnimationSet2, reinterpret_cast<void**>(&clonedSet)), "AnimationSet2::Clone");
+    LPDIRECT3DRMANIMATIONARRAY anims = nullptr;
+    CHECK_HR(clonedSet->GetAnimations(&anims), "Cloned GetAnimations");
+    CHECK(anims && anims->GetSize() == 1, "Cloned set has 1 animation");
+    if (anims) anims->Release();
+    clonedSet->Release();
+
+    // FrameInterpolator + LightInterpolator (V-Worlds mmthing.cpp pattern)
+    LPDIRECT3DRMINTERPOLATOR fi = nullptr;
+    CHECK_HR(rm->CreateObject(D3DRM_CLSID_CDirect3DRMFrameInterpolator, nullptr, D3DRM_IID_IDirect3DRMInterpolator, reinterpret_cast<void**>(&fi)),
+             "CreateObject FrameInterpolator");
+    LPDIRECT3DRMFRAME fiFrame = nullptr;
+    CHECK_HR(fi->QueryInterface(D3DRM_IID_IDirect3DRMFrame, reinterpret_cast<void**>(&fiFrame)), "QI Frame on FrameInterpolator");
+    fi->SetIndex(0.0f);
+    fiFrame->SetPosition(nullptr, 0.0f, 0.0f, 0.0f);
+    fi->SetIndex(1.0f);
+    fiFrame->SetPosition(nullptr, 4.0f, 8.0f, 12.0f);
+    fiFrame->Release();
+
+    LPDIRECT3DRMFRAME targetF = nullptr;
+    CHECK_HR(rm->CreateFrame(nullptr, &targetF), "CreateFrame target for interpolator");
+    CHECK_HR(fi->AttachObject(targetF), "FrameInterpolator::AttachObject");
+    CHECK_HR(fi->Interpolate(0.5f, nullptr, D3DRMINTERPOLATION_OPEN | D3DRMINTERPOLATION_LINEAR), "FrameInterpolator::Interpolate(0.5)");
+    D3DVECTOR ipos{};
+    targetF->GetPosition(nullptr, &ipos);
+    CHECK(Near(ipos.x, 2.0f) && Near(ipos.y, 4.0f) && Near(ipos.z, 6.0f), "FrameInterpolator midpoint (2,4,6)");
+
+    LPDIRECT3DRMINTERPOLATOR li = nullptr;
+    CHECK_HR(rm->CreateObject(D3DRM_CLSID_CDirect3DRMLightInterpolator, nullptr, D3DRM_IID_IDirect3DRMInterpolator, reinterpret_cast<void**>(&li)),
+             "CreateObject LightInterpolator");
+    LPDIRECT3DRMLIGHT liLight = nullptr;
+    CHECK_HR(li->QueryInterface(D3DRM_IID_IDirect3DRMLight, reinterpret_cast<void**>(&liLight)), "QI Light on LightInterpolator");
+    li->SetIndex(0.0f);
+    liLight->SetColorRGB(0.0f, 0.0f, 0.0f);
+    li->SetIndex(1.0f);
+    liLight->SetColorRGB(1.0f, 0.5f, 0.0f);
+    liLight->Release();
+
+    LPDIRECT3DRMLIGHT realLight = nullptr;
+    CHECK_HR(rm->CreateLightRGB(D3DRMLIGHT_POINT, 0, 0, 0, &realLight), "CreateLight target");
+    CHECK_HR(li->AttachObject(realLight), "LightInterpolator::AttachObject");
+    CHECK_HR(li->Interpolate(0.5f, nullptr, D3DRMINTERPOLATION_OPEN | D3DRMINTERPOLATION_LINEAR), "LightInterpolator::Interpolate(0.5)");
+    CHECK(Near(D3DRMColorGetRed(realLight->GetColor()), 0.5f, 0.02f), "LightInterpolator midpoint red=0.5");
+
+    realLight->Release();
+    li->Release();
+    targetF->Release();
+    fi->Release();
+    anim->Release();
+    aset->Release();
+    node->Release();
+    scene->Release();
+    rm3->Release();
+    rm->Release();
+}
+
+// =============================================================================
+// Test 5: ProgressiveMesh, Texture, Wrap, UserVisual callback
+// =============================================================================
+void TestProgressiveMeshTextureAndUserVisual() {
+    std::printf("--- Test 5: ProgressiveMesh + Texture + Wrap + UserVisual ---\n");
+    LPDIRECT3DRM rm = nullptr;
+    LPDIRECT3DRM2 rm2 = nullptr;
+    CHECK_HR(Direct3DRMCreate(&rm), "Direct3DRMCreate");
+    CHECK_HR(rm->QueryInterface(D3DRM_IID_IDirect3DRM2, reinterpret_cast<void**>(&rm2)), "QI RM2");
+
+    // In-memory text .x quad for ProgressiveMesh::Load
+    static const char kQuadX[] =
+        "xof 0302txt 0032\n"
+        "Mesh QuadMesh {\n"
+        "  4;\n"
+        "  -1.0; -1.0; 0.0;,\n"
+        "  -1.0;  1.0; 0.0;,\n"
+        "   1.0;  1.0; 0.0;,\n"
+        "   1.0; -1.0; 0.0;;\n"
+        "  1;\n"
+        "  4;0,1,2,3;;\n"
+        "  MeshMaterialList {\n"
+        "    1;\n"
+        "    1;\n"
+        "    0;;\n"
+        "    Material {\n"
+        "      0.1; 0.4; 0.95; 1.0;;\n"
+        "      0.0;\n"
+        "      0.0; 0.0; 0.0;;\n"
+        "      0.0; 0.0; 0.0;;\n"
+        "    }\n"
+        "  }\n"
+        "}\n";
+
+    LPDIRECT3DRMPROGRESSIVEMESH pm = nullptr;
+    CHECK_HR(rm2->CreateProgressiveMesh(&pm), "CreateProgressiveMesh");
+    D3DRMLOADMEMORY mem{ const_cast<char*>(kQuadX), static_cast<DWORD>(sizeof(kQuadX) - 1) };
+    CHECK_HR(pm->Load(&mem, nullptr, D3DRMLOAD_FROMMEMORY, nullptr, nullptr), "ProgressiveMesh::Load from memory");
+
+    D3DRMPMESHLOADSTATUS st{};
+    CHECK_HR(pm->GetLoadStatus(&st), "ProgressiveMesh::GetLoadStatus");
+    CHECK(st.dwVerticesLoaded == 4 && st.dwFacesLoaded == 1, "PM loaded 4 verts, 1 face");
+    CHECK((st.dwFlags & D3DRMPMESHSTATUS_COMPLETE) != 0, "PM status COMPLETE");
+
+    DWORD vMin = 0, vMax = 0, fMin = 0, fMax = 0;
+    CHECK_HR(pm->GetVertexDetailRange(&vMin, &vMax), "PM GetVertexDetailRange");
+    CHECK_HR(pm->GetFaceDetailRange(&fMin, &fMax), "PM GetFaceDetailRange");
+    CHECK(vMax == 4 && fMax == 1, "PM ranges valid");
+
+    // Render PM + UserVisual callback verification
+    LPDIRECT3DRMDEVICE dev = nullptr;
+    CHECK_HR(rm->CreateDevice(160, 120, &dev), "CreateDevice(160,120)");
+    LPDIRECT3DRMFRAME scene = nullptr, cam = nullptr, obj = nullptr;
+    rm->CreateFrame(nullptr, &scene);
+    rm->CreateFrame(scene, &cam);
+    rm->CreateFrame(scene, &obj);
+    cam->SetPosition(scene, 0, 0, -4);
+    cam->LookAt(obj, scene, D3DRMCONSTRAIN_Z);
+    scene->SetSceneBackgroundRGB(0.0f, 0.0f, 0.0f);
+
+    LPDIRECT3DRMLIGHT amb = nullptr;
+    rm->CreateLightRGB(D3DRMLIGHT_AMBIENT, 1.0f, 1.0f, 1.0f, &amb);
+    scene->AddLight(amb);
+    obj->AddVisual(pm);
+
+    int uvCallbackCount = 0;
+    auto uvCb = [](LPDIRECT3DRMUSERVISUAL, LPVOID arg, D3DRMUSERVISUALREASON reason, LPDIRECT3DRMDEVICE, LPDIRECT3DRMVIEWPORT) -> int {
+        if (reason == D3DRMUSERVISUAL_RENDER) ++(*static_cast<int*>(arg));
+        return TRUE;
+    };
+    LPDIRECT3DRMUSERVISUAL uv = nullptr;
+    CHECK_HR(rm->CreateUserVisual(+uvCb, &uvCallbackCount, &uv), "CreateUserVisual");
+    obj->AddVisual(uv);
+
+    LPDIRECT3DRMVIEWPORT vp = nullptr;
+    rm->CreateViewport(dev, cam, 0, 0, 160, 120, &vp);
+    vp->SetFront(0.5f); vp->SetBack(50.0f); vp->SetField(0.5f);
+    vp->Clear();
+    vp->Render(scene);
+
+    CHECK(uvCallbackCount == 1, "UserVisual RENDER callback invoked during Viewport::Render");
+    const uint32_t* fb = nullptr; uint32_t w = 0, h = 0;
+    d3drm::GetDeviceFramebufferForTest(dev, &fb, &w, &h);
+    uint8_t r, g, b;
+    GetPixelRGB(fb, w, 80, 60, r, g, b);
+    CHECK(b > 180 && b > r + 100, "ProgressiveMesh quad rendered bright blue at center");
+
+    // In-memory Texture (D3DRMIMAGE 2x2 solid magenta) applied to a MeshBuilder via Wrap
+    uint8_t texPixels[2 * 2 * 4] = {
+        255, 0, 255, 255,  255, 0, 255, 255,
+        255, 0, 255, 255,  255, 0, 255, 255
+    };
+    D3DRMIMAGE img{};
+    img.width = 2; img.height = 2; img.aspectx = 1; img.aspecty = 1;
+    img.depth = 32; img.rgb = TRUE; img.bytes_per_line = 8;
+    img.buffer1 = texPixels;
+    img.red_mask = 0x000000FFu; img.green_mask = 0x0000FF00u; img.blue_mask = 0x00FF0000u; img.alpha_mask = 0xFF000000u;
+    LPDIRECT3DRMTEXTURE tex = nullptr;
+    CHECK_HR(rm->CreateTexture(&img, &tex), "CreateTexture from 32bpp D3DRMIMAGE");
+
+    LPDIRECT3DRMMESHBUILDER mb = nullptr;
+    rm->CreateMeshBuilder(&mb);
+    CHECK_HR(mb->Load(&mem, nullptr, D3DRMLOAD_FROMMEMORY, nullptr, nullptr), "MeshBuilder::Load quad");
+    mb->SetColorRGB(1.0f, 1.0f, 1.0f);
+    mb->SetTexture(tex);
+    LPDIRECT3DRMWRAP wrap = nullptr;
+    CHECK_HR(rm->CreateWrap(D3DRMWRAP_FLAT, nullptr, 0,0,0, 0,0,1, 0,1,0, 0.5f,0.5f, 0.5f,0.5f, &wrap), "CreateWrap");
+    CHECK_HR(wrap->Apply(mb), "Wrap::Apply");
+
+    obj->DeleteVisual(pm);
+    obj->AddVisual(mb);
+    vp->Clear();
+    vp->Render(scene);
+    GetPixelRGB(fb, w, 80, 60, r, g, b);
+    CHECK(r > 200 && b > 200 && g < 30, "Textured quad rendered magenta from D3DRMIMAGE");
+
+    wrap->Release();
+    mb->Release();
+    tex->Release();
+    vp->Release();
+    uv->Release();
+    amb->Release();
+    obj->Release();
+    cam->Release();
+    scene->Release();
+    dev->Release();
+    pm->Release();
+    rm2->Release();
+    rm->Release();
+}
+
+// =============================================================================
+// Test 6: Full real .x content corpus test (ALL files under content/)
+// =============================================================================
+void TestRealXCorpus(const fs::path& contentDir) {
+    std::printf("--- Test 6: Real V-Worlds .x corpus (%s) ---\n", contentDir.string().c_str());
+    if (!fs::exists(contentDir)) {
+        std::printf("  [SKIP] content directory not found at %s\n", contentDir.string().c_str());
+        return;
+    }
+
+    std::vector<fs::path> xFiles;
+    for (const auto& entry : fs::recursive_directory_iterator(contentDir)) {
+        if (!entry.is_regular_file()) continue;
+        std::string ext = entry.path().extension().string();
+        if (ext == ".x" || ext == ".X") {
+            xFiles.push_back(entry.path());
+        }
+    }
+    std::sort(xFiles.begin(), xFiles.end());
+    std::printf("  Discovered %zu .x files in content/\n", xFiles.size());
+    CHECK(!xFiles.empty(), "Found .x files in content/");
+
+    LPDIRECT3DRM rm = nullptr;
+    CHECK_HR(Direct3DRMCreate(&rm), "Direct3DRMCreate for corpus");
+
+    size_t textCount = 0, binCount = 0;
+    size_t loadOk = 0, loadFail = 0;
+    size_t totalFrames = 0, totalMeshes = 0, totalVerts = 0, totalFaces = 0;
+    size_t totalAnimSets = 0, totalAnims = 0;
+    size_t renderedSampleNonBg = 0;
+
+    std::vector<std::string> failedFiles;
+
+    struct LoadStats {
+        size_t frames = 0;
+        size_t meshes = 0;
+        size_t animSets = 0;
+        size_t anims = 0;
+        LPDIRECT3DRMANIMATIONSET2 lastAnimSet = nullptr;
+    };
+
+    auto loadCb = [](LPDIRECT3DRMOBJECT obj, REFIID iid, LPVOID arg) {
+        auto* st = static_cast<LoadStats*>(arg);
+        if (iid == D3DRM_IID_IDirect3DRMFrame) {
+            ++st->frames;
+        } else if (iid == D3DRM_IID_IDirect3DRMMeshBuilder) {
+            ++st->meshes;
+        } else if (iid == D3DRM_IID_IDirect3DRMAnimationSet2) {
+            ++st->animSets;
+            auto* aset = static_cast<LPDIRECT3DRMANIMATIONSET2>(obj);
+            LPDIRECT3DRMANIMATIONARRAY arr = nullptr;
+            if (SUCCEEDED(aset->GetAnimations(&arr)) && arr) {
+                st->anims += arr->GetSize();
+                arr->Release();
+            }
+            if (st->lastAnimSet) st->lastAnimSet->Release();
+            st->lastAnimSet = aset;
+            st->lastAnimSet->AddRef();
+        }
+        if (obj) obj->Release();
+    };
+
+    LPIID wantedIids[3] = {
+        const_cast<LPIID>(&D3DRM_IID_IDirect3DRMFrame),
+        const_cast<LPIID>(&D3DRM_IID_IDirect3DRMMeshBuilder),
+        const_cast<LPIID>(&D3DRM_IID_IDirect3DRMAnimationSet2)
+    };
+
+    for (const auto& p : xFiles) {
+        std::string pathStr = p.string();
+        // Peek header
+        {
+            std::ifstream f(p, std::ios::binary);
+            char hdr[16]{};
+            f.read(hdr, 16);
+            if (std::memcmp(hdr + 8, "bin", 3) == 0) ++binCount;
+            else if (std::memcmp(hdr + 8, "txt", 3) == 0) ++textCount;
+        }
+
+        // 1) Test IDirect3DRM::Load (how vwgcache loads files!)
+        LPDIRECT3DRMFRAME holder = nullptr;
+        rm->CreateFrame(nullptr, &holder);
+        LoadStats st{};
+        HRESULT hr1 = rm->Load(
+            const_cast<char*>(pathStr.c_str()), nullptr,
+            wantedIids, 3,
+            D3DRMLOAD_FROMFILE,
+            +loadCb, &st,
+            nullptr, nullptr,
+            holder);
+
+        // 2) Test IDirect3DRMMeshBuilder::Load to count total vertices & faces
+        LPDIRECT3DRMMESHBUILDER mb = nullptr;
+        rm->CreateMeshBuilder(&mb);
+        HRESULT hr2 = mb->Load(const_cast<char*>(pathStr.c_str()), nullptr, D3DRMLOAD_FROMFILE, nullptr, nullptr);
+
+        if (SUCCEEDED(hr1) && SUCCEEDED(hr2)) {
+            ++loadOk;
+            totalFrames += st.frames;
+            totalMeshes += st.meshes;
+            totalAnimSets += st.animSets;
+            totalAnims += st.anims;
+            totalVerts += static_cast<size_t>(mb->GetVertexCount());
+            totalFaces += static_cast<size_t>(mb->GetFaceCount());
+
+            // Exercise AnimationSet::SetTime on animated .x files!
+            if (st.lastAnimSet) {
+                st.lastAnimSet->SetTime(0.0f);
+                st.lastAnimSet->SetTime(2.5f);
+                st.lastAnimSet->SetTime(10.0f);
+            }
+
+            // Render one real model (ball.X) to verify real .x geometry draws cleanly!
+            if (p.filename().string() == "ball.X" && mb->GetVertexCount() > 0) {
+                D3DRMBOX box{};
+                mb->GetBox(&box);
+                float cx = 0.5f * (box.min.x + box.max.x);
+                float cy = 0.5f * (box.min.y + box.max.y);
+                float cz = 0.5f * (box.min.z + box.max.z);
+                float span = std::max({ box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z, 1e-3f });
+
+                LPDIRECT3DRMDEVICE dev = nullptr;
+                rm->CreateDevice(160, 120, &dev);
+                LPDIRECT3DRMFRAME sc = nullptr, cm = nullptr, mf = nullptr;
+                rm->CreateFrame(nullptr, &sc);
+                rm->CreateFrame(sc, &cm);
+                rm->CreateFrame(sc, &mf);
+                mf->AddVisual(mb);
+                mf->SetPosition(sc, -cx, -cy, -cz);
+                cm->SetPosition(sc, 0, 0, -span * 2.0f);
+                cm->LookAt(sc, sc, D3DRMCONSTRAIN_Z);
+                sc->SetSceneBackgroundRGB(0.0f, 0.0f, 0.0f);
+                LPDIRECT3DRMLIGHT amb = nullptr;
+                rm->CreateLightRGB(D3DRMLIGHT_AMBIENT, 0.9f, 0.9f, 0.9f, &amb);
+                sc->AddLight(amb);
+
+                LPDIRECT3DRMVIEWPORT vp = nullptr;
+                rm->CreateViewport(dev, cm, 0, 0, 160, 120, &vp);
+                float nearP = span * 0.05f;
+                vp->SetFront(nearP); vp->SetBack(span * 20.0f); vp->SetField(nearP * 0.5f);
+                vp->Clear();
+                vp->Render(sc);
+                const uint32_t* fb = nullptr; uint32_t w = 0, h = 0;
+                d3drm::GetDeviceFramebufferForTest(dev, &fb, &w, &h);
+                for (size_t i = 0; i < size_t(w) * h; ++i) {
+                    if (fb[i] != 0xFF000000u) ++renderedSampleNonBg;
+                }
+                vp->Release(); amb->Release(); mf->Release(); cm->Release(); sc->Release(); dev->Release();
+            }
+        } else {
+            ++loadFail;
+            failedFiles.push_back(pathStr);
+        }
+
+        if (st.lastAnimSet) st.lastAnimSet->Release();
+        mb->Release();
+        holder->Release();
+    }
+
+    std::printf("  Corpus summary: total=%zu (text=%zu, bin=%zu) ok=%zu fail=%zu\n",
+                xFiles.size(), textCount, binCount, loadOk, loadFail);
+    std::printf("  Totals: topFrames=%zu topMeshes=%zu verts=%zu faces=%zu animSets=%zu anims=%zu\n",
+                totalFrames, totalMeshes, totalVerts, totalFaces, totalAnimSets, totalAnims);
+    std::printf("  Real .x sample render (ball.X): nonBgPixels=%zu\n", renderedSampleNonBg);
+    for (const auto& ff : failedFiles) {
+        std::fprintf(stderr, "  [CORPUS FAIL] %s\n", ff.c_str());
+    }
+
+    CHECK(loadFail == 0, "100% of real content/*.x files loaded without error");
+    CHECK(totalVerts == 65029, "Loaded all 65,029 vertices across 688 .x files");
+    CHECK(totalFaces == 51299, "Loaded all 51,299 faces across 688 .x files");
+    CHECK(totalAnimSets >= 3, "Loaded >= 3 AnimationSets (logogl.x, ball.X, treeanim04.x)");
+    CHECK(renderedSampleNonBg > 200, "Real .x model (ball.X) rendered visible pixels");
+
+    rm->Release();
+}
+
+fs::path FindContentDir(int argc, char** argv) {
+    if (argc > 1 && argv[1] && argv[1][0]) {
+        return fs::path(argv[1]);
+    }
+    const char* candidates[] = {
+        "content",
+        "../content",
+        "../../content",
+        "../../../content"
+    };
+    for (const char* c : candidates) {
+        if (fs::exists(c)) return fs::path(c);
+    }
+    return fs::path("content");
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    TestComAndVtableSlots();
+    TestMathAndColor();
+    TestCubeRenderAndPick("classic");
+    TestCubeRenderAndPick("modern");
+    TestAnimationSetAndInterpolators();
+    TestProgressiveMeshTextureAndUserVisual();
+    TestRealXCorpus(FindContentDir(argc, argv));
+
+    std::printf("\n=== d3drm_sdl3_tests: %d passed, %d failed ===\n", g_passed, g_failed);
+    return (g_failed == 0) ? 0 : 1;
+}

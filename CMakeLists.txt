@@ -14,9 +14,31 @@ endif()
 option(VWORLDS_BUILD_GRAPHICS "Build graphics-dependent components (D3DRM/DirectDraw)" OFF)
 option(VWORLDS_BUILD_APPS "Build MFC applications (sengine, serverV2)" ON)
 option(VWORLDS_BUILD_FOUNDATN "Build foundation exemplar module" ON)
+set(VWORLDS_D3DRM_BACKEND "legacy" CACHE STRING "D3DRM implementation backend: legacy (Win32 Microsoft DLL) or sdl3 (clean-room SDL3 facade)")
+set_property(CACHE VWORLDS_D3DRM_BACKEND PROPERTY STRINGS legacy sdl3)
+option(VWORLDS_BUILD_D3DRM_SDL3 "Build clean-room SDL3-backed d3drm.dll facade (auto-ON when VWORLDS_D3DRM_BACKEND=sdl3)" OFF)
+
+if(VWORLDS_D3DRM_BACKEND STREQUAL "sdl3")
+    set(VWORLDS_BUILD_D3DRM_SDL3 ON CACHE BOOL "" FORCE)
+endif()
 
 # Global compiler settings matching original build
 set(CMAKE_CXX_STANDARD 17)
+
+# Build clean-room SDL3 D3DRM facade before legacy VWorlds global include/flag overrides
+if(VWORLDS_BUILD_D3DRM_SDL3)
+    add_subdirectory(d3drm_sdl3)
+endif()
+
+if(VWORLDS_D3DRM_BACKEND STREQUAL "sdl3")
+    set(VWORLDS_D3DRM_LIB d3drm)
+    set(VWORLDS_D3DRM_DLL "$<TARGET_FILE:d3drm>")
+    set(VWORLDS_D3DRM_IS_LEGACY FALSE)
+else()
+    set(VWORLDS_D3DRM_LIB "${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/lib/d3drm.lib")
+    set(VWORLDS_D3DRM_DLL "${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/bin/d3drm.dll")
+    set(VWORLDS_D3DRM_IS_LEGACY TRUE)
+endif()
 # NOTE: We do NOT set CMAKE_MFC_FLAG because MSBuild's built-in MFC detection
 # requires MFC in the active toolset. Instead, we manually add MFC include/lib
 # paths and define _AFXDLL on targets that need MFC.
@@ -973,7 +995,7 @@ target_link_libraries(uictrl PRIVATE
     wininet
     ddraw
     dxguid
-    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/lib/d3drm.lib
+    ${VWORLDS_D3DRM_LIB}
 )
 
 # =============================================================================
@@ -1125,7 +1147,7 @@ target_link_directories(vwmm PRIVATE ${D3DRM_LIB_DIR})
 
 target_link_libraries(vwmm PRIVATE
     vwsystem
-    d3drm
+    ${VWORLDS_D3DRM_LIB}
     ddraw
     dsound
     dxguid
@@ -1139,9 +1161,9 @@ target_link_libraries(vwmm PRIVATE
 # Copy d3drm.dll to output directory for app-local loading
 add_custom_command(TARGET vwmm POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${D3DRM_BIN_DIR}/d3drm.dll"
+        "${VWORLDS_D3DRM_DLL}"
         "$<TARGET_FILE_DIR:vwmm>/d3drm.dll"
-    COMMENT "Deploying d3drm.dll app-locally"
+    COMMENT "Deploying d3drm.dll app-locally (${VWORLDS_D3DRM_BACKEND})"
 )
 
 # =============================================================================
@@ -1215,7 +1237,7 @@ target_link_options(vwstudio PRIVATE /SAFESEH:NO)
 
 target_link_libraries(vwstudio PRIVATE
     vwsystem
-    d3drm
+    ${VWORLDS_D3DRM_LIB}
     dxguid
     uuid
     ole32
@@ -1295,7 +1317,7 @@ target_link_directories(vwrendvw PRIVATE ${D3DRM_LIB_DIR})
 target_link_options(vwrendvw PRIVATE /SAFESEH:NO)
 
 target_link_libraries(vwrendvw PRIVATE
-    d3drm
+    ${VWORLDS_D3DRM_LIB}
     ddraw
     dxguid
     uuid
@@ -1344,7 +1366,7 @@ target_link_libraries(renderhost PRIVATE
     shell32
     advapi32
     comdlg32
-    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/lib/d3drm.lib
+    ${VWORLDS_D3DRM_LIB}
 )
 
 # =============================================================================
@@ -1414,13 +1436,13 @@ target_link_libraries(wdbtest PRIVATE
     oleaut32
     uuid
     dxguid
-    d3drm
+    ${VWORLDS_D3DRM_LIB}
 )
 
 # wdbtest needs d3drm.dll beside it at run time.
 add_custom_command(TARGET wdbtest POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/bin/d3drm.dll"
+        "${VWORLDS_D3DRM_DLL}"
         "$<TARGET_FILE_DIR:wdbtest>/d3drm.dll"
 )
 
@@ -1431,6 +1453,7 @@ message(STATUS "")
 message(STATUS "VWorlds ${PROJECT_VERSION} Build Configuration:")
 message(STATUS "  Platform:    Win32 (x86)")
 message(STATUS "  Graphics:    ${VWORLDS_BUILD_GRAPHICS}")
+message(STATUS "  D3DRM:       ${VWORLDS_D3DRM_BACKEND} (build sdl3=${VWORLDS_BUILD_D3DRM_SDL3})")
 message(STATUS "  Apps:        ${VWORLDS_BUILD_APPS}")
 message(STATUS "  Foundatn:    ${VWORLDS_BUILD_FOUNDATN}")
 message(STATUS "")
