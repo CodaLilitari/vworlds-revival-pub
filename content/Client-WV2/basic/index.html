@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>V-Worlds Basic 3D Client (WebView2)</title>
+  <link rel="stylesheet" href="../shared/styles.css" />
+  <style>
+    .basic-grid {
+      display: grid;
+      grid-template-columns: 1fr 248px;
+      grid-template-rows: 42px 1fr 188px;
+      height: 100vh;
+    }
+    .basic-grid .topbar { grid-column: 1 / -1; }
+    .viewport-slot {
+      position: relative;
+      background: radial-gradient(circle at 50% 40%, #1c2738, #0b0f16);
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      user-select: none;
+    }
+    .chat-panel {
+      display: grid;
+      grid-template-rows: 1fr 40px;
+      border-right: 1px solid var(--border);
+      background: #0d1219;
+      overflow: hidden;
+    }
+    .chat-input-row {
+      display: flex;
+      gap: 6px;
+      padding: 6px 8px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+    .chat-input-row input { flex: 1; }
+    .sidebar {
+      grid-row: 2 / 4;
+      grid-column: 2;
+      display: grid;
+      grid-template-rows: 34px 1fr 124px auto;
+      background: var(--bg);
+      overflow: hidden;
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .tabs button {
+      border: none;
+      border-radius: 0;
+      border-bottom: 2px solid transparent;
+      font-size: 11.5px;
+      padding: 6px 4px;
+    }
+    .tabs button.active {
+      border-bottom-color: var(--accent);
+      color: var(--accent);
+      background: var(--surface-alt);
+    }
+    .selfview-box {
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: #141a24;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 6px;
+    }
+    .gesture-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      padding: 6px;
+      background: var(--surface);
+    }
+    .gesture-bar button {
+      font-size: 11px;
+      padding: 4px 4px;
+    }
+    .dir-list {
+      max-height: 220px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="basic-grid">
+    <header class="topbar">
+      <span class="brand">V-Worlds 3D</span>
+      <span id="status-pill" class="status-pill">Disconnected</span>
+      <span class="spacer"></span>
+      <button id="btn-logon" class="primary">Log On</button>
+      <button id="btn-directory">Directory</button>
+      <button id="btn-camera">Camera</button>
+      <button id="btn-options">Options</button>
+      <button id="btn-disconnect" disabled>Log Off</button>
+    </header>
+
+    <section id="viewport-slot" class="viewport-slot">
+      <span id="viewport-placeholder">3D Viewport (docked native VWRenderView HWND)</span>
+    </section>
+
+    <section class="chat-panel">
+      <div id="chat-log" class="log-feed" aria-live="polite"></div>
+      <form id="chat-form" class="chat-input-row">
+        <select id="whisper-target" title="Speak to room or whisper to an avatar">
+          <option value="">Room (Say)</option>
+        </select>
+        <input id="chat-input" type="text" autocomplete="off" placeholder="Type to speak (Shift+Enter to emote)..." />
+        <button type="submit" class="primary">Say</button>
+        <button type="button" id="btn-emote">Emote</button>
+      </form>
+    </section>
+
+    <aside class="sidebar">
+      <nav class="tabs" role="tablist">
+        <button data-tab="people" class="active">Avatars</button>
+        <button data-tab="things">Room</button>
+        <button data-tab="inventory">My Things</button>
+      </nav>
+      <ul id="sidebar-list" class="list-items"></ul>
+      <div class="selfview-box">
+        <canvas id="self-view" width="112" height="96"></canvas>
+        <small id="self-label" style="color: var(--muted);">Avatar Preview</small>
+      </div>
+      <div id="gesture-bar" class="gesture-bar"></div>
+    </aside>
+  </div>
+
+  <div id="ctx-menu" class="context-menu" hidden></div>
+
+  <dialog id="dlg-logon">
+    <h3>Log On to V-Worlds</h3>
+    <form id="form-logon" method="dialog">
+      <div class="form-grid">
+        <label for="in-server">Server</label>
+        <input id="in-server" type="text" value="localhost" />
+        <label for="in-world">World</label>
+        <input id="in-world" type="text" value="Gallery" />
+        <label for="in-user">Avatar</label>
+        <input id="in-user" type="text" value="Explorer" />
+        <label for="in-pass">Password</label>
+        <input id="in-pass" type="password" value="" />
+      </div>
+      <div class="dialog-actions">
+        <button type="button" data-close>Cancel</button>
+        <button type="submit" class="primary">Connect</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-options">
+    <h3>Client Options</h3>
+    <form id="form-options" method="dialog">
+      <div class="form-grid">
+        <label for="opt-sound">Sound FX</label>
+        <input id="opt-sound" type="checkbox" checked />
+        <label for="opt-gestures">Auto-Gestures</label>
+        <input id="opt-gestures" type="checkbox" checked />
+        <label for="opt-dirurl">Directory URL</label>
+        <input id="opt-dirurl" type="text" value="http://localhost:7002/ds" />
+      </div>
+      <div class="dialog-actions">
+        <button type="button" data-close>Close</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-directory">
+    <h3>World Directory</h3>
+    <div id="dir-status" style="color: var(--muted); margin-bottom: 8px;">Fetch worlds from directory service...</div>
+    <ul id="dir-list" class="list-items dir-list"></ul>
+    <div class="dialog-actions">
+      <button type="button" id="btn-dir-refresh">Refresh</button>
+      <button type="button" data-close>Close</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
