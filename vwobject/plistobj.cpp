@@ -9,6 +9,7 @@
 #include <vwobject.h>
 #include "collenum.h"
 #include "plistobj.h"
+#include <vw_wire_guard.h>
 #include "propsecu.h"
 
 IMPLEMENT_OBJECTPROPERTY(CPropertyListObject);
@@ -1108,7 +1109,14 @@ STDMETHODIMP CPropertyListObject::UnMarshall(IUnMarshallBuffer* pbuffer)
 		goto ERROR_ENCOUNTERED;
 	}
 
-	VWTRACE(m_pWorld, "VWOBJECT", VWT_VERBOSE, "CPropertyListObject::UnMarshall: unmarshalling number of properties in list (%d)\n", propcnt);
+	if (propcnt < 0 || propcnt > vwguard::kMaxCollectionItems)
+	{
+		VWTRACE(m_pWorld, "VWOBJECT", VWT_ERROR, "CPropertyListObject::UnMarshall: invalid property count (%ld)\n", propcnt);
+		hr = VWOBJECT_E_FILEREADERROR;
+		goto ERROR_ENCOUNTERED;
+	}
+
+	VWTRACE(m_pWorld, "VWOBJECT", VWT_VERBOSE, "CPropertyListObject::UnMarshall: unmarshalling number of properties in list (%ld)\n", propcnt);
 
 	for (i = 0; i < propcnt; i++)
 	{

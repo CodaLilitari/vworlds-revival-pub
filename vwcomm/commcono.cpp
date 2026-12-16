@@ -8,6 +8,7 @@
 #include <vwcomm.h>
 #include <vwbuffer.h>
 #include "commobj.h"
+#include <new>
 
 //#define TRACE_ALLOCATION
 
@@ -93,8 +94,8 @@ HRESULT CVWCommConnection::Initialize(CVWCommObject *pcomm, SOCKET sock, PSOCKAD
 		m_strServer = pszServer;
 	m_iPort = iPort;
 
-	// create buffer
-	m_pbRead = new BYTE[cbReadMaxDefault];
+	// create buffer (+1 sentinel byte for safe ASCII NUL termination)
+	m_pbRead = new (std::nothrow) BYTE[cbReadMaxDefault + 1];
 	if (m_pbRead==NULL)
 		return E_OUTOFMEMORY;
 	m_cbReadMax = cbReadMaxDefault;

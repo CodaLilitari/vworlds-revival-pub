@@ -9,6 +9,7 @@
 #include <vwobject.h>
 #include "collenum.h"
 #include "pmapobj.h"
+#include <vw_wire_guard.h>
 #include "propsecu.h"
 
 //#define TRACE_MARSHALL VWT_NONE
@@ -971,7 +972,14 @@ STDMETHODIMP CPropertyMapObject::UnMarshall(IUnMarshallBuffer* pbuffer)
 	if (FAILED(hr))
 		goto ERROR_ENCOUNTERED;
 
-	VWTRACE(m_pWorld, "VWOBJECT", VWT_VERBOSE, "CPropertyMapObject::UnMarshall: unmarshalling number of properties in map (%d)\n", propcnt);
+	if (propcnt < 0 || propcnt > vwguard::kMaxCollectionItems)
+	{
+		VWTRACE(m_pWorld, "VWOBJECT", VWT_ERROR, "CPropertyMapObject::UnMarshall: invalid property count (%ld)\n", propcnt);
+		hr = VWOBJECT_E_FILEREADERROR;
+		goto ERROR_ENCOUNTERED;
+	}
+
+	VWTRACE(m_pWorld, "VWOBJECT", VWT_VERBOSE, "CPropertyMapObject::UnMarshall: unmarshalling number of properties in map (%ld)\n", propcnt);
 
 	for (i = 0; i < propcnt; i++)
 	{

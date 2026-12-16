@@ -136,12 +136,15 @@ void CDataExchanger::InitializeMetaRecv(SmartPtr<CConnection> pThisConnection)
 void CDataExchanger::InitializeSendAsync(SmartPtr<CConnection> pThisConnection, BYTE *pbuffer, ULONG ulSize)
 {
 	ASSERT(ulSize<=BUFFER_SIZE);
+	if (ulSize > (ULONG)BUFFER_SIZE)
+		ulSize = (ULONG)BUFFER_SIZE;
 
 	m_pThisConnection = pThisConnection;	
 	m_Type = bf_SendAsync;
 	m_WSABuf.len = ulSize;
 
-	CopyMemory(&m_buffer, pbuffer, ulSize);
+	if (ulSize > 0 && pbuffer != NULL)
+		CopyMemory(&m_buffer, pbuffer, ulSize);
 }
 
 void CDataExchanger::CheckIsValid(void)
@@ -162,6 +165,8 @@ CMessageFramer::CMessageFramer()
 	m_ulFramedBufferSize = 0;
 	m_ulLengthByte = 0;
 	m_pFramedBufferCurrentLocation = NULL;
+	m_ulFramedBufferSizeLeft = 0;
+	m_bFramingError = false;
 }
 
 CMessageFramer::~CMessageFramer()
@@ -181,6 +186,9 @@ CMessageFramer::~CMessageFramer()
 
 void CMessageFramer::FrameData(ULONG_PTR ulCookie, IMessageFramerCallback * pCallback, BYTE *pBuffer, ULONG ulNumberOfBytesTransferred)
 {
+	if (m_bFramingError || pCallback == NULL || (ulNumberOfBytesTransferred > 0 && pBuffer == NULL))
+		return;
+
 	//process all data.
 	while(ulNumberOfBytesTransferred>0)
 	{
@@ -198,16 +206,40 @@ void CMessageFramer::FrameData(ULONG_PTR ulCookie, IMessageFramerCallback * pCal
 			if(m_ulLengthByte==sizeof(ULONG))
 			{				
 				//finished read of length DWORD.
-				m_ulFramedBufferSize = *((ULONG*)m_strByte);
-				
-				//assert less than 1/2 megabyte per buffer. if bigger
-				//probably a misframing.
-				ASSERT(m_ulFramedBufferSize<500000); 
+				ULONG ulFrameLen = 0;
+				memcpy(&ulFrameLen, m_strByte, sizeof(ULONG));
+
+				// Enforce maximum packet cap to block remote OOM DoS from bogus lengths.
+				if (!vwguard::ValidateDwordFramedSize((uint32_t)ulFrameLen))
+				{
+					m_bFramingError = true;
+					m_ulFramedBufferSize = 0;
+					m_ulLengthByte = 0;
+					m_ulFramedBufferSizeLeft = 0;
+					return;
+				}
+
+				// Swallow zero-length frames without allocating or stalling state machine.
+				if (ulFrameLen == 0)
+				{
+					m_ulLengthByte = 0;
+					continue;
+				}
+
+				m_ulFramedBufferSize = ulFrameLen;
 
 				//allocate buffer.
 				ASSERT(NULL==m_pFramedBuffer);
 				
 				m_pFramedBuffer = (BYTE *)m_SystemAllocator.allocate(m_ulFramedBufferSize);
+				if (m_pFramedBuffer == NULL)
+				{
+					m_bFramingError = true;
+					m_ulFramedBufferSize = 0;
+					m_ulLengthByte = 0;
+					m_ulFramedBufferSizeLeft = 0;
+					return;
+				}
 				
 				m_pFramedBufferCurrentLocation = m_pFramedBuffer;
 				
@@ -216,7 +248,11 @@ void CMessageFramer::FrameData(ULONG_PTR ulCookie, IMessageFramerCallback * pCal
 		}
 		else
 		{		
-			ASSERT(m_pFramedBuffer);
+			if (m_pFramedBuffer == NULL)
+			{
+				m_bFramingError = true;
+				return;
+			}
 
 			if(ulNumberOfBytesTransferred>=m_ulFramedBufferSizeLeft)
 			{
@@ -1045,6 +1081,11 @@ int CConnection::_ProcessReceivedMessage(CDataExchanger *pData)
 		{
 			_FireOnDataAvailable(SmartPtr<CConnection>(this), pData->m_buffer, lNumberOfBytesTransferred);
 			m_MessageFramer.FrameData((ULONG_PTR)this, this, pData->m_buffer, lNumberOfBytesTransferred);
+			if (m_MessageFramer.HasFramingError())
+			{
+				DisconnectAbortive();
+				_FireOnDisconnect(SmartPtr<CConnection>(this));
+			}
 		}
 		else 
 			ASSERT(0);
@@ -1211,7 +1252,7 @@ int CConnection::_PostRcv(void)
 //byte ordering.
 void CConnection::_FillSocketAddress(USHORT nPort, PSOCKADDR_IN pSocketAddress)
 {
-	memset(pSocketAddress, 0, sizeof(PSOCKADDR_IN));
+	memset(pSocketAddress, 0, sizeof(SOCKADDR_IN));
 
 	pSocketAddress->sin_family = AF_INET;
 

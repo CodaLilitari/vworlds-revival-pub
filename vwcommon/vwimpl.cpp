@@ -174,7 +174,10 @@ HRESULT InitializeDISPPARAMS(DISPPARAMS* pdispparams, int propcnt)
 
 	memset(pdispparams, 0x0, sizeof(DISPPARAMS));
 
-	if (propcnt)
+	if (propcnt < 0 || propcnt > 65536)
+		return E_INVALIDARG;
+
+	if (propcnt > 0)
 	{
 		pdispparams->rgvarg = new VARIANT[propcnt];
 		if (pdispparams->rgvarg == NULL)

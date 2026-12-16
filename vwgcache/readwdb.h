@@ -33,11 +33,17 @@ public:
 						void *pvLoadTextureArg);
 
 private:
+	struct WDBReadLimits
+	{
+		int cTotalFrames;
+		int cTotalVisuals;
+		int cTotalLights;
+	};
 	static BOOL ReadWDBFile(const char* psz,
 						const char* szPath,
 						IDirect3DRMFrame* prlfGeometry);
-	static void ReadFrame( CArchive& ar, IDirect3DRMFrame *prlFrame );
-	static void ReadMesh( CArchive& ar, IDirect3DRMFrame *prlfParent, int cFrames, int nPeriod );
+	static BOOL ReadFrame( CArchive& ar, IDirect3DRMFrame *prlFrame, int iDepth, WDBReadLimits& limits );
+	static BOOL ReadMesh( CArchive& ar, IDirect3DRMFrame *prlfParent, int cFrames, int nPeriod, WDBReadLimits& limits );
 };
 
 HRESULT LoadTextureCB(char *szName, void *pvArg, LPDIRECT3DRMTEXTURE *ppTexture);

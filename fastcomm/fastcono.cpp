@@ -8,6 +8,7 @@
 #include <vwcomm.h>
 #include <vwbuffer.h>
 #include "fastobj.h"
+#include <new>
 
 #define MAXBUFFERASCII 8192
 
@@ -23,13 +24,7 @@ BOOL StringMatch(char *szStr1, char *szStr2, int iStrLength)
 
 int IsInStr(char *szSub, int iSubLen, char *szString, int iStringLen)
 {
-	for (int i = 0; i < iStringLen; i++)
-	{
-		if (StringMatch(szSub, szString, iSubLen))
-			return i+iSubLen;
-		szString++;
-	}
-	return -1;
+	return vwguard::FindSubstrEnd(szSub, iSubLen, szString, iStringLen);
 }
 
 CMyMessageFramer::CMyMessageFramer(IMyMessageFramerCallback *pCallback)
@@ -38,8 +33,12 @@ CMyMessageFramer::CMyMessageFramer(IMyMessageFramerCallback *pCallback)
 	m_ulFramedBufferSize = 0;
 	m_ulLengthByte = 0;
 	m_pFramedBufferCurrentLocation = NULL;
+	m_ulFramedBufferSizeLeft = 0;
 	m_pCallback = pCallback;
 	m_bAsciiMode = TRUE;
+	m_ulAsciiMatchState = 0;
+	m_ulAsciiBytesSeen = 0;
+	m_bFramingError = FALSE;
 }
 
 CMyMessageFramer::~CMyMessageFramer()
@@ -52,70 +51,105 @@ CMyMessageFramer::~CMyMessageFramer()
 		BYTE *pRet = (BYTE *)InterlockedCompareExchangePointer((volatile PVOID*)&m_pFramedBuffer, (PVOID)NULL, (PVOID)p);
 		if(p == pRet)
 		{
-			free(p);
+			delete [] p;
 		}
 	}
 };
 
 void CMyMessageFramer::FrameData(ULONG_PTR ulCookie, BYTE *pBuffer, ULONG ulNumberOfBytesTransferred)
 {
+	if (m_bFramingError || m_pCallback == NULL || (ulNumberOfBytesTransferred > 0 && pBuffer == NULL))
+		return;
+
 	//process all data.
 	while(ulNumberOfBytesTransferred>0)
 	{
 		if (m_bAsciiMode)
 		{
-			// Do we have the whole caboodle?
-			int iIndex;
-			if ((iIndex = IsInStr("\r\n\r\n", 4, (char*)pBuffer, ulNumberOfBytesTransferred)) != -1)
+			// Streaming scan for "\r\n\r\n" with MAXBUFFERASCII cap (handles split chunks).
+			while (ulNumberOfBytesTransferred > 0 && m_bAsciiMode)
 			{
-				// Got it all, continue in binary mode.
-				ulNumberOfBytesTransferred -= iIndex;
-				m_bAsciiMode = FALSE;
-				pBuffer += iIndex;
+				vwguard::AsciiHeaderStatus st = vwguard::StepAsciiHeaderByte(
+					*pBuffer, &m_ulAsciiMatchState, &m_ulAsciiBytesSeen);
+				pBuffer++;
+				ulNumberOfBytesTransferred--;
+				if (st == vwguard::AsciiHeaderStatus::Complete)
+				{
+					m_bAsciiMode = FALSE;
+				}
+				else if (st == vwguard::AsciiHeaderStatus::Error)
+				{
+					m_bFramingError = TRUE;
+					return;
+				}
 			}
-			else
+			if (m_bAsciiMode || ulNumberOfBytesTransferred == 0)
 				break;
 		}
 		if(m_ulLengthByte<sizeof(COMBLK))
 		{
-			//read length.
+			//read header bytes.
 			while(m_ulLengthByte<sizeof(COMBLK) && ulNumberOfBytesTransferred>0)
 			{
 				m_strByte[m_ulLengthByte]=*pBuffer;
-				//read byte into m_ulFramedBufferSize
 				m_ulLengthByte++;
 				ulNumberOfBytesTransferred--;
 				pBuffer++;
 			}		
 			if(m_ulLengthByte==sizeof(COMBLK))
 			{				
-				//finished read of length DWORD.
-				COMBLK *pHeader = (COMBLK*)m_strByte;
-				m_ulFramedBufferSize = pHeader->cchMessage;
-				
-				//the size does not include comblk size.
-				//m_ulFramedBufferSize += sizeof(COMBLK);
+				vwguard::ComBlkHeader hdr;
+				if (!vwguard::ParseComBlkHeader(m_strByte, &hdr) ||
+				    hdr.cchMessage > vwguard::kComBlkMaxPayload)
+				{
+					m_bFramingError = TRUE;
+					m_ulLengthByte = 0;
+					return;
+				}
 
-				//assert less than 1/2 megabyte per buffer. if bigger
-				//probably a misframing.
-				ASSERT(m_ulFramedBufferSize<500000); 
+				m_ulFramedBufferSize = hdr.cchMessage;
 
-				//allocate buffer.
+				// Handle 0-length messages (e.g. typeKeepAlive) immediately without stalling.
+				if (m_ulFramedBufferSize == 0)
+				{
+					if (hdr.chType != typeKeepAlive)
+					{
+						BYTE *pEmpty = new (std::nothrow) BYTE[1];
+						if (pEmpty == NULL)
+						{
+							m_bFramingError = TRUE;
+							m_ulLengthByte = 0;
+							return;
+						}
+						pEmpty[0] = 0;
+						m_pCallback->FramedMessage(ulCookie, pEmpty, 0, (COMBLK*)m_strByte);
+					}
+					m_ulLengthByte = 0;
+					continue;
+				}
+
 				ASSERT(NULL==m_pFramedBuffer);
-				
-				m_pFramedBuffer = new BYTE[m_ulFramedBufferSize];
-				
-				//copy comblk into buffer.
-				//CopyMemory(m_pFramedBuffer, m_strByte, sizeof(COMBLK));
-				
-				m_pFramedBufferCurrentLocation = m_pFramedBuffer;// + sizeof(COMBLK);
-				
-				m_ulFramedBufferSizeLeft = m_ulFramedBufferSize;// - sizeof(COMBLK);
+				m_pFramedBuffer = new (std::nothrow) BYTE[m_ulFramedBufferSize];
+				if (m_pFramedBuffer == NULL)
+				{
+					m_bFramingError = TRUE;
+					m_ulFramedBufferSize = 0;
+					m_ulLengthByte = 0;
+					m_ulFramedBufferSizeLeft = 0;
+					return;
+				}
+
+				m_pFramedBufferCurrentLocation = m_pFramedBuffer;
+				m_ulFramedBufferSizeLeft = m_ulFramedBufferSize;
 			}
 		}
 		else
 		{		
-			ASSERT(m_pFramedBuffer);
+			if (m_pFramedBuffer == NULL)
+			{
+				m_bFramingError = TRUE;
+				return;
+			}
 
 			if(ulNumberOfBytesTransferred>=m_ulFramedBufferSizeLeft)
 			{
@@ -316,6 +350,10 @@ void CFastCommConnection::OnDataAvailable(SmartPtr<CConnection> &pThis, BYTE *pB
 	ASSERT(pThis == m_pConnector);
 
 	m_Framer.FrameData((ULONG_PTR)(CConnection *)pThis, pBuffer, ulSize);
+	if (m_Framer.HasFramingError() && m_pConnector)
+	{
+		m_pConnector->DisconnectAbortive();
+	}
 }
 
 void CFastCommConnection::FramedMessage(ULONG_PTR cookie, BYTE *pBuffer, ULONG ulSize, COMBLK *pComBlk)
@@ -329,7 +367,7 @@ void CFastCommConnection::FramedMessage(ULONG_PTR cookie, BYTE *pBuffer, ULONG u
 	if(m_bDirtyDisconnect==TRUE)
 		EnqueueMessage(CFastCommMessage::statusOk, this, pBuffer, ulSize, pComBlk->chSerial);
 
-	delete pBuffer;
+	delete [] pBuffer;
 }
 
 

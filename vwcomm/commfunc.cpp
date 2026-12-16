@@ -11,6 +11,8 @@
 
 #include <process.h>
 #include <limits.h>
+#include <new>
+#include <vw_wire_guard.h>
 
 typedef CComObject<CUnMarshallBufferObject> CComUnMarshallBuffer;
 
@@ -1103,23 +1105,26 @@ HRESULT	CVWCommObject::CommAllocWriteBuffer(IMarshallBuffer *pcb, PWRITEBUFFER *
 
 	*ppwb = NULL;
 
+	if (pcb == NULL)
+		return E_INVALIDARG;
+
 	hr = pcb->get_Length(&cb);
 	if (FAILED(hr))
 		goto ERROR_ENCOUNTERED;
 
-	// adjust size (for header stuff)
-	cbExt = cb + sizeof(WRITEBUFFER);
+	// COMBLK::cchMessage is a 16-bit WORD; reject oversized buffers to prevent
+	// integer overflow on cb + sizeof(WRITEBUFFER) and wire length truncation.
+	if (cb > vwguard::kComBlkMaxPayload)
+	{
+		hr = E_INVALIDARG;
+		goto ERROR_ENCOUNTERED;
+	}
 
-	// check size
-	// Possible to exceed this in recent tests of FastComm server with high load.
-//	if (cbExt > 65535)
-//	{
-//		hr = E_INVALIDARG;
-//		goto ERROR_ENCOUNTERED;
-//	}
+	// adjust size (for header stuff)
+	cbExt = cb + (DWORD)sizeof(WRITEBUFFER);
 
 	// allocate
-	pwb = (WRITEBUFFER *) new BYTE [cbExt];
+	pwb = (WRITEBUFFER *) new (std::nothrow) BYTE[cbExt];
 	if (pwb==NULL)
 	{
 		hr = E_OUTOFMEMORY;
@@ -1143,7 +1148,16 @@ HRESULT	CVWCommObject::CommAllocWriteBuffer(IMarshallBuffer *pcb, PWRITEBUFFER *
 	*ppwb = PwbToPv(pwb);
 
 	// copy the data into it
-	hr = pcb->CopyFrom((BYTE *) *ppwb, cb);
+	if (cb > 0)
+	{
+		hr = pcb->CopyFrom((BYTE *) *ppwb, cb);
+		if (FAILED(hr))
+		{
+			delete [] (BYTE *)pwb;
+			*ppwb = NULL;
+			goto ERROR_ENCOUNTERED;
+		}
+	}
 
 ERROR_ENCOUNTERED:
 
@@ -1192,6 +1206,9 @@ HRESULT CVWCommObject::CommWrite(CVWCommConnection *pconn, PWRITEBUFFER pvData, 
 HRESULT CVWCommObject::CommWriteExt(int cConnection, IVWCommConnection *rgpconn[], PWRITEBUFFER pvData, BYTE chSynchSerial, BYTE chMsgType)
 {
 	WRITEBUFFER *pwb;
+
+	if (pvData == NULL || cConnection <= 0 || cConnection > vwguard::kMaxBroadcastConns || rgpconn == NULL)
+		return E_INVALIDARG;
 
 	// check the write buffer
 	if (!IsWriteBuffer(pvData))
@@ -1242,7 +1259,7 @@ HRESULT CVWCommObject::CommWriteExt(int cConnection, IVWCommConnection *rgpconn[
 #endif
 		// allocate connection array
 		typedef IVWCommConnection *PIVWCOMMCONNECTION;
-		pwb->rgpconn = (PIVWCOMMCONNECTION *) new PIVWCOMMCONNECTION[cConnection];
+		pwb->rgpconn = (PIVWCOMMCONNECTION *) new (std::nothrow) PIVWCOMMCONNECTION[cConnection];
 		if (pwb->rgpconn==NULL)
 			return E_OUTOFMEMORY;
 
@@ -2553,7 +2570,12 @@ HRESULT CVWCommObject::CommHandleInput_Server(CVWCommConnection *pconn)
 			}
 
 			// pluck out the message size
-			cbPacket = pcb->cchMessage + sizeof(COMBLK);
+			cbPacket = (DWORD)pcb->cchMessage + (DWORD)sizeof(COMBLK);
+			if (cbPacket > vwguard::kComBlkMaxPacket)
+			{
+				CommEnqueueMessage(CVWCommMessage::statusEvilUser, pconn);
+				return E_FAIL;
+			}
 
 			// if we haven't read a whole packet...
 			if (pconn->m_cbRead < cbPacket)
@@ -2562,10 +2584,10 @@ HRESULT CVWCommObject::CommHandleInput_Server(CVWCommConnection *pconn)
 				// receive the entire message
 				if (pconn->m_cbReadMax < cbPacket)
 				{
-					// nope, need to expand
+					// nope, need to expand (+1 byte for ASCII sentinel safety)
 
 					// first, allocate a new buffer
-					BYTE *pbNew = new BYTE[cbPacket];
+					BYTE *pbNew = new (std::nothrow) BYTE[cbPacket + 1];
 					if (pbNew==NULL)
 						return E_FAIL;
 
@@ -2642,7 +2664,8 @@ HRESULT CVWCommObject::CommHandleInput_Server(CVWCommConnection *pconn)
 				// the primary
 				if (ct==CVWCommConnection::eControlHTTP)
 				{
-					ASSERT(pconn->m_pconnPartner!=NULL);
+					if (pconn->m_pconnPartner == NULL)
+						return E_FAIL;
 					VERIFY(SUCCEEDED(CommSendKeepAlive(pconn->m_pconnPartner)));
 				}
 				else
@@ -2672,7 +2695,8 @@ HRESULT CVWCommObject::CommHandleInput_Server(CVWCommConnection *pconn)
 
 					// peg the partner
 					pconnPrimary = pconn->m_pconnPartner;
-					ASSERT(pconnPrimary!=NULL);
+					if (pconnPrimary == NULL)
+						return E_FAIL;
 
 					// pass data up as if partner (primary)
 					// enqueue a data message
@@ -2694,20 +2718,28 @@ HRESULT CVWCommObject::CommHandleInput_Server(CVWCommConnection *pconn)
 
 			// see if we have a blank line (\r\n\r\n) in the message
 
-			// append a null so we can use strstr
-			// NOTE: this will never overrun the buffer as long as the header is 
-			// less than the max buffer size (8K).
-
-			pconn->m_pbRead[pconn->m_cbRead] = (BYTE) '\0';
-
-			// if we don't have the end of header delimeter, break out of for() and read more
-			char *pszDelim = (char*)strstr((const char *) pconn->m_pbRead, "\r\n\r\n");
-			if (pszDelim==NULL)
+			// Bounded delimiter scan: prevents off-by-one overflow at cbRead == cbReadMax
+			// and rejects embedded NUL bytes or unterminated headers >= max buffer size.
+			bool bHasEmbeddedNul = false;
+			int iDelim = vwguard::FindHeaderTerminator(pconn->m_pbRead, pconn->m_cbRead, &bHasEmbeddedNul);
+			if (bHasEmbeddedNul)
+			{
+				CommHandleError(pconn, CVWCommMessage::statusEvilUser, TRUE, TRUE);
+				return E_FAIL;
+			}
+			if (iDelim < 0)
+			{
+				if (pconn->m_cbRead >= pconn->m_cbReadMax || pconn->m_cbRead >= vwguard::kMaxAsciiHeaderBytes)
+				{
+					CommHandleError(pconn, CVWCommMessage::statusEvilUser, TRUE, TRUE);
+					return E_FAIL;
+				}
 				break;
+			}
 
 			// have a header - process it
-			*pszDelim = '\0';
-			cbPacket = pszDelim + 4 - (char *) pconn->m_pbRead;
+			pconn->m_pbRead[iDelim] = (BYTE)'\0';
+			cbPacket = (DWORD)iDelim + 4;
 
 #ifdef PL_CHANNEL_DEBUG
 			CString strMsg;
@@ -2726,8 +2758,10 @@ HRESULT CVWCommObject::CommHandleInput_Server(CVWCommConnection *pconn)
 			}
 		}
 
-		// slide the data up and adjust
-		memcpy(pconn->m_pbRead, pconn->m_pbRead+cbPacket, pconn->m_cbRead-cbPacket);
+		// slide the data up and adjust (memmove handles overlapping buffers safely)
+		if (cbPacket > pconn->m_cbRead)
+			return E_FAIL;
+		memmove(pconn->m_pbRead, pconn->m_pbRead + cbPacket, pconn->m_cbRead - cbPacket);
 		pconn->m_cbRead -= cbPacket;
 
 	}
@@ -2792,7 +2826,12 @@ HRESULT CVWCommObject::CommHandleInput_Client(CVWCommConnection *pconn)
 			}
 
 			// pluck out the message size
-			cbPacket = pcb->cchMessage + sizeof(COMBLK);
+			cbPacket = (DWORD)pcb->cchMessage + (DWORD)sizeof(COMBLK);
+			if (cbPacket > vwguard::kComBlkMaxPacket)
+			{
+				CommEnqueueMessage(CVWCommMessage::statusEvilUser, pconn);
+				return E_FAIL;
+			}
 
 			// if we haven't read a whole packet...
 			if (pconn->m_cbRead < cbPacket)
@@ -2801,10 +2840,10 @@ HRESULT CVWCommObject::CommHandleInput_Client(CVWCommConnection *pconn)
 				// receive the entire message
 				if (pconn->m_cbReadMax < cbPacket)
 				{
-					// nope, need to expand
+					// nope, need to expand (+1 byte for ASCII sentinel safety)
 
 					// first, allocate a new buffer
-					BYTE *pbNew = new BYTE[cbPacket];
+					BYTE *pbNew = new (std::nothrow) BYTE[cbPacket + 1];
 					if (pbNew==NULL)
 						return E_FAIL;
 
@@ -2902,20 +2941,28 @@ HRESULT CVWCommObject::CommHandleInput_Client(CVWCommConnection *pconn)
 
 			// see if we have a blank line (\r\n\r\n) in the message
 
-			// append a null so we can use strstr
-			// NOTE: this will never overrun the buffer as long as the header is 
-			// less than the max buffer size (8K).
-
-			pconn->m_pbRead[pconn->m_cbRead] = (BYTE) '\0';
-
-			// if we don't have the end of reply delimeter, break out of for() and read more
-			char *pszDelim = (char*)strstr((const char *) pconn->m_pbRead, "\r\n\r\n");
-			if (pszDelim==NULL)
+			// Bounded delimiter scan: prevents off-by-one overflow at cbRead == cbReadMax
+			// and rejects embedded NUL bytes or unterminated replies >= max buffer size.
+			bool bHasEmbeddedNul = false;
+			int iDelim = vwguard::FindHeaderTerminator(pconn->m_pbRead, pconn->m_cbRead, &bHasEmbeddedNul);
+			if (bHasEmbeddedNul)
+			{
+				CommHandleError(pconn, CVWCommMessage::statusEvilUser, TRUE, TRUE);
+				return E_FAIL;
+			}
+			if (iDelim < 0)
+			{
+				if (pconn->m_cbRead >= pconn->m_cbReadMax || pconn->m_cbRead >= vwguard::kMaxAsciiHeaderBytes)
+				{
+					CommHandleError(pconn, CVWCommMessage::statusEvilUser, TRUE, TRUE);
+					return E_FAIL;
+				}
 				break;
+			}
 
 			// have a reply - process it
-			*pszDelim = '\0';
-			cbPacket = pszDelim + 4 - (char *) pconn->m_pbRead;
+			pconn->m_pbRead[iDelim] = (BYTE)'\0';
+			cbPacket = (DWORD)iDelim + 4;
 
 #ifdef PL_CHANNEL_DEBUG
 			CString strMsg;
@@ -2934,8 +2981,10 @@ HRESULT CVWCommObject::CommHandleInput_Client(CVWCommConnection *pconn)
 			}
 		}
 
-		// slide the data up and adjust
-		memcpy(pconn->m_pbRead, pconn->m_pbRead+cbPacket, pconn->m_cbRead-cbPacket);
+		// slide the data up and adjust (memmove handles overlapping buffers safely)
+		if (cbPacket > pconn->m_cbRead)
+			return E_FAIL;
+		memmove(pconn->m_pbRead, pconn->m_pbRead + cbPacket, pconn->m_cbRead - cbPacket);
 		pconn->m_cbRead -= cbPacket;
 
 	}
@@ -3001,13 +3050,8 @@ HRESULT CVWCommObject::CommHandleReply(CVWCommConnection *pconn)
 	if (pszLine==NULL)
 		return E_FAIL;
 
-	// first token must be "HTTP/1.x"
-	if (strstr(pszLine, "HTTP/1.")!=pszLine)
-		return E_FAIL;
-
-	// assure that status code is 200
-	pszLine += 9;
-	if (strstr(pszLine, "200")!=pszLine)
+	// Validate "HTTP/1.x 200" safely without reading past short lines
+	if (!vwguard::ValidateHttp200StatusLine(pszLine))
 	{
 #ifdef PL_CHANNEL_DEBUG
 		CString strError;
@@ -3319,6 +3363,7 @@ HRESULT CVWCommObject::CommFindConnection(DWORD dwCookie, CVWCommConnection **pp
 		return E_POINTER;
 
 	*ppconn = NULL;
+	CommLockConnList();
 	pos = m_listConnection.GetHeadPosition();
 	for (;pos!=NULL;)
 	{
@@ -3333,10 +3378,12 @@ HRESULT CVWCommObject::CommFindConnection(DWORD dwCookie, CVWCommConnection **pp
 			// yep
 			*ppconn = pconn;
 			pconn->AddRef();
+			CommUnlockConnList();
 
 			return S_OK;
 		}
 	}
+	CommUnlockConnList();
 
 	return E_FAIL;
 }
@@ -3356,8 +3403,8 @@ HRESULT CVWCommObject::CommWriteToSocket(SOCKET sock, BYTE *pbData, DWORD cbData
 	{
 #ifdef PL_CHANNEL_DEBUG
 		OutputDebugString("CVWComm: Writing to invalid socket!\r\n");
-		return E_FAIL;
 #endif
+		return E_FAIL;
 	}
 
 	// send it
@@ -3368,7 +3415,7 @@ HRESULT CVWCommObject::CommWriteToSocket(SOCKET sock, BYTE *pbData, DWORD cbData
 		cbWrite = min(cbData, cbWriteMax);
 
 		int cbSent = send(sock, (char *) pbData, cbWrite, 0);
-		if (cbSent==SOCKET_ERROR)
+		if (cbSent==SOCKET_ERROR || cbSent <= 0)
 		{
 #ifdef PL_CHANNEL_DEBUG
 			CString strMsg;

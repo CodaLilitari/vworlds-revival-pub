@@ -10,6 +10,7 @@
 #include <vwcomm.h>
 #include "fastobj.h"
 #include "marshbuf.h"
+#include <new>
 
 //#define TRACE_ALLOCATION
 
@@ -202,34 +203,42 @@ STDMETHODIMP CFastCommObject::GetMessage(IVWCommMessage **ppmess)
 
 HRESULT CFastCommObject::SendExt(IMarshallBuffer *pcb, int cConnection, IVWCommConnection *rgpConnection[], BYTE chSynchSerial, BYTE chMsgType)
 {
+	BYTE	*pRaw = NULL;
 	COMBLK	*pComBlk;
-	DWORD	cb, cbExt;
+	DWORD	cb = 0, cbExt;
 	int		iconn, iRet = 0;
 	HRESULT hr = S_OK;
 
-	if (FAILED(hr = hr = pcb->get_Length(&cb)))
+	if (pcb == NULL || cConnection < 0 || (cConnection > 0 && rgpConnection == NULL))
+		return ReportCommError(E_INVALIDARG);
+
+	if (FAILED(hr = pcb->get_Length(&cb)))
 		return ReportCommError(hr);
 
-	// adjust size (for header stuff)
-	cbExt = cb + sizeof(COMBLK);
+	// COMBLK::cchMessage is a 16-bit WORD; refuse oversized payloads rather than
+	// overflowing cb + sizeof(COMBLK) or truncating the framing length.
+	if (cb > vwguard::kComBlkMaxPayload)
+		return ReportCommError(E_INVALIDARG);
 
-	// Possible to exceed this in recent tests of FastComm server with high load.
-	// check size
-//	if (cbExt > 65535)
-//		return ReportCommError(E_INVALIDARG);
+	// adjust size (for header stuff)
+	cbExt = cb + (DWORD)sizeof(COMBLK);
 
 	// allocate
-	pComBlk = (COMBLK*) new BYTE [cbExt];
-	if (pComBlk==NULL)
+	pRaw = new (std::nothrow) BYTE[cbExt];
+	if (pRaw == NULL)
 		return ReportCommError(E_OUTOFMEMORY);
+	pComBlk = (COMBLK*)pRaw;
 
 	// fill header
 	pComBlk->cchMessage = (WORD) cb;
 	pComBlk->chSerial = chSynchSerial;
 	pComBlk->chType = chMsgType;
 	// copy the data
-	if (FAILED(hr = pcb->CopyFrom((BYTE *)pComBlk->rgData, cb)))
+	if (cb > 0 && FAILED(hr = pcb->CopyFrom((BYTE *)pComBlk->rgData, cb)))
+	{
+		delete [] pRaw;
 		return ReportCommError(hr);
+	}
 
 	// iterate through the connections, sending and then
 	// releasing as we go
@@ -239,14 +248,16 @@ HRESULT CFastCommObject::SendExt(IMarshallBuffer *pcb, int cConnection, IVWCommC
 
 		// get the connection
 		pconn = (CFastCommConnection*)rgpConnection[iconn];
+		if (pconn == NULL || !pconn->m_pConnector)
+			continue;
 
 		// send to ALL connections but store first error
 		if (!iRet)
-			iRet = pconn->m_pConnector->SendAsync((BYTE*)pComBlk, cbExt);
+			iRet = pconn->m_pConnector->SendAsync(pRaw, cbExt);
 		else
-			pconn->m_pConnector->SendAsync((BYTE*)pComBlk, cbExt);
+			pconn->m_pConnector->SendAsync(pRaw, cbExt);
 	}
-	delete [] pComBlk;
+	delete [] pRaw;
 
 	if (iRet == WSAENOTSOCK)
 		return ReportCommError(VWCOMM_E_INVALIDSOCKET);

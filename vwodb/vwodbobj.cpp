@@ -13,6 +13,8 @@
 #include "global.h"
 #include "reghelp.h"
 #include "syshelp.h"
+#include <new>
+#include <vw_wire_guard.h>
 
 EXTERN_C const CLSID CLSID_MarshallBuffer;
 EXTERN_C const CLSID CLSID_UnMarshallBuffer;
@@ -357,250 +359,287 @@ STDMETHODIMP CVWOdb::OpenWorld(VARIANT_BOOL bCreate, VARIANT_BOOL bOverwrite)
 		return ReportODBError(VWODB_E_DBOPENERROR);
 	}
 
-	// read the stamp
-	cb = m_fileDb.Read(&dw, sizeof(dw));
-	if (cb != sizeof(dw))
+	HRESULT hrRead = S_OK;
+	BOOL bReportReadErr = FALSE;
+	BYTE *pbTemp = NULL;
+
+	TRY
 	{
-		VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: unable to read stamp\n");
-		m_bOpen = VARIANT_FALSE;
-		return ReportODBError(VWODB_E_DBREADERROR);
-	}
+		ULONGLONG ullFileLen = m_fileDb.GetLength();
+		DWORD cRecords = 0;
 
-	if (dw != DATABASE_VERSION)
-	{
-		VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: incorrect log stamp\n");
-		m_bOpen = VARIANT_FALSE;
-		return ReportODBError(VWODB_E_INVALIDDBSIGNATURE);
-	}
-
-	// read worlds, objects and log records
-	for(;;)
-	{
-#ifdef _DEBUG
-		dwPos = m_fileDb.GetPosition();
-		VWTRACE(m_pWorld, "VWODB", TRACE_LOGGING, "CVWOdb::OpenWorld: header byte position %d\n", dwPos);
-#endif
-
-		// read header byte (stop if eof)
-		cb = m_fileDb.Read(&chOp, sizeof(chOp));
-		if (cb == 0)
-			break;
-
-		if (cb != sizeof(chOp))
+		// read the stamp
+		cb = m_fileDb.Read(&dw, sizeof(dw));
+		if (cb != (int)sizeof(dw))
 		{
-			VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: incorrect header byte size\n");
-			m_bOpen = VARIANT_FALSE;
-			return ReportODBError(VWODB_E_DBREADERROR);
+			VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: unable to read stamp\n");
+			hrRead = VWODB_E_DBREADERROR;
+			bReportReadErr = TRUE;
+		}
+		else if (dw != DATABASE_VERSION)
+		{
+			VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: incorrect log stamp\n");
+			hrRead = VWODB_E_INVALIDDBSIGNATURE;
+			bReportReadErr = TRUE;
 		}
 
-		// process
-		if (chOp == chObject || chOp == chWorld)
+		// read worlds, objects and log records
+		while (SUCCEEDED(hrRead))
 		{
-			// unmarshal object
-
 #ifdef _DEBUG
-			dwPos = m_fileDb.GetPosition();
-			VWTRACE(m_pWorld, "VWODB", TRACE_LOGGING, "CVWOdb::OpenWorld: object record position %d\n", dwPos);
+			dwPos = (DWORD)m_fileDb.GetPosition();
+			VWTRACE(m_pWorld, "VWODB", TRACE_LOGGING, "CVWOdb::OpenWorld: header byte position %u\n", dwPos);
 #endif
 
-			// read the length 
-			int cbObject;
-			cb = m_fileDb.Read(&cbObject, sizeof(cbObject));
-
-			if (cb != sizeof(cbObject))
-			{
-				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: incorrect header byte size\n");
-				m_bOpen = VARIANT_FALSE;
-				return ReportODBError(VWODB_E_DBREADERROR);
-			}
-
-			// read the record
-			VWTRACE(m_pWorld, "VWODB", TRACE_LOGGING, "CVWOdb::OpenWorld: read object, %d bytes (plus %d bytes)\n", cbObject, sizeof(cbObject));
-
-			// allocate memory
-			BYTE *pbObject;
-			pbObject = new BYTE[cbObject];
-			if (pbObject == NULL)
-			{
-				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to allocate object buffer\n");
-				m_bOpen = VARIANT_FALSE;
-				return ReportODBError(E_OUTOFMEMORY);
-			}
-
-			// read
-			cb = m_fileDb.Read(pbObject, cbObject);
-			if (cb != cbObject)
-			{
-				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to read object\n");
-				delete [] pbObject;
-				m_bOpen = VARIANT_FALSE;
-				return ReportODBError(VWODB_E_DBREADERROR);
-			}
-
-			// create an unmarshal buffer
-			hr = CreateUnMarshallBuffer(&pbuffer);
-			if (FAILED(hr))
-			{
-				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to create unmarshall buffer\n");
-				delete [] pbObject;
-				m_bOpen = VARIANT_FALSE;
-				return ReportODBError(hr);
-			}
-
-			// attach the buffer to the Object memory
-			pbuffer->Attach(pbObject, cbObject);
-
-			// unmarshal the object
-			IThing *pthing;
-            hr = m_pWorld->UnMarshallThing(pbuffer, &pthing);
-			if (FAILED(hr))
-			{
-				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to unmarshall thing\n");
-				SAFERELEASE(pbuffer);
-				delete [] pbObject;
-				m_bOpen = VARIANT_FALSE;
-				return hr;
-			}
-
-			// release the object. The unmarshal call returns an interface, but we
-			// don't really need it - the important thing is the side of effect of
-			// creating new objects that don't exist
-			pthing->Release();
-
-			// free the memory
-			SAFERELEASE(pbuffer);
-			delete [] pbObject;
-
-			// should get called only once
-			if (chOp == chWorld && bOpenWorld == VARIANT_FALSE)
-			{
-				// callback to world to tell it it's been loaded
-				hr = m_pWorld->OnOpenWorld(VARIANT_TRUE);
-				if (FAILED(hr))
-				{
-					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: OnOpenWorld failed\n");
-					m_bOpen = VARIANT_FALSE;
-					return hr;
-				}
-
-				bOpenWorld = VARIANT_TRUE;
-			}
-		}
-		else if (chOp == chLog)
-		{
-			// unmarshal log record
-
-#ifdef _DEBUG
-			dwPos = m_fileDb.GetPosition();
-			VWTRACE(m_pWorld, "VWODB", TRACE_LOGGING, "CVWOdb::OpenWorld: log record position %d\n", dwPos);
-#endif
-
-			// REVIEW: do we have to catch file exceptions for EOF?
-			// REVIEW: handle file exceptions for other cases
-			long id;
-			cb = m_fileDb.Read(&id, sizeof(id));
-
-			// eof?
+			// read header byte (stop if eof)
+			cb = m_fileDb.Read(&chOp, sizeof(chOp));
 			if (cb == 0)
 				break;
 
-			// bogus?
-			if (cb != sizeof(id))
+			if (cb != (int)sizeof(chOp))
 			{
-				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: invalid log record object id\n");
-				m_bOpen = VARIANT_FALSE;
-				return ReportODBError(VWODB_E_DBREADERROR);
+				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: incorrect header byte size\n");
+				hrRead = VWODB_E_DBREADERROR;
+				bReportReadErr = TRUE;
+				break;
 			}
 
-			// read the record size
-			int cbRecord;
-			cb = m_fileDb.Read(&cbRecord, sizeof(cbRecord));
-			if (cb != sizeof(cbRecord))
+			if (++cRecords > vwguard::kOdbMaxRecords)
 			{
-				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to read log record size\n");
-				m_bOpen = VARIANT_FALSE;
-				return ReportODBError(VWODB_E_DBREADERROR);
+				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: record count exceeds cap\n");
+				hrRead = VWODB_E_INVALIDDBRECORD;
+				bReportReadErr = TRUE;
+				break;
 			}
 
-			// read the record
-			VWTRACE(m_pWorld, "VWODB", TRACE_LOGGING, "CVWOdb::OpenWorld: read log record, id %d, %d bytes (plus %d bytes)\n", id, cbRecord, sizeof(id) + sizeof(cbRecord));
-
-			// allocate memory
-			BYTE *pbRecord;
-			pbRecord = new BYTE[cbRecord];
-			if (pbRecord == NULL)
+			// process
+			if (chOp == chObject || chOp == chWorld)
 			{
-				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to allocate log record buffer\n");
-				m_bOpen = VARIANT_FALSE;
-				return ReportODBError(E_OUTOFMEMORY);
-			}
-
-			// read
-			cb = m_fileDb.Read(pbRecord, cbRecord);
-			if (cb != cbRecord)
-			{
-				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to read log record\n");
-				delete [] pbRecord;
-				m_bOpen = VARIANT_FALSE;
-				return ReportODBError(VWODB_E_DBREADERROR);
-			}
-
-			// create an unmarshal buffer 
-			hr = CreateUnMarshallBuffer(&pbuffer);
-			if (FAILED(hr))
-			{
-				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to create unmarshall buffer\n");
-				delete [] pbRecord;
-				m_bOpen = VARIANT_FALSE;
-				return ReportODBError(hr);
-			}
-
-			// attach the buffer to the record memory
-			pbuffer->Attach(pbRecord, cbRecord);
-
-			// REVIEW: need to bother with this check?
-			// ProcessLogRecord will barf if object ID isn't correct
+				// unmarshal object
 #ifdef _DEBUG
-			if (id != WORLD_OBJECT)
-			{
-				// assure that the thing exists
-				IThing *pThing;
-				if (!m_mapIdToThing.Lookup(id, pThing))
-				{
-					SAFERELEASE(pbuffer);
-					delete [] pbRecord;
-					m_bOpen = VARIANT_FALSE;
-					return ReportODBError(VWODB_E_OBJECTNOTEXIST);
-				}
-			}
+				dwPos = (DWORD)m_fileDb.GetPosition();
+				VWTRACE(m_pWorld, "VWODB", TRACE_LOGGING, "CVWOdb::OpenWorld: object record position %u\n", dwPos);
 #endif
 
-			// process the record
-			hr = m_pWorld->ProcessLogRecord(pbuffer);
-			if (FAILED(hr))
-			{
-				VWREPORT(m_pWorld, VWR_ERROR, "CVWOdb::OpenWorld: ProcessLogRecord failed, id %d, hr %x\n", id, hr);
+				// read the length
+				int cbObject = 0;
+				cb = m_fileDb.Read(&cbObject, sizeof(cbObject));
+				if (cb != (int)sizeof(cbObject))
+				{
+					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: incorrect object length header\n");
+					hrRead = VWODB_E_DBREADERROR;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+				ULONGLONG ullCurPos = m_fileDb.GetPosition();
+				ULONGLONG ullRem = (ullCurPos <= ullFileLen) ? (ullFileLen - ullCurPos) : 0;
+				if (cbObject <= 0 || !vwguard::ValidateOdbRecordSize(cbObject, vwguard::kOdbMaxObjectRecordBytes, ullRem))
+				{
+					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: invalid object record size %d\n", cbObject);
+					hrRead = VWODB_E_INVALIDDBRECORD;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+				VWTRACE(m_pWorld, "VWODB", TRACE_LOGGING, "CVWOdb::OpenWorld: read object, %d bytes (plus %d bytes)\n", cbObject, (int)sizeof(cbObject));
+
+				pbTemp = new (std::nothrow) BYTE[(size_t)cbObject];
+				if (pbTemp == NULL)
+				{
+					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to allocate object buffer\n");
+					hrRead = E_OUTOFMEMORY;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+				UINT cbRead = m_fileDb.Read(pbTemp, (UINT)cbObject);
+				if (cbRead != (UINT)cbObject)
+				{
+					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to read object\n");
+					hrRead = VWODB_E_DBREADERROR;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+				hr = CreateUnMarshallBuffer(&pbuffer);
+				if (FAILED(hr))
+				{
+					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to create unmarshall buffer\n");
+					hrRead = hr;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+				hr = pbuffer->Attach(pbTemp, (DWORD)cbObject);
+				if (FAILED(hr))
+				{
+					hrRead = hr;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+				IThing *pthing = NULL;
+				hr = m_pWorld->UnMarshallThing(pbuffer, &pthing);
+				if (FAILED(hr))
+				{
+					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to unmarshall thing\n");
+					hrRead = hr;
+					break;
+				}
+
+				if (pthing != NULL)
+					pthing->Release();
 
 				SAFERELEASE(pbuffer);
-				delete [] pbRecord;
+				delete [] pbTemp;
+				pbTemp = NULL;
 
-//				m_bOpen = VARIANT_FALSE;
-				return ReportODBError(VWODB_E_INVALIDDBRECORD);
-			}	
+				if (chOp == chWorld && bOpenWorld == VARIANT_FALSE)
+				{
+					hr = m_pWorld->OnOpenWorld(VARIANT_TRUE);
+					if (FAILED(hr))
+					{
+						VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: OnOpenWorld failed\n");
+						hrRead = hr;
+						break;
+					}
+					bOpenWorld = VARIANT_TRUE;
+				}
+			}
+			else if (chOp == chLog)
+			{
+				// unmarshal log record
+#ifdef _DEBUG
+				dwPos = (DWORD)m_fileDb.GetPosition();
+				VWTRACE(m_pWorld, "VWODB", TRACE_LOGGING, "CVWOdb::OpenWorld: log record position %u\n", dwPos);
+#endif
 
-			// free the memory
-			SAFERELEASE(pbuffer);
-			delete [] pbRecord;
+				long id = 0;
+				cb = m_fileDb.Read(&id, sizeof(id));
+				if (cb == 0)
+					break;
+				if (cb != (int)sizeof(id))
+				{
+					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: invalid log record object id\n");
+					hrRead = VWODB_E_DBREADERROR;
+					bReportReadErr = TRUE;
+					break;
+				}
 
+				int cbRecord = 0;
+				cb = m_fileDb.Read(&cbRecord, sizeof(cbRecord));
+				if (cb != (int)sizeof(cbRecord))
+				{
+					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to read log record size\n");
+					hrRead = VWODB_E_DBREADERROR;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+				ULONGLONG ullCurPos = m_fileDb.GetPosition();
+				ULONGLONG ullRem = (ullCurPos <= ullFileLen) ? (ullFileLen - ullCurPos) : 0;
+				if (cbRecord <= 0 || !vwguard::ValidateOdbRecordSize(cbRecord, vwguard::kOdbMaxLogRecordBytes, ullRem))
+				{
+					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: invalid log record size %d\n", cbRecord);
+					hrRead = VWODB_E_INVALIDDBRECORD;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+				VWTRACE(m_pWorld, "VWODB", TRACE_LOGGING, "CVWOdb::OpenWorld: read log record, id %ld, %d bytes (plus %d bytes)\n", id, cbRecord, (int)(sizeof(id) + sizeof(cbRecord)));
+
+				pbTemp = new (std::nothrow) BYTE[(size_t)cbRecord];
+				if (pbTemp == NULL)
+				{
+					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to allocate log record buffer\n");
+					hrRead = E_OUTOFMEMORY;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+				UINT cbRead = m_fileDb.Read(pbTemp, (UINT)cbRecord);
+				if (cbRead != (UINT)cbRecord)
+				{
+					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to read log record\n");
+					hrRead = VWODB_E_DBREADERROR;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+				hr = CreateUnMarshallBuffer(&pbuffer);
+				if (FAILED(hr))
+				{
+					VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: failed to create unmarshall buffer\n");
+					hrRead = hr;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+				hr = pbuffer->Attach(pbTemp, (DWORD)cbRecord);
+				if (FAILED(hr))
+				{
+					hrRead = hr;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+#ifdef _DEBUG
+				if (id != WORLD_OBJECT)
+				{
+					IThing *pThing;
+					if (!m_mapIdToThing.Lookup(id, pThing))
+					{
+						hrRead = VWODB_E_OBJECTNOTEXIST;
+						bReportReadErr = TRUE;
+						break;
+					}
+				}
+#endif
+
+				hr = m_pWorld->ProcessLogRecord(pbuffer);
+				if (FAILED(hr))
+				{
+					VWREPORT(m_pWorld, VWR_ERROR, "CVWOdb::OpenWorld: ProcessLogRecord failed, id %ld, hr %x\n", id, hr);
+					hrRead = VWODB_E_INVALIDDBRECORD;
+					bReportReadErr = TRUE;
+					break;
+				}
+
+				SAFERELEASE(pbuffer);
+				delete [] pbTemp;
+				pbTemp = NULL;
+			}
+			else
+			{
+				VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: unknown header byte\n");
+				hrRead = VWODB_E_INVALIDDBRECORD;
+				bReportReadErr = TRUE;
+				break;
+			}
 		}
-		else
-		{
-			VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: unknown header byte\n");
+	}
+	CATCH(CFileException, e)
+	{
+		VWTRACE(m_pWorld, "VWODB", VWT_ERROR, "CVWOdb::OpenWorld: caught CFileException\n");
+		hrRead = VWODB_E_DBREADERROR;
+		bReportReadErr = TRUE;
+	}
+	END_CATCH
 
-//			m_bOpen = VARIANT_FALSE;
-			return ReportODBError(VWODB_E_INVALIDDBRECORD);
-		}
+	SAFERELEASE(pbuffer);
+	if (pbTemp != NULL)
+	{
+		delete [] pbTemp;
+		pbTemp = NULL;
+	}
 
+	if (FAILED(hrRead))
+	{
+		if (m_fileDb.m_hFile != CFile::hFileNull)
+			m_fileDb.Close();
+		m_bOpen = VARIANT_FALSE;
+		return bReportReadErr ? ReportODBError(hrRead) : hrRead;
 	}
 
 	// done
@@ -828,7 +867,7 @@ STDMETHODIMP CVWOdb::Commit()
 {
 	HRESULT hr = S_OK;
 
-	CString strBackup = m_strDb.Left(m_strDb.GetLength()-4);
+	CString strBackup = (m_strDb.GetLength() >= 4) ? m_strDb.Left(m_strDb.GetLength() - 4) : m_strDb;
 	strBackup += ".bak.vwc";
 
 	hr = CommitAs(CComBSTR(strBackup));
