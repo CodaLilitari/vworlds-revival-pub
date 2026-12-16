@@ -44,7 +44,7 @@ bool ReadWholeFile(const std::string& path, std::string* out) {
 // ============================================================================
 // VBScript Runtime Prelude installed into every QuickJS-ng context
 // ============================================================================
-const char* kVbsPreludeJs = R"VBSJS(
+const char* kVbsPreludePart1 = R"VBSJS(
 globalThis.__vbs_exports = Object.create(null);
 
 globalThis.__vbs_bool = function(v) {
@@ -322,7 +322,9 @@ globalThis.__vbs_iter = function(coll) {
     }
     return Object.values(coll);
 };
+)VBSJS";
 
+const char* kVbsPreludePart2 = R"VBSJS(
 // ---- VBScript Built-In Functions ----
 globalThis.__vbs_fn_len = (s) => (s === null || s === undefined) ? 0 : String(s).length;
 globalThis.__vbs_fn_left = (s, n) => String(s ?? '').slice(0, Math.max(0, Math.trunc(Number(n))));
@@ -1329,15 +1331,17 @@ bool QjsRuntime::Initialize() {
     JS_FreeValue(impl_->ctx, global);
 #endif
 
-    // Install VBScript runtime prelude
-    JSValue res = JS_Eval(impl_->ctx, kVbsPreludeJs, std::strlen(kVbsPreludeJs),
-                          "<vbs_prelude>", JS_EVAL_TYPE_GLOBAL);
-    if (JS_IsException(res)) {
-        impl_->CaptureException();
-        Close();
-        return false;
+    // Install VBScript runtime prelude (split in two parts to stay under MSVC C2026 16KB string literal limit)
+    for (const char* part : { kVbsPreludePart1, kVbsPreludePart2 }) {
+        JSValue res = JS_Eval(impl_->ctx, part, std::strlen(part),
+                              "<vbs_prelude>", JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(res)) {
+            impl_->CaptureException();
+            Close();
+            return false;
+        }
+        JS_FreeValue(impl_->ctx, res);
     }
-    JS_FreeValue(impl_->ctx, res);
     ClearError();
     return true;
 }
