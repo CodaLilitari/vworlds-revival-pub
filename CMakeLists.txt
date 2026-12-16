@@ -23,9 +23,41 @@ endif()
 option(VWORLDS_BUILD_GRAPHICS "Build graphics-dependent components (D3DRM/DirectDraw)" OFF)
 option(VWORLDS_BUILD_APPS "Build MFC applications (sengine, serverV2)" ON)
 option(VWORLDS_BUILD_FOUNDATN "Build foundation exemplar module" ON)
+if(VWORLDS_IS_X64)
+    set(_VWORLDS_D3DRM_DEFAULT "sdl3")
+else()
+    set(_VWORLDS_D3DRM_DEFAULT "legacy")
+endif()
+set(VWORLDS_D3DRM_BACKEND "${_VWORLDS_D3DRM_DEFAULT}" CACHE STRING "D3DRM implementation backend: legacy (Win32 Microsoft DLL), sdl3 (clean-room SDL3 facade), or stub (x64 import lib only)")
+set_property(CACHE VWORLDS_D3DRM_BACKEND PROPERTY STRINGS legacy sdl3 stub)
+option(VWORLDS_BUILD_D3DRM_SDL3 "Build clean-room SDL3-backed d3drm.dll facade (auto-ON when VWORLDS_D3DRM_BACKEND=sdl3)" OFF)
+
+if(VWORLDS_D3DRM_BACKEND STREQUAL "sdl3")
+    set(VWORLDS_BUILD_D3DRM_SDL3 ON CACHE BOOL "" FORCE)
+endif()
 
 # Global compiler settings matching original build
 set(CMAKE_CXX_STANDARD 17)
+
+# Build clean-room SDL3 D3DRM facade before legacy VWorlds global include/flag overrides
+if(VWORLDS_BUILD_D3DRM_SDL3)
+    add_subdirectory(d3drm_sdl3)
+    if(MSVC AND TARGET SDL3-static)
+        # Keep third-party SDL3 C warnings out of VWorlds first-party warning tallies
+        target_compile_options(SDL3-static PRIVATE /W0)
+    endif()
+endif()
+
+if(VWORLDS_D3DRM_BACKEND STREQUAL "sdl3")
+    set(VWORLDS_D3DRM_DLL "$<TARGET_FILE:d3drm>")
+    set(VWORLDS_D3DRM_IS_LEGACY FALSE)
+elseif(VWORLDS_IS_X64)
+    set(VWORLDS_D3DRM_DLL "")
+    set(VWORLDS_D3DRM_IS_LEGACY FALSE)
+else()
+    set(VWORLDS_D3DRM_DLL "${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/bin/d3drm.dll")
+    set(VWORLDS_D3DRM_IS_LEGACY TRUE)
+endif()
 # NOTE: We do NOT set CMAKE_MFC_FLAG because MSBuild's built-in MFC detection
 # requires MFC in the active toolset. Instead, we manually add MFC include/lib
 # paths and define _AFXDLL on targets that need MFC.
@@ -921,7 +953,7 @@ if(VWORLDS_IS_X64)
     target_include_directories(d3drm_x64_guids PRIVATE "${D3DRM_INCLUDE_DIR}")
     target_link_libraries(vworlds_d3drm INTERFACE d3drm_x64_guids)
 
-    if(TARGET d3drm)
+    if(VWORLDS_D3DRM_BACKEND STREQUAL "sdl3" AND TARGET d3drm)
         target_link_libraries(vworlds_d3drm INTERFACE d3drm)
     else()
         set(_D3DRM_X64_DIR "${CMAKE_CURRENT_BINARY_DIR}/d3drm_x64")
@@ -940,7 +972,11 @@ if(VWORLDS_IS_X64)
         target_link_libraries(vworlds_d3drm INTERFACE "${_D3DRM_X64_LIB}")
     endif()
 else()
-    target_link_libraries(vworlds_d3drm INTERFACE "${D3DRM_LIB_DIR}/d3drm.lib")
+    if(VWORLDS_D3DRM_BACKEND STREQUAL "sdl3" AND TARGET d3drm)
+        target_link_libraries(vworlds_d3drm INTERFACE d3drm)
+    else()
+        target_link_libraries(vworlds_d3drm INTERFACE "${D3DRM_LIB_DIR}/d3drm.lib")
+    endif()
 endif()
 
 # =============================================================================
@@ -1124,7 +1160,7 @@ add_dependencies(vwmm vworlds_midl)
 # Note: d3dtypes suppression is handled in vwmm/stdafx.h by pre-defining
 # _D3DTYPES_H_, _D3D9TYPES_H_, __dxgitype_h__ guards before MFC includes.
 # /SAFESEH:NO needed for legacy x86 D3DRM import libraries (not valid on x64)
-if(NOT VWORLDS_IS_X64)
+if(VWORLDS_D3DRM_IS_LEGACY)
     target_link_directories(vwmm PRIVATE ${D3DRM_LIB_DIR})
     target_link_options(vwmm PRIVATE /SAFESEH:NO)
 endif()
@@ -1187,13 +1223,13 @@ target_link_libraries(vwmm PRIVATE
     rpcrt4
 )
 
-# Copy legacy x86 d3drm.dll to output directory for app-local loading (Win32 only)
-if(NOT VWORLDS_IS_X64)
+# Copy d3drm.dll to output directory for app-local loading
+if(VWORLDS_D3DRM_DLL)
     add_custom_command(TARGET vwmm POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${D3DRM_BIN_DIR}/d3drm.dll"
+            "${VWORLDS_D3DRM_DLL}"
             "$<TARGET_FILE_DIR:vwmm>/d3drm.dll"
-        COMMENT "Deploying d3drm.dll app-locally"
+        COMMENT "Deploying d3drm.dll app-locally (${VWORLDS_D3DRM_BACKEND})"
     )
 endif()
 
@@ -1263,7 +1299,7 @@ target_precompile_headers(vwstudio PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/vwstudio/stdafx.h>"
 )
 
-if(NOT VWORLDS_IS_X64)
+if(VWORLDS_D3DRM_IS_LEGACY)
     target_link_directories(vwstudio PRIVATE ${D3DRM_LIB_DIR})
     target_link_options(vwstudio PRIVATE /SAFESEH:NO)
 endif()
@@ -1350,7 +1386,7 @@ target_precompile_headers(vwrendvw PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/vwocx/vwrendvw/stdafx.h>"
 )
 
-if(NOT VWORLDS_IS_X64)
+if(VWORLDS_D3DRM_IS_LEGACY)
     target_link_directories(vwrendvw PRIVATE ${D3DRM_LIB_DIR})
     target_link_options(vwrendvw PRIVATE /SAFESEH:NO)
 endif()
@@ -1469,7 +1505,7 @@ target_precompile_headers(wdbtest PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/vwmm/stdafx.h>"
 )
 
-if(NOT VWORLDS_IS_X64)
+if(VWORLDS_D3DRM_IS_LEGACY)
     target_link_directories(wdbtest PRIVATE ${D3DRM_LIB_DIR})
     target_link_options(wdbtest PRIVATE /SAFESEH:NO)  # legacy x86 D3DRM import lib, as vwmm
 endif()
@@ -1482,11 +1518,11 @@ target_link_libraries(wdbtest PRIVATE
     vworlds_d3drm
 )
 
-# wdbtest needs legacy x86 d3drm.dll beside it at run time (Win32 only).
-if(NOT VWORLDS_IS_X64)
+# wdbtest needs d3drm.dll beside it at run time.
+if(VWORLDS_D3DRM_DLL)
     add_custom_command(TARGET wdbtest POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/bin/d3drm.dll"
+            "${VWORLDS_D3DRM_DLL}"
             "$<TARGET_FILE_DIR:wdbtest>/d3drm.dll"
     )
 endif()
@@ -1498,6 +1534,7 @@ message(STATUS "")
 message(STATUS "VWorlds ${PROJECT_VERSION} Build Configuration:")
 message(STATUS "  Platform:    ${VWORLDS_ARCH_NAME}")
 message(STATUS "  Graphics:    ${VWORLDS_BUILD_GRAPHICS}")
+message(STATUS "  D3DRM:       ${VWORLDS_D3DRM_BACKEND} (build sdl3=${VWORLDS_BUILD_D3DRM_SDL3})")
 message(STATUS "  Apps:        ${VWORLDS_BUILD_APPS}")
 message(STATUS "  Foundatn:    ${VWORLDS_BUILD_FOUNDATN}")
 message(STATUS "")

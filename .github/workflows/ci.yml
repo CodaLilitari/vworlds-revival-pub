@@ -93,6 +93,22 @@ jobs:
           path: build-errors.log
           if-no-files-found: ignore
 
+      - name: Run x64 headless wdbtest.exe + d3drm_probe against 64-bit SDL3 d3drm.dll
+        if: matrix.arch == 'x64' && matrix.config == 'Release'
+        shell: pwsh
+        run: |
+          python d3drm_sdl3/tests/make_smoke_wdb.py build/Release/smoke.wdb
+          $out = & .\build\Release\wdbtest.exe build\Release\smoke.wdb
+          Write-Host "x64 wdbtest output: $out"
+          if ($LASTEXITCODE -ne 0) { throw "x64 wdbtest failed with exit code $LASTEXITCODE" }
+          if ($out -notmatch '"ok":true' -or $out -notmatch '"vertices":3' -or $out -notmatch '"faces":1' -or $out -notmatch '"lights":1') {
+            throw "Unexpected x64 wdbtest JSON: $out"
+          }
+          Push-Location build/Release
+          & ..\d3drm_sdl3\Release\d3drm_sdl3_probe.exe
+          if ($LASTEXITCODE -ne 0) { Pop-Location; throw "x64 d3drm_probe failed" }
+          Pop-Location
+
       - name: Upload binaries
         if: matrix.config == 'Release'
         uses: actions/upload-artifact@v7
@@ -101,3 +117,85 @@ jobs:
           path: |
             build/Release/*.dll
             build/Release/*.exe
+
+  d3drm-sdl3:
+    name: d3drm_sdl3 (${{ matrix.arch }} Release)
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [Win32, x64]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure d3drm_sdl3 (${{ matrix.arch }})
+        run: cmake -S d3drm_sdl3 -B build-d3drm -G "Visual Studio 17 2022" -A ${{ matrix.arch }} -DD3DRM_SDL3_BUILD_TESTS=ON
+
+      - name: Build d3drm_sdl3 (${{ matrix.arch }})
+        run: cmake --build build-d3drm --config Release -- /m
+
+      - name: Run d3drm_sdl3_tests (including 688 content .x files)
+        run: .\build-d3drm\Release\d3drm_sdl3_tests.exe content
+
+      - name: Run d3drm_probe against new d3drm.dll
+        working-directory: build-d3drm/Release
+        run: .\d3drm_sdl3_probe.exe
+
+      - name: Run Microsoft d3drmwin.h binary ABI test
+        working-directory: build-d3drm/Release
+        run: .\d3drm_ms_header_abi_test.exe
+
+      - name: Upload d3drm_sdl3 DLL (${{ matrix.arch }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: d3drm-sdl3-${{ matrix.arch }}-release
+          path: |
+            build-d3drm/Release/d3drm.dll
+            build-d3drm/Release/d3drm.lib
+
+  vworlds-sdl3-win32:
+    name: VWorlds + SDL3 D3DRM (Win32 Release)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Install MFC/ATL components
+        run: |
+          & "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vs_installer.exe" modify `
+            --installPath "C:\Program Files\Microsoft Visual Studio\2022\Enterprise" `
+            --add Microsoft.VisualStudio.Component.VC.ATLMFC `
+            --quiet --norestart --wait 2>$null
+        shell: pwsh
+        continue-on-error: true
+
+      - name: Configure VWorlds with SDL3 D3DRM backend (Win32)
+        run: cmake -B build-sdl3 -G "Visual Studio 17 2022" -A Win32 -DVWORLDS_BUILD_GRAPHICS=ON -DVWORLDS_D3DRM_BACKEND=sdl3
+
+      - name: Build VWorlds + d3drm_sdl3 (Win32 Release)
+        run: cmake --build build-sdl3 --config Release -- /m
+
+      - name: Run headless wdbtest.exe against SDL3 d3drm.dll
+        shell: pwsh
+        run: |
+          python d3drm_sdl3/tests/make_smoke_wdb.py build-sdl3/Release/smoke.wdb
+          $out = & .\build-sdl3\Release\wdbtest.exe build-sdl3\Release\smoke.wdb
+          Write-Host "wdbtest output: $out"
+          if ($LASTEXITCODE -ne 0) { throw "wdbtest failed with exit code $LASTEXITCODE" }
+          if ($out -notmatch '"ok":true' -or $out -notmatch '"vertices":3' -or $out -notmatch '"faces":1' -or $out -notmatch '"lights":1') {
+            throw "Unexpected wdbtest JSON: $out"
+          }
+
+      - name: Run d3drm_probe against deployed d3drm.dll
+        working-directory: build-sdl3/Release
+        run: ..\d3drm_sdl3\Release\d3drm_sdl3_probe.exe
+
+      - name: Upload VWorlds SDL3 binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: vworlds-sdl3-win32-release
+          path: |
+            build-sdl3/Release/*.dll
+            build-sdl3/Release/*.exe
