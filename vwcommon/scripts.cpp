@@ -595,6 +595,15 @@ HRESULT CScriptSite::CreateScriptEngine(CString strItemName)
 	{
 		m_ps = NULL;
 		m_ERROR = E_CREATE_ENGINE_FAILED;
+		if (hr == REGDB_E_CLASSNOTREG && m_clsidEngine == CLSID_VBScript)
+		{
+			runtime_error =
+				"VBScript COM engine (CLSID_VBScript) is not registered (REGDB_E_CLASSNOTREG / 0x80040154). "
+				"On Windows 11 Phase 2+ where VBScript is disabled by default, enable the VBScript Feature on Demand "
+				"(elevated PowerShell: Add-WindowsCapability -Online -Name 'VBSCRIPT~~~~') "
+				"or set VWORLDS_SCRIPT_ENGINE=quickjs.";
+			TRACE("CScriptSite::CreateScriptEngine: %s\n", (LPCTSTR)runtime_error);
+		}
 		return E_FAIL;
 	}
 
@@ -640,8 +649,11 @@ HRESULT CScriptSite::CreateScriptEngine(CString strItemName)
 	hr = m_ps->QueryInterface(IID_IActiveScriptParse, (void **)&m_psp);
 	if FAILED(hr)
 	{
-		m_psp->Release();
-		m_psp = NULL;
+		if (m_psp)
+		{
+			m_psp->Release();
+			m_psp = NULL;
+		}
 		m_ERROR = E_PARSE_UNSUPPORTED;
 		return E_FAIL;
 	}
@@ -1223,7 +1235,7 @@ CString CScriptSite::strerror(INT errnum)
 	if (errnum >= E_MAX) 
 		return strError;
 
-	if (errnum == E_RUNTIME)
+	if (errnum == E_RUNTIME || (errnum == E_CREATE_ENGINE_FAILED && !runtime_error.IsEmpty()))
 		strError = runtime_error;
 	else
 		strError = error_list[errnum];
