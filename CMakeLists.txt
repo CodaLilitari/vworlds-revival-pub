@@ -1375,6 +1375,54 @@ target_link_libraries(webclient PRIVATE
 )
 
 # =============================================================================
+# wdbtest.exe - headless .wdb load check (tools/wdb_harness.py drives it)
+# =============================================================================
+
+add_executable(wdbtest
+    tools/wdbtest/wdbtest.cpp
+    vwgcache/readwdb.cpp
+)
+
+add_dependencies(wdbtest vworlds_midl)
+
+target_include_directories(wdbtest PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/vwmm
+    ${VWORLDS_COMMON_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/vwsystem
+    ${CMAKE_CURRENT_SOURCE_DIR}/vwobject
+    ${CMAKE_CURRENT_SOURCE_DIR}/vwgcache
+    ${CMAKE_CURRENT_SOURCE_DIR}/d2d
+    ${CMAKE_CURRENT_SOURCE_DIR}/d2d/d2dutils/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/d2d/mmimage/include
+    ${D3DRM_INCLUDE_DIR}
+)
+
+target_compile_definitions(wdbtest PRIVATE
+    _AFXDLL
+    DIRECT3D_VERSION=0x0700
+)
+
+target_precompile_headers(wdbtest PRIVATE
+    "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/vwmm/stdafx.h>"
+)
+
+target_link_directories(wdbtest PRIVATE ${D3DRM_LIB_DIR})
+
+target_link_libraries(wdbtest PRIVATE
+    ole32
+    oleaut32
+    uuid
+    d3drm
+)
+
+# wdbtest needs d3drm.dll beside it at run time.
+add_custom_command(TARGET wdbtest POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/bin/d3drm.dll"
+        "$<TARGET_FILE_DIR:wdbtest>/d3drm.dll"
+)
+
+# =============================================================================
 # Summary
 # =============================================================================
 message(STATUS "")

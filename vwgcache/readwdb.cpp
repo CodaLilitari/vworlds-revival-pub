@@ -79,6 +79,10 @@ IDirect3DRM		*pd3drm = NULL;
 IInternetFileManager	*pInternetFileManager;
 LPDIRECT2DRM	pD2DRM;
 CVWGeometryCacheObject *pGeometryCacheObject;
+// Set only by the headless ReadWDB overload; NULL means "use
+// LoadTextureCB with the geometry cache" (the original path).
+WDBLoadTextureFn	pfnWDBLoadTexture = NULL;
+void	*pvWDBLoadTextureArg = NULL;
 
 /////////////////////////////////////////////////////////////////////////////
 // CMatList support class
@@ -167,7 +171,10 @@ BOOL CMatList::Read(CArchive& ar,
 
 //			TRACE("Reading Texture: %s\n", sz);
 
-			if (FAILED(hr = LoadTextureCB(sz, (void *)pGeometryCacheObject, &prlt))) {
+			hr = pfnWDBLoadTexture
+				? pfnWDBLoadTexture(sz, pvWDBLoadTextureArg, &prlt)
+				: LoadTextureCB(sz, (void *)pGeometryCacheObject, &prlt);
+			if (FAILED(hr)) {
 				// REVIEW: (mdm) we need to do some clean up and sensible error recovery...
 				ASSERT(0);
 				return FALSE;
@@ -216,15 +223,44 @@ BOOL CWDBReader::ReadWDB(const char* psz,
 						 IDirect3DRMFrame* prlfGeometry,
 						 CVWGeometryCacheObject *pGeometryCacheObject)
 {
-	CString 	strFile, strPath;
-	CFile		fileIn;
-	DWORD		dw;
 
 	// Store the locally required stuff in static data.
 	::pd3drm = pGeometryCacheObject->m_pD3DRM;
 	::pInternetFileManager = pGeometryCacheObject->m_pInternetFileManager;
 	::pD2DRM = pGeometryCacheObject->m_pD2DRM;
 	::pGeometryCacheObject = pGeometryCacheObject;
+	::pfnWDBLoadTexture = NULL;
+	::pvWDBLoadTextureArg = NULL;
+
+	return ReadWDBFile(psz, szPath, prlfGeometry);
+}
+
+BOOL CWDBReader::ReadWDB(const char* psz,
+					 const char* szPath,
+					 IDirect3DRMFrame* prlfGeometry,
+					 IDirect3DRM *pD3DRM,
+					 IInternetFileManager *pIFM,
+					 LPDIRECT2DRM pD2,
+					 WDBLoadTextureFn pfnLoadTexture,
+					 void *pvLoadTextureArg)
+{
+	::pd3drm = pD3DRM;
+	::pInternetFileManager = pIFM;
+	::pD2DRM = pD2;
+	::pGeometryCacheObject = NULL;
+	::pfnWDBLoadTexture = pfnLoadTexture;
+	::pvWDBLoadTextureArg = pvLoadTextureArg;
+
+	return ReadWDBFile(psz, szPath, prlfGeometry);
+}
+
+BOOL CWDBReader::ReadWDBFile(const char* psz,
+					 const char* szPath,
+					 IDirect3DRMFrame* prlfGeometry)
+{
+	CString 	strFile, strPath;
+	CFile		fileIn;
+	DWORD		dw;
 
 	strPath = CString(szPath);
 	if (strPath.GetLength() > 0)
@@ -245,6 +281,9 @@ BOOL CWDBReader::ReadWDB(const char* psz,
 
 	// create an archive with the file
 	CArchive ar( &fileIn, CArchive::load, 16*1024 );
+
+	TRY
+	{
 
 	// get and check the stamp
 	ar >> (DWORD) dw;
@@ -287,6 +326,13 @@ BOOL CWDBReader::ReadWDB(const char* psz,
 
 	// read in user-added stuff
 	ReadFrame( ar, prlfGeometry );
+
+	}
+	CATCH_ALL(e)
+	{
+		return FALSE;
+	}
+	END_CATCH_ALL
 
 	return TRUE;
 }
@@ -424,9 +470,9 @@ void CWDBReader::ReadFrame( CArchive& ar, IDirect3DRMFrame* prlFrame )
 
 void CWDBReader::ReadMesh( CArchive& ar, IDirect3DRMFrame* prlfParent, int cFrames, int nPeriod )
 {
-	int				iVertex, cVertex;
-	D3DVECTOR		*prgVertex;
-	int				cNormal;
+	int				iVertex, cVertex=0;
+	D3DVECTOR		*prgVertex=NULL;
+	int				cNormal=0;
 	D3DVECTOR		*prgNormal=NULL;
 	int				iFace, cFace;
 	WORD			c;
@@ -544,6 +590,9 @@ void CWDBReader::ReadMesh( CArchive& ar, IDirect3DRMFrame* prlfParent, int cFram
 			break;
 		case 4:
 			rq = D3DRMRENDER_PHONG;
+			break;
+		default:
+			rq = D3DRMRENDER_GOURAUD;
 			break;
 	}
 	prlMeshBuilder->SetQuality(rq);
