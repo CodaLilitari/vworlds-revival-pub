@@ -21,6 +21,14 @@ Built with Virtual Worlds technology developed by Microsoft Research and contrib
 | Safe CRT: about 155 unsafe C runtime calls in first-party code now use their bounds-checked `_s` forms, and `_CRT_SECURE_NO_WARNINGS` applies only to the vendored JPEG library | 44 files, commits `2564da0` and `e9fe65d` | yes |
 | Self-view: the Basic web client no longer crashes on log-on when the shared graphics tools are not there yet; the self-view stays empty instead | `vwocx/uictrl/vwsfvwct.cpp`, commit `e52b63a` | yes |
 | The README and the project page give the `--client` page paths that `webclient.exe` takes | `README.md`, `docs/index.html`, commit `998becd` | yes |
+| `vwprops.dll` registers cleanly: it no longer tries to register a type library it does not carry (the old `regsvr32` exit code 5), and it gains the string table its registry macros reference | `vwprops/vwprops.cpp`, `vwprops/vwprops.rc`, `CMakeLists.txt` | yes |
+| Actor (Spuck): `InitializeActor` also looks under the geometry frame, joint-creation failures are traced instead of silent, and `InitializeActor`/`PlayAnimation` fail when no joints were created or applied instead of reporting success | `module/mm/mmactor.cpp` | yes |
+| MUD client: the log-on poll checks `sblnLoggedOn` before touching COM and survives errors, so the chat box enables; `HandleUIEvent` tolerates a not-yet-set client | `content/Client/Text/MUD/Scripts/mudchat.vbs` | yes |
+| Basic client: the chat history pane registers for UI events unconditionally (it was gated on `sblnAllowContextMenu`, which Basic sets false), and one window's failing event handler no longer starves the rest | `content/Client/Basic/Scripts/ChatHist.vbs`, `Client.vbs` | yes |
+| Narrowing conversions (C4244) in networking and persistence: integer math for the Winsock queue cap, and marshall-buffer lengths saturate or fail instead of wrapping at 4 GB | `fastcomm/commlayr.cpp`, `vwobject/marshbuf.h`, `vwobject/marshbuf.cpp` | yes |
+| The 105 `register` keywords (C5033) are gone from the vendored JPEG library; the keyword was already ignored, so this is token-only | 9 files under `d2d/jpeglib` | yes |
+| CI uses current action majors (Node.js 24): checkout v7, upload-artifact v7, setup-msbuild v3, action-gh-release v3 | `.github/workflows/ci.yml`, `build-release.yml` | yes |
+| `.wdb` worlds get a headless test: `wdbtest.exe` loads a file through `readwdb.cpp` and `tools/wdb_harness.py` compares the result with OpenVChat's parser; the reader also stops leaving vertex/normal counts uninitialized, gains a render-quality default, and returns `FALSE` on truncated files | `vwgcache/readwdb.h`, `readwdb.cpp`, `tools/wdbtest/wdbtest.cpp`, `tools/wdb_harness.py` | yes |
 | This file and the fork note in the README | `FORK.md`, `README.md` | fork only |
 
 Upstream-ready changes are kept in their own commits, so they can be picked without this file. The bug fixes and the safe CRT are offered upstream as [cmoski/vworlds-revival-pub#1](https://github.com/cmoski/vworlds-revival-pub/pull/1), from the branch `upstream/safe-crt`: upstream's master plus those three commits, without this fork's CI or notes. The self-view fix and the `--client` paths are offered as [cmoski/vworlds-revival-pub#2](https://github.com/cmoski/vworlds-revival-pub/pull/2), from the branch `upstream/selfview-logon`.
@@ -30,6 +38,8 @@ Upstream-ready changes are kept in their own commits, so they can be picked with
 Both Win32 configurations build. Release has 2,334 compiler warnings and Debug 2,347. Most of them are MIDL warnings from the interface definitions: 1,206 MIDL2401, 353 MIDL2366 and 282 MIDL2400. The rest include 264 C4996 (deprecated functions), 107 C5033 (`register` storage class), 64 C4244 (narrowing conversions), 32 LNK4222, 8 C4101, 4 C4477 (`printf`-style format strings that do not match their arguments) and 2 C4018.
 
 After the bug fixes and the safe CRT (CI on `e9fe65d`), Release has 2,304 warnings and Debug 2,316. C4477, C4018 and C4067 are gone. None of the 241 C4996 left in Release is a C runtime call: they are 236 `ATL::CComModule::UpdateRegistryClass`, 2 `GetVersionExA`, 2 `CWinApp::Enable3dControls` and 1 `GetVersion`.
+
+After the `swarm/vworlds-fixes` branch (CI run 49735676181, both configurations green), Release has 2,137 warnings and Debug 2,149. C5033 is 0 (was 107). C4244 is 2 in Release and 5 in Debug (was 64/67): exactly the sites listed as deliberately left under Planned work item 1.
 
 ## Windows runtime check (December 2026)
 
@@ -54,14 +64,14 @@ None of the HTML clients embed the chat history control (`VWCLIENTUI.HistoryCtrl
 
 Each item is measured before it starts, and each is built by CI.
 
-1. **Likely bugs first:** the format-string mismatches are fixed (see the table). The narrowing conversions (C4244) in networking and persistence code are still to do.
+1. **Likely bugs first:** the format-string mismatches and the C4244 narrowing sites in networking and persistence are fixed (see the table). Sites deliberately left, as not proven risks: the elapsed-time `__time64_t`→`int` in `puppetob.cpp` (wraps after ~24.8 days), a `GetLength()+1` buffer size in `whelpct.cpp` (needs a >4 GB local file), and the `_DEBUG`-only trace positions in `vwodbobj.cpp`.
 2. **Safe CRT** (the "Phase 7" note in `CMakeLists.txt`): done. The C4996 that remain are not C runtime calls (see above).
-3. **Issues from the runtime check:** the Basic web client crash and the README's `--client` examples are fixed. Still to do: `vwprops.dll` registration, Spuck's actor methods, the MUD client's chat box and the Basic client's blank chat history. The blank 3D view belongs with the renderer (item 6).
-4. **Warnings:** the 107 `register` keywords (C5033), then the MIDL warnings.
-5. **V-Chat worlds:** `vwgcache/readwdb.cpp` reads V-Chat's `.wdb` world files. All 30 of V-Chat's original worlds carry its `WDBV` stamp and version 4. They need testing in this build, with fixes where they fail.
+3. **Issues from the runtime check:** the Basic web client crash and the README's `--client` examples are fixed. `vwprops.dll` registration, Spuck's actor methods, the MUD client's chat box and the Basic client's blank chat history now have code fixes on the branch `swarm/vworlds-fixes`; they are CI-built but **not yet runtime-verified** — the exact retest steps (installed build, Administrator) are in `docs/runtime-retest-2026-12.md`. The blank 3D view belongs with the renderer (item 6).
+4. **Warnings:** the `register` keywords (C5033) are done. The MIDL warnings remain.
+5. **V-Chat worlds:** `vwgcache/readwdb.cpp` reads V-Chat's `.wdb` world files. `tools/wdb_harness.py` + `wdbtest.exe` now test it headlessly against OpenVChat's parser over a local extraction (the files are Microsoft data and are never committed). Corpus note: the Museum installer holds 30 files but 29 distinct contents (`Compass` and `homespace1.1` are byte-identical); with the release archives the corpus is 57 file entries / 29 distinct contents. Observed: all 30 Museum files pass native+oracle; synthetic quality-5 and no-normals meshes load, a truncated file returns `FALSE`, and a zero-vertex mesh crashed the reader before its fix (see the table). Still open: real texture rendering through the geometry cache (the harness stubs textures).
 6. **Renderer:** Direct3D Retained Mode appears in about 85 source files (`IDirect3DRMFrame` 153 times). The release currently ships Microsoft's own `d3drm.dll`. A replacement `d3drm.dll` would remove it and open the way to modern rendering. isle-portable's D3DRM reimplementation (LGPL-3.0, from the LEGO Island project) is the first candidate. As a separate DLL it can sit beside this license. First, check that it covers what V-Worlds uses: progressive meshes and animation sets.
 7. **64-bit:** the code stores pointers in `long`. This comes after the items above.
-8. **CI housekeeping:** move the workflows off actions that run on Node.js 20, which GitHub has deprecated.
+8. **CI housekeeping:** done; the workflows run current action majors (Node.js 24). The release workflow's tag-gated publish step is only proven on the next version tag.
 
 ## Credits
 
