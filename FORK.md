@@ -21,7 +21,7 @@ Built with Virtual Worlds technology developed by Microsoft Research and contrib
 | Safe CRT: about 155 unsafe C runtime calls in first-party code now use their bounds-checked `_s` forms, and `_CRT_SECURE_NO_WARNINGS` applies only to the vendored JPEG library | 44 files, commits `2564da0` and `e9fe65d` | yes |
 | This file and the fork note in the README | `FORK.md`, `README.md` | fork only |
 
-Upstream-ready changes are kept in their own commits, so they can be picked without this file. The bug fixes and the safe CRT sit on the branch `modernize/safe-crt`, which starts from upstream plus CI only.
+Upstream-ready changes are kept in their own commits, so they can be picked without this file. The bug fixes and the safe CRT are offered upstream as [cmoski/vworlds-revival-pub#1](https://github.com/cmoski/vworlds-revival-pub/pull/1), from the branch `upstream/safe-crt`: upstream's master plus those three commits, without this fork's CI or notes.
 
 ## Baseline (CI run 1, upstream commit `ca2f4f0` plus the changes above)
 
