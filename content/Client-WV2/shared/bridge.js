@@ -217,13 +217,14 @@ export class VWorldsBridgeClient {
   }
 
   notifyViewportRect(rect) {
-    const dpr = (typeof globalThis.window !== 'undefined' && globalThis.window.devicePixelRatio) || 1;
+    // Send logical CSS pixels: webclient-wv2's Win32 frame is DPI-virtualized,
+    // so SetWindowPos expects logical client coordinates (1:1 with CSS px).
     const msg = {
       type: 'viewportRect',
-      x: Math.round((rect.x || 0) * dpr),
-      y: Math.round((rect.y || 0) * dpr),
-      width: Math.round((rect.width || 0) * dpr),
-      height: Math.round((rect.height || 0) * dpr),
+      x: Math.round(rect.x || 0),
+      y: Math.round(rect.y || 0),
+      width: Math.round(rect.width || 0),
+      height: Math.round(rect.height || 0),
       visible: Boolean(rect.visible),
     };
     if (this._transport) {
