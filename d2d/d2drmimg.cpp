@@ -292,7 +292,7 @@ CDirect2DRMImage::GetD3DTexture(LPDIRECT3DRM pD3DRM, LPDIRECT3DRMTEXTURE *ppText
 	if ((pD3DRM == NULL) || (ppTexture == NULL))
 		return E_NULLPOINTER;
 
-	HRESULT hr;
+	HRESULT hr = S_OK;
 
 	if (m_pd3drmTexture == NULL)
 	{

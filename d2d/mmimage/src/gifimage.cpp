@@ -727,11 +727,12 @@ CCompressedBlockStreamReader::FillBuffer()
 
 	// copy new bytes to the data buffer after the leftovers
 	LPBYTE pTmp = (LPBYTE) m_rgdwDataBuf;
-	MMASSERT((((DWORD) pTmp) & 0x3) == 0);
+	MMASSERT((((DWORD_PTR) pTmp) & 0x3) == 0);
 	pTmp += m_nBytesLeftOver;
 
 	// copy 4 blocks worth of data into the long data buffer
-	for (DWORD i = 0, cSize = *m_pFileData++; (i < 4) && cSize; i++, cSize = *m_pFileData++) {
+	DWORD cSize = *m_pFileData++;
+	for (DWORD i = 0; (i < 4) && cSize; i++, cSize = *m_pFileData++) {
 		// make sure we do not pass the end of the file if the data is corrupted
 		CHECKEOF(m_pFileData + cSize, m_pFileLimit);
 		memcpy(pTmp, m_pFileData, cSize);	// do a "little endian" copy
@@ -745,7 +746,7 @@ CCompressedBlockStreamReader::FillBuffer()
 	m_pFileData--;
 
 	// compute number of bytes stored in the last DWORD
-	m_nBytesLeftOver = (((DWORD) pTmp) & 0x3);
+	m_nBytesLeftOver = (DWORD)(((DWORD_PTR) pTmp) & 0x3);
 	pTmp -= m_nBytesLeftOver;
 
 	// if the next block is the terminator, we want to just use up the leftovers

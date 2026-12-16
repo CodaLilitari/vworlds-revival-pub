@@ -178,7 +178,7 @@ else()
 endif()
 
 function(vworlds_midl_compile IDL_FILE)
-    cmake_parse_arguments(MIDL "" "OUTPUT_DIR;HEADER;IID;PROXY;TLB;DLLDATA" "" ${ARGN})
+    cmake_parse_arguments(MIDL "" "OUTPUT_DIR;HEADER;IID;PROXY;TLB;DLLDATA" "DEFINES" ${ARGN})
 
     get_filename_component(IDL_NAME ${IDL_FILE} NAME_WE)
     get_filename_component(IDL_DIR ${IDL_FILE} DIRECTORY)
@@ -205,6 +205,12 @@ function(vworlds_midl_compile IDL_FILE)
         /iid "${MIDL_IID}"
         /I "${VWORLDS_COMMON_DIR}"
     )
+
+    if(MIDL_DEFINES)
+        foreach(_def ${MIDL_DEFINES})
+            list(APPEND MIDL_ARGS /D "${_def}")
+        endforeach()
+    endif()
 
     if(MIDL_PROXY)
         list(APPEND MIDL_ARGS /proxy "${MIDL_PROXY}")
@@ -264,7 +270,6 @@ set(VWORLDS_CORE_IDLS
 
 # IDLs needed for foundatn module (import graphics IDLs but have cpp_quote guards)
 set(VWORLDS_FOUNDATN_IDLS
-    d2d
     vector
     vwtrans
     cellprop
@@ -302,6 +307,14 @@ foreach(IDL_NAME ${VWORLDS_FOUNDATN_IDLS})
     )
 endforeach()
 
+# d2d.idl compiles with /D D2DLIB so D2DLib, CLSID_CDirect2DRM*, and d2d.tlb are generated
+vworlds_midl_compile(
+    "${VWORLDS_COMMON_DIR}/d2d.idl"
+    OUTPUT_DIR "${VWORLDS_COMMON_DIR}"
+    TLB "${VWORLDS_COMMON_DIR}/d2d.tlb"
+    DEFINES D2DLIB
+)
+
 # IDLs that need proxy/stub generation (generated into build dir per architecture)
 set(VWORLDS_PROXY_IDLS vwobject vwprop vwclient inetfile)
 
@@ -331,7 +344,6 @@ if(VWORLDS_BUILD_GRAPHICS)
     set(VWORLDS_GFX_IDLS
         vwrender
         vwframe
-        d2d
         vwgcache
         vwgeom
         vwgeomar
@@ -1085,9 +1097,99 @@ target_link_libraries(uictrl PRIVATE
 )
 
 # =============================================================================
-# vwmm.dll - Multimedia module (graphics, properties, rendering)
+# mmimage (static library) & d2d.dll - Direct2D Retained Mode COM Server
+# (ProgID: D2D.Direct2DRM.1)
 # =============================================================================
 if(VWORLDS_HAS_D3DRM)
+
+add_library(mmimage STATIC
+    d2d/mmimage/src/blt.cpp
+    d2d/mmimage/src/bmpimage.cpp
+    d2d/mmimage/src/ddhelper.cpp
+    d2d/mmimage/src/defpal.cpp
+    d2d/mmimage/src/gifimage.cpp
+    d2d/mmimage/src/imgcache.cpp
+    d2d/mmimage/src/jpgimage.cpp
+    d2d/mmimage/src/mfib.cpp
+    d2d/mmimage/src/mfimage.cpp
+    d2d/mmimage/src/palmap.cpp
+    d2d/mmimage/src/palmapb.cpp
+    d2d/mmimage/src/palmgr.cpp
+    d2d/mmimage/src/pixinfo.cpp
+    d2d/mmimage/src/ppmimage.cpp
+    d2d/mmimage/src/rlesurf.cpp
+)
+
+add_dependencies(mmimage vworlds_midl)
+set_target_properties(mmimage PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+
+target_include_directories(mmimage PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/d2d/mmimage/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/d2d/d2dutils/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/d2d/jpeglib
+    ${VWORLDS_COMMON_DIR}
+    ${D3DRM_INCLUDE_DIR}
+)
+
+target_compile_definitions(mmimage PRIVATE
+    _AFXDLL
+    DIRECT3D_VERSION=0x0700
+)
+
+add_library(d2d SHARED
+    d2d/stdafx.cpp
+    d2d/d2d.cpp
+    d2d/d2drm.cpp
+    d2d/d2drmanm.cpp
+    d2d/d2drmarr.cpp
+    d2d/d2drmdev.cpp
+    d2d/d2drmfrm.cpp
+    d2d/d2drmhsp.cpp
+    d2d/d2drmimg.cpp
+    d2d/d2drmpka.cpp
+    d2d/d2drmvp.cpp
+    d2d/d2dtrans.cpp
+    d2d/displist.cpp
+    # Resources and exports
+    d2d/d2d.rc
+    d2d/d2d.def
+)
+
+add_dependencies(d2d vworlds_midl)
+set_target_properties(d2d PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+
+target_include_directories(d2d PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/d2d
+    ${CMAKE_CURRENT_SOURCE_DIR}/d2d/mmimage/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/d2d/d2dutils/include
+    ${VWORLDS_COMMON_DIR}
+    ${D3DRM_INCLUDE_DIR}
+)
+
+target_compile_definitions(d2d PRIVATE
+    _WINDLL
+    _USRDLL
+    _AFXDLL
+    DIRECT3D_VERSION=0x0700
+)
+
+target_link_libraries(d2d PRIVATE
+    mmimage
+    d2dutils
+    jpeglib
+    ddraw
+    dxguid
+    uuid
+    ole32
+    oleaut32
+    advapi32
+    user32
+    gdi32
+)
+
+# =============================================================================
+# vwmm.dll - Multimedia module (graphics, properties, rendering)
+# =============================================================================
 
 add_library(vwmm SHARED
     # -- vwmm local --

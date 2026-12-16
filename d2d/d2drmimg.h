@@ -26,7 +26,7 @@ typedef struct ImageFrame {
 } ImageFrame;
 
 class ATL_NO_VTABLE CDirect2DRMImage : 
-	public CComDualImpl<ID2DRMImagePrivate, &IID_IDirect2DRMImage, &LIBID_D2DLib>,
+	public IDispatchImpl<ID2DRMImagePrivate, &IID_IDirect2DRMImage, &LIBID_D2DLib>,
 	public ISupportErrorInfo,
 	public CComObjectRoot,
 	public CComCoClass<CDirect2DRMImage, &CLSID_CDirect2DRMImage>,
@@ -41,8 +41,8 @@ public:
 		COM_INTERFACE_ENTRY(IDirect2DRMObject)
 		COM_INTERFACE_ENTRY(IDirect2DRMVisual)
 		COM_INTERFACE_ENTRY(IDirect2DRMImage)
-		COM_INTERFACE_ENTRY(ID2DRMImagePrivate)
-		COM_INTERFACE_ENTRY(ID2DRMVisualPrivate)
+		COM_INTERFACE_ENTRY_IID(IID_ID2DRMImagePrivate, ID2DRMImagePrivate)
+		COM_INTERFACE_ENTRY_IID(IID_ID2DRMVisualPrivate, ID2DRMVisualPrivate)
 		COM_INTERFACE_ENTRY(ISupportErrorInfo)
 	END_COM_MAP()
 

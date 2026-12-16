@@ -13,7 +13,7 @@
 // d2d
 
 class ATL_NO_VTABLE CDirect2DRMDevice :
-	public CComDualImpl<ID2DRMDevicePrivate, &IID_IDirect2DRMDevice, &LIBID_D2DLib>,
+	public IDispatchImpl<ID2DRMDevicePrivate, &IID_IDirect2DRMDevice, &LIBID_D2DLib>,
 	public ISupportErrorInfo,
 	public CComObjectRoot,
 	public CComCoClass<CDirect2DRMDevice, &CLSID_CDirect2DRMDevice>
@@ -26,7 +26,7 @@ public:
 		COM_INTERFACE_ENTRY(IDispatch)
 		COM_INTERFACE_ENTRY(IDirect2DRMObject)
 		COM_INTERFACE_ENTRY(IDirect2DRMDevice)
-		COM_INTERFACE_ENTRY(ID2DRMDevicePrivate)
+		COM_INTERFACE_ENTRY_IID(IID_ID2DRMDevicePrivate, ID2DRMDevicePrivate)
 		COM_INTERFACE_ENTRY(ISupportErrorInfo)
 	END_COM_MAP()
 

@@ -64,7 +64,7 @@ HRESULT
 CImageCache::Reset()
 {
 //	MMTRACE("***RESETTING IMAGE CACHE***\n");
-	int nLength;
+	INT_PTR nLength;
 
 //	MMTRACE("ActiveImages: %d\n", m_listActiveImages.GetCount());
 //	MMTRACE("InActiveImages: %d\n", m_listInactiveImages.GetCount());
@@ -434,7 +434,7 @@ CImageCache::CheckLimits()
 	if ((m_nActiveSize + m_nInactiveSize) > m_nHardLimit) {
 		// remove inactive images until we hit the cut limit or run out of things to delete
 		MMASSERT(m_nCutLimit <= m_nHardLimit);
-		for (int nLength = m_listInactiveImages.GetCount(); 
+		for (INT_PTR nLength = m_listInactiveImages.GetCount(); 
 			(nLength != 0) && ((m_nActiveSize + m_nInactiveSize) > m_nCutLimit); nLength--)
 		{
 			// remove the image from the tail of the inactive list

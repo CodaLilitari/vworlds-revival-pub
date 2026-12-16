@@ -22,7 +22,7 @@ taskkill /f /im renderhost.exe 2>nul
 taskkill /f /im serverV2.exe 2>nul
 timeout /t 1 /nobreak >nul
 
-for %%d in (vwsystem vwmm vwfound vwprops vwstudio vwrendvw objexplr uictrl) do (
+for %%d in (vwsystem d2d vwmm vwfound vwprops vwstudio vwrendvw objexplr uictrl) do (
     %REGSVR% /s /c "%BUILD%\%%d.dll"
 )
 

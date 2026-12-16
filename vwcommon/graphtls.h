@@ -72,7 +72,11 @@ HRESULT CreateGraphicsTools(IWorld *pWorld,
 			else
 			{
 				if(FAILED(hr = ::DirectDrawCreate(NULL, ppDD, NULL))) goto ERROR_ENCOUNTERED;
-				if (FAILED(hr = (*ppDD)->SetCooperativeLevel(NULL, DDSCL_NORMAL))) goto ERROR_ENCOUNTERED;
+				if (FAILED(hr = (*ppDD)->SetCooperativeLevel(NULL, DDSCL_NORMAL)))
+				{
+					if (FAILED(hr = (*ppDD)->SetCooperativeLevel(::GetDesktopWindow(), DDSCL_NORMAL)))
+						goto ERROR_ENCOUNTERED;
+				}
 				((IWorld*)pWorld)->CreateToolFromInterface(CComBSTR("DirectDraw"), *ppDD);
 				((IWorld*)pWorld)->get_Tools(&pTools);
 				pTools->put_Property(CComBSTR("DirectDrawPointer"), CComVariant((IUnknown*)*ppDD));
@@ -137,13 +141,30 @@ HRESULT CreateGraphicsTools(IWorld *pWorld,
 			}
 			else
 			{
-				if (FAILED(hr = ((IWorld*)pWorld)->CreateTool(CComBSTR("Direct2DRM"), CComBSTR("D2D.Direct2DRM.1"), (IUnknown**)ppD2DRM)))
-					goto ERROR_ENCOUNTERED;
-				if (FAILED(hr = (*ppD2DRM)->Init(*ppDD)))
-					goto ERROR_ENCOUNTERED;
-				((IWorld*)pWorld)->get_Tools(&pTools);
-				pTools->put_Property(CComBSTR("Direct2DRMPointer"), CComVariant((IUnknown*)*ppD2DRM));
-				pTools.Release();
+				HRESULT hrD2D = ((IWorld*)pWorld)->CreateTool(CComBSTR("Direct2DRM"), CComBSTR("D2D.Direct2DRM.1"), (IUnknown**)ppD2DRM);
+				if (SUCCEEDED(hrD2D) && *ppD2DRM)
+				{
+					hrD2D = (*ppD2DRM)->Init(*ppDD);
+					if (SUCCEEDED(hrD2D))
+					{
+						((IWorld*)pWorld)->get_Tools(&pTools);
+						pTools->put_Property(CComBSTR("Direct2DRMPointer"), CComVariant((IUnknown*)*ppD2DRM));
+						pTools.Release();
+					}
+					else
+					{
+						TRACE("CreateGraphicsTools: Direct2DRM::Init failed (0x%08lx); continuing without 2D overlay\n", hrD2D);
+						(*ppD2DRM)->Release();
+						*ppD2DRM = NULL;
+					}
+				}
+				else
+				{
+					TRACE("CreateGraphicsTools: D2D.Direct2DRM.1 unavailable (0x%08lx); continuing without 2D overlay\n", hrD2D);
+					*ppD2DRM = NULL;
+				}
+				// Allow VWGeometryCache and 3D rendering to initialize even if d2d.dll is absent.
+				hr = S_OK;
 			}
 		}
 		else
@@ -215,7 +236,12 @@ HRESULT CreateFrontBuffer(IDirectDraw *pDD,
 			ddsd.dwFlags = DDSD_CAPS;
 			ddsd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_3DDEVICE;
 			if (FAILED(hr = pDD->CreateSurface(&ddsd, ppFrontBuffer, NULL)))
-				return hr;
+			{
+				// Modern WDDM DirectDraw drivers may reject DDSCAPS_3DDEVICE on the primary surface.
+				ddsd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE;
+				if (FAILED(hr = pDD->CreateSurface(&ddsd, ppFrontBuffer, NULL)))
+					return hr;
+			}
 		}
 		else
 			goto ERROR_ENCOUNTERED;

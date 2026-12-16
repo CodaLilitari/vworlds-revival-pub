@@ -15,9 +15,16 @@
 //		run nmake -f d2dps.mak in the project directory.
 
 
+#ifndef DIRECT3D_VERSION
+#define DIRECT3D_VERSION 0x0700
+#endif
+
 #include <afxwin.h>
 #include <afxdisp.h>
 
+#ifndef _ATL_ALLOW_DEPRECATED_FUNCTIONS
+#define _ATL_ALLOW_DEPRECATED_FUNCTIONS
+#endif
 #include <atlbase.h>
 //You may derive a class from CComModule and use it if you want to override
 //something, but do not change the name of _Module
@@ -26,7 +33,7 @@ extern CComModule _Module;
 
 #include "resource.h"
 #include "initguid.h"
-#define ERRMGR_NAME g_emD2D;
+#define ERRMGR_NAME g_emD2D
 #include "MMImage.h"
 #include "D2DTrans.h"
 #include <d3drm.h>

@@ -13,7 +13,7 @@
 // d2d
 
 class ATL_NO_VTABLE CDirect2DRMViewport :
-	public CComDualImpl<ID2DRMViewportPrivate, &IID_IDirect2DRMViewport, &LIBID_D2DLib>,
+	public IDispatchImpl<ID2DRMViewportPrivate, &IID_IDirect2DRMViewport, &LIBID_D2DLib>,
 	public ISupportErrorInfo,
 	public CComObjectRoot,
 	public CComCoClass<CDirect2DRMViewport, &CLSID_CDirect2DRMViewport>
@@ -26,7 +26,7 @@ public:
 		COM_INTERFACE_ENTRY(IDispatch)
 		COM_INTERFACE_ENTRY(IDirect2DRMObject)
 		COM_INTERFACE_ENTRY(IDirect2DRMViewport)
-		COM_INTERFACE_ENTRY(ID2DRMViewportPrivate)
+		COM_INTERFACE_ENTRY_IID(IID_ID2DRMViewportPrivate, ID2DRMViewportPrivate)
 		COM_INTERFACE_ENTRY(ISupportErrorInfo)
 	END_COM_MAP()
 	

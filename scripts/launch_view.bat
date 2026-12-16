@@ -19,7 +19,7 @@ taskkill /f /im serverV2.exe 2>/dev/null
 taskkill /f /im cdb.exe 2>/dev/null
 timeout /t 1 /nobreak >/dev/null
 
-for %%d in (vwsystem vwmm vwfound vwprops vwrendvw objexplr uictrl) do (
+for %%d in (vwsystem d2d vwmm vwfound vwprops vwrendvw objexplr uictrl) do (
     %REGSVR% /s /c "%BUILD%\%%d.dll"
 )
 

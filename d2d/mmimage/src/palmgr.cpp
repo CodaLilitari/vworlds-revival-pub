@@ -147,7 +147,7 @@ CColorManager::Reset()
 
 	// delete all of the CColorInfo objects
 	LPCOLORINFO pci;
-	for (int cLength = m_listColorInfo.GetCount(); cLength != 0; cLength--) {
+	for (INT_PTR cLength = m_listColorInfo.GetCount(); cLength != 0; cLength--) {
 		pci = (LPCOLORINFO) m_listColorInfo.RemoveHead();
 		MMASSERT(pci);
 		pci->SetColMgr(NULL);
