@@ -56,10 +56,11 @@ ClipVert LerpClipVert(const ClipVert& a, const ClipVert& b, float t) {
 // Clip polygon against near plane (z >= 0 and w >= 1e-4)
 int ClipPolygonNear(const ClipVert* inVerts, int inCount, ClipVert* outVerts) {
     int outCount = 0;
-    constexpr float kMinW = 1e-4f;
+    static constexpr float kMinW = 1e-4f;
     auto eval = [](const ClipVert& v) -> float {
         // Keep z >= 0 and w >= kMinW; z >= 0 in [0,1] clip space is primary near plane
-        return std::min(v.z, v.w - kMinW);
+        float wDiff = v.w - kMinW;
+        return (v.z < wDiff) ? v.z : wDiff;
     };
     for (int i = 0; i < inCount; ++i) {
         const ClipVert& cur = inVerts[i];
