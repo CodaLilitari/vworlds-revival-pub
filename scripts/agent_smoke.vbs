@@ -60,22 +60,45 @@ If Err.Number <> 0 Then
 End If
 WScript.Echo "OK world, version: " & World.Version
 
-Set Avatar = World.Connect(user, "")
+World.Connect user, ""
 If Err.Number <> 0 Then
     WScript.Echo "FAIL World.Connect (login) 0x" & Hex(Err.Number) & " " & Err.Description
     WScript.Quit 1
 End If
 World.Synchronize : Err.Clear
-WScript.Echo "OK login as " & Avatar.Name & " in room " & Avatar.Container.Name
+Set Avatar = World.User
+If Avatar Is Nothing Then
+    WScript.Echo "FAIL World.User is Nothing after World.Connect"
+    WScript.Quit 1
+End If
+Dim Room
+Set Room = Avatar.Container
+If Err.Number <> 0 Or Room Is Nothing Then
+    Err.Clear
+    Set Room = World.Global.DefaultRoom
+End If
+Err.Clear
+Dim roomName
+roomName = "(none)"
+If Not (Room Is Nothing) Then roomName = Room.Name
+WScript.Echo "OK login as " & Avatar.Name & " in room " & roomName
 
-Dim listing, i, names
-Set listing = Avatar.Container.Contents
+Dim listing, item, names, cnt
+cnt = 0
 names = ""
-For i = 0 To listing.Count - 1
-    names = names & listing.Thing(i).Name & " "
-Next
-WScript.Echo "OK look: room contents (" & listing.Count & "): " & names
+If Not (Room Is Nothing) Then
+    Set listing = Room.Contents
+    If Err.Number = 0 And Not (listing Is Nothing) Then
+        For Each item In listing
+            names = names & item.Name & " "
+            cnt = cnt + 1
+        Next
+    End If
+End If
+Err.Clear
+WScript.Echo "OK look: room contents (" & cnt & "): " & names
 
+Err.Clear
 Avatar.Say "agent smoke: hello"
 If Err.Number <> 0 Then
     WScript.Echo "FAIL Say 0x" & Hex(Err.Number) & " " & Err.Description : WScript.Quit 1

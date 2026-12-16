@@ -361,6 +361,17 @@ els.btnDisconnect.addEventListener('click', async () => {
 bridge.on('OnUIEvent', (ev) => {
   const who = ev?.fromName || 'World';
   const name = ev?.name || '';
+  if (name === 'OnTell' && Array.isArray(ev?.args) && ev.args.length >= 3) {
+    const speaker = ev.args[0]?.name || who;
+    const text = String(ev.args[2] ?? '');
+    const talkType = Number(ev.args[3] ?? 0);
+    if (!text) return;
+    if (talkType === 1) appendChat(`${speaker} ${text}`, 'emote');
+    else if (talkType === 3) appendChat(`${speaker} whispers, "${text}"`, 'whisper');
+    else if (talkType === 6) appendChat(`${speaker} shouts, "${text}"`);
+    else appendChat(`${speaker} says, "${text}"`);
+    return;
+  }
   const fmtArg = (a) =>
     a && typeof a === 'object' ? (a.name || a.text || JSON.stringify(a)) : String(a ?? '');
   const arg = Array.isArray(ev?.args) ? ev.args.map(fmtArg).join(' ') : fmtArg(ev?.args);

@@ -512,6 +512,52 @@ library UICTRLLib
 		[default, source] dispinterface _DVwsoundEvents;
 	};
 
+	//  Primary dispatch interface for CVwcliocxCtrl (VWCLIENTUI.ClientCtrl.1)
+	//  Matches IID_DVwcliocx / IID_DVwcliocxEvents / CLSID in cliocctl.cpp so
+	//  Internet Explorer binds objClient_OnUIEvent / OnConnect / OnReport.
+
+	[ uuid(D4898801-20EF-11D0-8A96-00A0C9082583),
+	  helpstring("Dispatch interface for Vwcliocx Control"), hidden ]
+	dispinterface _DVwcliocx
+	{
+		properties:
+			[id(1)] IDispatch* VWClient;
+			[id(2)] BSTR Version;
+			[id(DISPID_READYSTATE)] long ReadyState;
+
+		methods:
+	};
+
+	//  Event dispatch interface for CVwcliocxCtrl
+
+	[ uuid(D4898802-20EF-11D0-8A96-00A0C9082583),
+	  helpstring("Event interface for Vwcliocx Control") ]
+	dispinterface _DVwcliocxEvents
+	{
+		properties:
+			//  Event interface has no properties
+
+		methods:
+			[id(1)] void OnConnect(IDispatch* pWorld);
+			[id(2)] void OnDisconnect(IDispatch* pWorld);
+			[id(3)] void OnUserConnect(IDispatch* pthing);
+			[id(4)] void OnUserDisconnect(IDispatch* pthing);
+			[id(5)] void OnUserReconnect(IDispatch* pNewClient, IDispatch* pNewWorld, IDispatch* pNewThing);
+			[id(6)] void OnTrace(BSTR bstr);
+			[id(7)] void OnReport(BSTR bstr, long lVal);
+			[id(8)] void OnUIEvent(IDispatch* pthing, BSTR bstrEventName, VARIANT varArg);
+	};
+
+	//  Class information for CVwcliocxCtrl
+
+	[ uuid(D4898803-20EF-11D0-8A96-00A0C9082583),
+	  helpstring("Vwcliocx Control"), control ]
+	coclass Vwcliocx
+	{
+		[default] dispinterface _DVwcliocx;
+		[default, source] dispinterface _DVwcliocxEvents;
+	};
+
 
 
 	//{{AFX_APPEND_ODL}}

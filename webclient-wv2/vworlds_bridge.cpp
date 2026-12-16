@@ -1230,9 +1230,41 @@ wv2json::Value VWorldsBridge::VariantToJson(const VARIANT& var, int depth) {
         case VT_R4:     return wv2json::Value(static_cast<double>(var.fltVal));
         case VT_R8:     return wv2json::Value(var.dblVal);
         case VT_BSTR:   return wv2json::Value(BstrToUtf8(var.bstrVal));
-        case VT_DISPATCH:
+        case VT_DISPATCH: {
             if (!var.pdispVal) return wv2json::Value(nullptr);
+            // Unpack V-Worlds IPropertyList (used by OnTell, OnLogOff, OnShowDialog, etc.)
+            // into a JSON array instead of summarizing it as an empty IThing.
+            CComPtr<IPropertyList> pList;
+            if (SUCCEEDED(var.pdispVal->QueryInterface(IID_IPropertyList,
+                                                       reinterpret_cast<void**>(&pList))) && pList) {
+                wv2json::Value arr = wv2json::Value::MakeArray();
+                long count = 0;
+                if (SUCCEEDED(pList->get_Count(&count))) {
+                    if (count > 256) count = 256;
+                    for (long i = 0; i < count; ++i) {
+                        CComVariant item;
+                        if (SUCCEEDED(pList->get_Property(i, &item))) {
+                            arr.Push(VariantToJson(item, depth + 1));
+                        } else {
+                            CComPtr<IObjectProperty> pObj;
+                            if (SUCCEEDED(pList->get_ObjectProperty(i, &pObj)) && pObj) {
+                                CComPtr<IDispatch> pObjDisp;
+                                if (SUCCEEDED(pObj->QueryInterface(IID_IDispatch,
+                                                                   reinterpret_cast<void**>(&pObjDisp))) && pObjDisp) {
+                                    arr.Push(SummarizeThing(pObjDisp));
+                                } else {
+                                    arr.Push(wv2json::Value(nullptr));
+                                }
+                            } else {
+                                arr.Push(wv2json::Value(nullptr));
+                            }
+                        }
+                    }
+                }
+                return arr;
+            }
             return SummarizeThing(var.pdispVal);
+        }
         default: {
             CComVariant tmp;
             if (SUCCEEDED(VariantChangeType(&tmp, const_cast<VARIANT*>(&var), 0, VT_BSTR)) && tmp.bstrVal) {
