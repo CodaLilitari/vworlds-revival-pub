@@ -12,6 +12,11 @@
 
 #include "stdafx.h"
 #include <d3drmwin.h>
+// readwdb.h names CVWGeometryCacheObject and LPDIRECT2DRM without
+// declaring them; pull their headers first, as readwdb.cpp does.
+#include <d2d.h>
+#include <VWGCache.h>
+#include "vwgcacho.h"
 #include "readwdb.h"
 #include <stdio.h>
 #include <string.h>
