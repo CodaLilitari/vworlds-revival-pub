@@ -125,7 +125,9 @@ strHelp = 			"VWorlds MUD Client — Commands:"+vbCRLF+vbCRLF+ _
 '--------------------------------------
 Sub window_onload
 	OnTopLoad
-	scriptocx.VwClient = top.objClient.VWClient
+	On Error Resume Next
+	Set scriptocx.VwClient = top.objClient.VWClient
+	On Error GoTo 0
 End Sub
 '======================================
 
@@ -206,22 +208,39 @@ Sub OnTopLoad
 		Exit Sub
 	End If
 
+	' Check the plain logged-on flag before touching any COM object, as
+	' the Basic client's Chat.vbs does: during log-on the client object
+	' is disconnected and reconnected, and an untrapped error here used
+	' to abort this routine before it rescheduled itself, which left
+	' txtChat disabled for good.
+	If Not top.sblnLoggedOn Then
+		window.setTimeout "OnTopLoad", 250, "vbs"
+		Exit Sub
+	End If
+
+	On Error Resume Next
+
 	' register this window to recieve UI events
 	If top.sblnAllowContextMenu Then top.AddToEventList window
 
 	' get references to the client
 	Set sobjVWClient = top.objClient.VWClient
-	If top.sblnLoggedOn Then
-		Set sobjWorld = sobjVWClient.World
-		Set sobjUser = sobjWorld.User
-		EnableButtons True
-		txtChat.select
-		txtChat.focus
-		' Show welcome and help on first connect
-		sobjWorld.FireUIEvent sobjUser, "MUDReport", "Welcome to " & sobjWorld.WorldName & "." & vbCRLF & "Type HELP for a list of commands. Type LOOK to see your surroundings." & vbCRLF
-	Else
+	If Err.Number <> 0 Or sobjVWClient Is Nothing Then
+		Err.Clear
+		On Error GoTo 0
 		window.setTimeout "OnTopLoad", 250, "vbs"
+		Exit Sub
 	End If
+
+	Set sobjWorld = sobjVWClient.World
+	Set sobjUser = sobjWorld.User
+	EnableButtons True
+	txtChat.select
+	txtChat.focus
+	' Show welcome and help on first connect
+	sobjWorld.FireUIEvent sobjUser, "MUDReport", "Welcome to " & sobjWorld.WorldName & "." & vbCRLF & "Type HELP for a list of commands. Type LOOK to see your surroundings." & vbCRLF
+
+	On Error GoTo 0
 
 	top.sstrChatText = txtChat.value
 End Sub
@@ -912,8 +931,17 @@ End Sub
 ' Desc: Fires when the client gets a Handle UI event
 '--------------------------------------
 Sub HandleUIEvent(objFrom, strEventName, vntArgs)
+	' The event can arrive before OnTopLoad has run; dereferencing a
+	' Nothing client/world here errored before EnableButtons was reached.
+	If sobjVWClient Is Nothing Then
+		On Error Resume Next
+		Set sobjVWClient = top.objClient.VWClient
+		On Error GoTo 0
+		If sobjVWClient Is Nothing Then Exit Sub
+	End If
 	Select Case strEventName
 	Case "OnUserConnect"
+		If Not sobjVWClient.World Is Nothing Then
 		If vntArgs is sobjVWClient.World.User Then
 			Set sobjWorld = sobjVWClient.World
 			Set sobjUser = sobjWorld.User
@@ -921,11 +949,14 @@ Sub HandleUIEvent(objFrom, strEventName, vntArgs)
 			txtChat.select
 			txtChat.focus
 		End If
+		End If
 	Case "OnUserDisconnect"
+		If Not sobjVWClient.World Is Nothing Then
 		If vntArgs is sobjVWClient.World.User Then
 			Set sobjWorld = Nothing
 			Set sobjUser = Nothing
 			EnableButtons False
+		End If
 		End If
 	Case "vwRenderKeyPress"
 		Select Case vntArgs
