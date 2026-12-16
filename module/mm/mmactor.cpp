@@ -14,6 +14,31 @@
 
 extern HRESULT _GetFrameHelper(IThing *pThing, IVWFrame **ppvwf);
 
+// Same as _GetFrameHelper (mmthing.cpp) but asks for the geometry frame:
+// GetFrame returns the thing's transform frame, whose D3DRM children are
+// not the named .x frames the joints are built from.
+static HRESULT _GetGeometryFrameHelper(IThing *pThing, IVWFrame **ppvwf)
+{
+    CComVariant varReturnVal;
+    HRESULT hr = S_OK;
+
+    if ((pThing == NULL) || (ppvwf == NULL))
+        return E_POINTER;
+
+    *ppvwf = NULL;
+
+    if (FAILED(hr = pThing->InvokeMethodExt(CComBSTR("GetGeometryFrame"), NULL, &varReturnVal)))
+        return hr;
+
+    if (varReturnVal.vt != VT_DISPATCH || !varReturnVal.pdispVal)
+        return S_OK;
+
+    *ppvwf = (IVWFrame*)varReturnVal.pdispVal;
+    SAFEADDREF(varReturnVal.pdispVal);
+
+    return hr;
+}
+
 // Per-joint data: D3DRM frame + rest-pose matrix saved at InitializeActor time
 struct JointData {
     LPDIRECT3DRMFRAME pFrame;
@@ -83,11 +108,19 @@ void CMultimediaExemplarObject::CreateJointsFromFrame(IThing* pThis, LPDIRECT3DR
                 // Create joint
                 CComPtr<IJoint> pJoint;
                 CLSID clsid;
-                CLSIDFromProgID(L"VWSYSTEM.Joint.1", &clsid);
-                HRESULT hr = CoCreateInstance(clsid, NULL, CLSCTX_INPROC_SERVER,
-                    IID_IJoint, (void**)&pJoint);
+                HRESULT hr = CLSIDFromProgID(L"VWSYSTEM.Joint.1", &clsid);
+                if (SUCCEEDED(hr))
+                    hr = CoCreateInstance(clsid, NULL, CLSCTX_INPROC_SERVER,
+                        IID_IJoint, (void**)&pJoint);
 
-                if (SUCCEEDED(hr) && pJoint)
+                if (FAILED(hr) || !pJoint)
+                {
+                    VWTRACE(m_pWorld, "VWMMTHING", VWT_ERROR,
+                        "ActorInitialize: joint '%s' not created, hr=%x (is VWSYSTEM.Joint.1 registered?)\n", szName, hr);
+                    pChild->Release();
+                    delete pJD;
+                }
+                else
                 {
                     pJoint->SetID(jointID++);
                     pJoint->AddDOF(8);  // XR
@@ -175,8 +208,13 @@ STDMETHODIMP CMultimediaExemplarObject::ActorInitialize()
     if (FAILED(hr = m_pWorld->get_This(&pThis)))
         return hr;
 
-    // Get the geometry frame
+    // Get the geometry frame. GetFrame is the transform frame; the named
+    // .x frames hang under the geometry frame, so fall back to
+    // GetGeometryFrame when GetFrame has nothing (both return S_OK with a
+    // NULL frame when the geometry has not loaded yet).
     hr = _GetFrameHelper(pThis, &pFrame);
+    if (SUCCEEDED(hr) && !pFrame)
+        hr = _GetGeometryFrameHelper(pThis, &pFrame);
     if (FAILED(hr) || !pFrame)
     {
         VWTRACE(m_pWorld, "VWMMTHING", VWT_ERROR, "ActorInitialize: no geometry frame (load geometry first)\n");
@@ -197,6 +235,16 @@ STDMETHODIMP CMultimediaExemplarObject::ActorInitialize()
     CreateJointsFromFrame(pThis, pd3drmf, jointID);
 
     SAFERELEASE(pd3drmf);
+
+    // Zero joints means SetJointRotation can only fail later with a
+    // property-not-exist error that hides the real cause; fail here.
+    if (jointID == 1)
+    {
+        VWTRACE(m_pWorld, "VWMMTHING", VWT_ERROR, "ActorInitialize: frame tree produced no joints (no named frames, or VWSYSTEM.Joint.1 not registered)\n");
+        OutputDebugStringA("ActorInitialize: created 0 joints\n");
+        return E_FAIL;
+    }
+
     VWTRACE(m_pWorld, "VWMMTHING", VWT_METHOD, "ActorInitialize: created %d joints\n", jointID - 1);
 
     // Report to OutputDebugString so it's visible in debugger/DbgView
@@ -456,6 +504,7 @@ STDMETHODIMP CMultimediaExemplarObject::ActorPlayAnimation(BSTR bstrAnimFile)
 
     // Play frames
     int totalFramesPlayed = 0;
+    int totalJointsApplied = 0;
     do {
         if (line.IsEmpty() || line[0] == '#') continue;
 
@@ -601,6 +650,7 @@ STDMETHODIMP CMultimediaExemplarObject::ActorPlayAnimation(BSTR bstrAnimFile)
             dbg.Format("PlayAnimation frame %d: %d joints applied, %d missed, %d bones chained\n", frameNum, jointsThisFrame, jointsMissed, numBones);
             OutputDebugStringA((LPCSTR)dbg);
         }
+        totalJointsApplied += jointsThisFrame;
         totalFramesPlayed++;
 
         // Wait for next frame
@@ -630,6 +680,16 @@ STDMETHODIMP CMultimediaExemplarObject::ActorPlayAnimation(BSTR bstrAnimFile)
     }
 
     VWTRACE(m_pWorld, "VWMMTHING", VWT_METHOD, "PlayAnimation: done, %d frames played\n", totalFramesPlayed);
+
+    // A run that applied no joint at all animated nothing (the usual
+    // cause is InitializeActor never having created the Joint_*
+    // properties); reporting success for it hid exactly that failure.
+    if (totalJointsApplied == 0)
+    {
+        VWTRACE(m_pWorld, "VWMMTHING", VWT_ERROR, "PlayAnimation: no joints applied (run InitializeActor first?)\n");
+        return E_FAIL;
+    }
+
     return S_OK;
 }
 
