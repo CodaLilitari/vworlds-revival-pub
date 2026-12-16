@@ -478,9 +478,9 @@ HRESULT CScriptModuleObject::LoadScript()
 		goto ERROR_ENCOUNTERED;
 
 	// Load the file
-	// REVIEW: check if this is the VBScript "special" module
+	// Check if this is a special inline module (:VBScript or :JavaScript/:JS)
 	strPath = m_bstrScriptPath;
-	if (strPath != ":VBScript")
+	if (strPath.CompareNoCase(":VBScript") != 0 && strPath.CompareNoCase(":JavaScript") != 0 && strPath.CompareNoCase(":JS") != 0)
 	{
 		hr = m_pWorld->get_ToolExt(bstrInetfile, (IUnknown**)&pInetfile);
 		if (FAILED(hr))

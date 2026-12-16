@@ -31,6 +31,7 @@ endif()
 set(VWORLDS_D3DRM_BACKEND "${_VWORLDS_D3DRM_DEFAULT}" CACHE STRING "D3DRM implementation backend: legacy (Win32 Microsoft DLL), sdl3 (clean-room SDL3 facade), or stub (x64 import lib only)")
 set_property(CACHE VWORLDS_D3DRM_BACKEND PROPERTY STRINGS legacy sdl3 stub)
 option(VWORLDS_BUILD_D3DRM_SDL3 "Build clean-room SDL3-backed d3drm.dll facade (auto-ON when VWORLDS_D3DRM_BACKEND=sdl3)" OFF)
+option(VWORLDS_ENABLE_QUICKJS "Enable QuickJS-ng embedded JavaScript + VBScript transpiler backend for CScriptSite" ON)
 
 if(VWORLDS_D3DRM_BACKEND STREQUAL "sdl3")
     set(VWORLDS_BUILD_D3DRM_SDL3 ON CACHE BOOL "" FORCE)
@@ -46,6 +47,11 @@ if(VWORLDS_BUILD_D3DRM_SDL3)
         # Keep third-party SDL3 C warnings out of VWorlds first-party warning tallies
         target_compile_options(SDL3-static PRIVATE /W0)
     endif()
+endif()
+
+# Build QuickJS-ng embedded script engine + VBS->JS transpiler before legacy global overrides
+if(VWORLDS_ENABLE_QUICKJS)
+    add_subdirectory(vwscript_js)
 endif()
 
 if(VWORLDS_D3DRM_BACKEND STREQUAL "sdl3")
@@ -580,6 +586,11 @@ target_link_libraries(vwsystem PRIVATE
     shlwapi
 )
 
+if(VWORLDS_ENABLE_QUICKJS)
+    target_compile_definitions(vwsystem PRIVATE VWORLDS_ENABLE_QUICKJS=1)
+    target_link_libraries(vwsystem PRIVATE vwscript_js)
+endif()
+
 # =============================================================================
 # sengine.exe - Script Engine (MFC MDI Application)
 # =============================================================================
@@ -629,6 +640,11 @@ target_link_libraries(sengine PRIVATE
     shell32
     comdlg32
 )
+
+if(VWORLDS_ENABLE_QUICKJS)
+    target_compile_definitions(sengine PRIVATE VWORLDS_ENABLE_QUICKJS=1)
+    target_link_libraries(sengine PRIVATE vwscript_js)
+endif()
 
 add_dependencies(sengine vworlds_midl)
 
@@ -1083,6 +1099,11 @@ target_link_libraries(uictrl PRIVATE
     dxguid
     vworlds_d3drm
 )
+
+if(VWORLDS_ENABLE_QUICKJS)
+    target_compile_definitions(uictrl PRIVATE VWORLDS_ENABLE_QUICKJS=1)
+    target_link_libraries(uictrl PRIVATE vwscript_js)
+endif()
 
 # =============================================================================
 # vwmm.dll - Multimedia module (graphics, properties, rendering)
@@ -1540,4 +1561,5 @@ message(STATUS "  Graphics:    ${VWORLDS_BUILD_GRAPHICS}")
 message(STATUS "  D3DRM:       ${VWORLDS_D3DRM_BACKEND} (build sdl3=${VWORLDS_BUILD_D3DRM_SDL3})")
 message(STATUS "  Apps:        ${VWORLDS_BUILD_APPS}")
 message(STATUS "  Foundatn:    ${VWORLDS_BUILD_FOUNDATN}")
+message(STATUS "  QuickJS:     ${VWORLDS_ENABLE_QUICKJS}")
 message(STATUS "")

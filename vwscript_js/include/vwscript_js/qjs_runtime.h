@@ -7,10 +7,12 @@
 #include <vector>
 
 #ifdef _WIN32
+#if !defined(_WINDOWS_) && !defined(__AFXWIN_H__)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#endif
 #include <oaidl.h>
 #include <oleauto.h>
 #endif

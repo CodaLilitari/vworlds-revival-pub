@@ -1734,10 +1734,13 @@ HRESULT QjsRuntime::EvalScriptletCom(const std::string& code, ScriptLanguage lan
 
     std::string js_code;
     if (lang == ScriptLanguage::VBScript) {
-        TranspileOptions expr_opts;
-        expr_opts.expression_mode = true;
-        expr_opts.register_exports = false;
-        TranspileResult tr = TranspileVBScriptToJS(code, expr_opts);
+        TranspileResult tr;
+        if (pvarResult != nullptr) {
+            TranspileOptions expr_opts;
+            expr_opts.expression_mode = true;
+            expr_opts.register_exports = false;
+            tr = TranspileVBScriptToJS(code, expr_opts);
+        }
         if (!tr.ok) {
             TranspileOptions stmt_opts;
             stmt_opts.expression_mode = false;
