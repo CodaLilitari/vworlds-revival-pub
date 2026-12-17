@@ -308,6 +308,20 @@ STDMETHODIMP TextureImpl::InitFromSurface(LPDIRECTDRAWSURFACE lpDDS) {
         sourceSurface_ = lpDDS;
         sourceSurface_->AddRef();
     }
+    // Query color key and palette BEFORE Lock(): DirectDraw returns DDERR_SURFACEBUSY
+    // if GetColorKey/GetPalette are called while a surface lock is held.
+    DDCOLORKEY ck{};
+    bool hasColorKey = SUCCEEDED(lpDDS->GetColorKey(DDCKEY_SRCBLT, &ck));
+    PALETTEENTRY pal[256]{};
+    bool hasPal = false;
+    {
+        LPDIRECTDRAWPALETTE ddPal = nullptr;
+        if (SUCCEEDED(lpDDS->GetPalette(&ddPal)) && ddPal) {
+            if (SUCCEEDED(ddPal->GetEntries(0, 0, 256, pal))) hasPal = true;
+            ddPal->Release();
+        }
+    }
+
     DDSURFACEDESC ddsd{};
     ddsd.dwSize = sizeof(ddsd);
     HRESULT hr = lpDDS->Lock(nullptr, &ddsd, DDLOCK_READONLY | DDLOCK_WAIT, nullptr);
@@ -315,26 +329,23 @@ STDMETHODIMP TextureImpl::InitFromSurface(LPDIRECTDRAWSURFACE lpDDS) {
         const uint32_t w = ddsd.dwWidth;
         const uint32_t h = ddsd.dwHeight;
         std::vector<uint32_t> px(static_cast<size_t>(w) * h, 0xFFFFFFFFu);
-        PALETTEENTRY pal[256]{};
-        bool hasPal = false;
-        if (ddsd.ddpfPixelFormat.dwRGBBitCount == 8) {
-            LPDIRECTDRAWPALETTE ddPal = nullptr;
-            if (SUCCEEDED(lpDDS->GetPalette(&ddPal)) && ddPal) {
-                if (SUCCEEDED(ddPal->GetEntries(0, 0, 256, pal))) hasPal = true;
-                ddPal->Release();
-            }
-        }
-        DDCOLORKEY ck{};
-        bool hasColorKey = false;
-        if (ddsd.dwFlags & DDSD_CKSRCBLT) {
+        if (!hasColorKey && (ddsd.dwFlags & DDSD_CKSRCBLT)) {
             ck = ddsd.ddckCKSrcBlt;
             hasColorKey = true;
-        } else if (SUCCEEDED(lpDDS->GetColorKey(DDCKEY_SRCBLT, &ck))) {
-            hasColorKey = true;
         }
+        const uint32_t bpp = ddsd.ddpfPixelFormat.dwRGBBitCount;
+        const uint32_t rm = ddsd.ddpfPixelFormat.dwRBitMask ? ddsd.ddpfPixelFormat.dwRBitMask
+                            : (bpp == 16 ? 0xF800u : 0x00FF0000u);
+        const uint32_t gm = ddsd.ddpfPixelFormat.dwGBitMask ? ddsd.ddpfPixelFormat.dwGBitMask
+                            : (bpp == 16 ? 0x07E0u : 0x0000FF00u);
+        const uint32_t bm = ddsd.ddpfPixelFormat.dwBBitMask ? ddsd.ddpfPixelFormat.dwBBitMask
+                            : (bpp == 16 ? 0x001Fu : 0x000000FFu);
+        const uint32_t am = ddsd.ddpfPixelFormat.dwRGBAlphaBitMask;
+        const uint32_t ckMask = (bpp >= 16 && am == 0) ? (rm | gm | bm) : 0xFFFFFFFFu;
+        const uint32_t ckLow = ck.dwColorSpaceLowValue & ckMask;
+        const uint32_t ckHigh = ck.dwColorSpaceHighValue & ckMask;
         bool anyTransparent = false;
         const uint8_t* base = static_cast<const uint8_t*>(ddsd.lpSurface);
-        const uint32_t bpp = ddsd.ddpfPixelFormat.dwRGBBitCount;
         for (uint32_t y = 0; y < h; ++y) {
             const uint8_t* row = base + static_cast<size_t>(y) * ddsd.lPitch;
             for (uint32_t x = 0; x < w; ++x) {
@@ -348,26 +359,24 @@ STDMETHODIMP TextureImpl::InitFromSurface(LPDIRECTDRAWSURFACE lpDDS) {
                 } else if (bpp == 16) {
                     uint16_t v;
                     std::memcpy(&v, row + x * 2, 2);
-                    rawVal = v;
-                    r = ExtractChannel(v, ddsd.ddpfPixelFormat.dwRBitMask ? ddsd.ddpfPixelFormat.dwRBitMask : 0xF800u);
-                    g = ExtractChannel(v, ddsd.ddpfPixelFormat.dwGBitMask ? ddsd.ddpfPixelFormat.dwGBitMask : 0x07E0u);
-                    b = ExtractChannel(v, ddsd.ddpfPixelFormat.dwBBitMask ? ddsd.ddpfPixelFormat.dwBBitMask : 0x001Fu);
-                    if (ddsd.ddpfPixelFormat.dwRGBAlphaBitMask)
-                        a = ExtractChannel(v, ddsd.ddpfPixelFormat.dwRGBAlphaBitMask);
+                    rawVal = v & ckMask;
+                    r = ExtractChannel(v, rm);
+                    g = ExtractChannel(v, gm);
+                    b = ExtractChannel(v, bm);
+                    if (am) a = ExtractChannel(v, am);
                 } else if (bpp == 24) {
                     b = row[x * 3]; g = row[x * 3 + 1]; r = row[x * 3 + 2];
-                    rawVal = static_cast<uint32_t>(b) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(r) << 16);
+                    rawVal = (static_cast<uint32_t>(b) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(r) << 16)) & ckMask;
                 } else if (bpp == 32) {
                     uint32_t v;
                     std::memcpy(&v, row + x * 4, 4);
-                    rawVal = v;
-                    r = ExtractChannel(v, ddsd.ddpfPixelFormat.dwRBitMask ? ddsd.ddpfPixelFormat.dwRBitMask : 0x00FF0000u);
-                    g = ExtractChannel(v, ddsd.ddpfPixelFormat.dwGBitMask ? ddsd.ddpfPixelFormat.dwGBitMask : 0x0000FF00u);
-                    b = ExtractChannel(v, ddsd.ddpfPixelFormat.dwBBitMask ? ddsd.ddpfPixelFormat.dwBBitMask : 0x000000FFu);
-                    if (ddsd.ddpfPixelFormat.dwRGBAlphaBitMask)
-                        a = ExtractChannel(v, ddsd.ddpfPixelFormat.dwRGBAlphaBitMask);
+                    rawVal = v & ckMask;
+                    r = ExtractChannel(v, rm);
+                    g = ExtractChannel(v, gm);
+                    b = ExtractChannel(v, bm);
+                    if (am) a = ExtractChannel(v, am);
                 }
-                if (hasColorKey && rawVal >= ck.dwColorSpaceLowValue && rawVal <= ck.dwColorSpaceHighValue) {
+                if (hasColorKey && rawVal >= ckLow && rawVal <= ckHigh) {
                     a = 0;
                     anyTransparent = true;
                 }
@@ -423,15 +432,7 @@ uint32_t TextureImpl::Sample(float u, float v, bool wrapU, bool wrapV, bool line
     auto fetch = [&](int ix, int iy) -> uint32_t {
         ix = ((ix % static_cast<int>(width_)) + static_cast<int>(width_)) % static_cast<int>(width_);
         iy = ((iy % static_cast<int>(height_)) + static_cast<int>(height_)) % static_cast<int>(height_);
-        return rgba_[static_cast<size_t>(iy) * width_ + ix];
-    };
-
-    if (!linear) {
-        int ix = static_cast<int>(su * static_cast<float>(width_));
-        int iy = static_cast<int>(sv * static_cast<float>(height_));
-        if (ix >= static_cast<int>(width_)) ix = static_cast<int>(width_) - 1;
-        if (iy >= static_cast<int>(height_)) iy = static_cast<int>(height_) - 1;
-        uint32_t col = fetch(ix, iy);
+        uint32_t col = rgba_[static_cast<size_t>(iy) * width_ + ix];
         if (decalTransparent_) {
             uint8_t tr = static_cast<uint8_t>((decalTransColor_ >> 16) & 0xFFu);
             uint8_t tg = static_cast<uint8_t>((decalTransColor_ >> 8) & 0xFFu);
@@ -441,6 +442,14 @@ uint32_t TextureImpl::Sample(float u, float v, bool wrapU, bool wrapV, bool line
             }
         }
         return col;
+    };
+
+    if (!linear) {
+        int ix = static_cast<int>(su * static_cast<float>(width_));
+        int iy = static_cast<int>(sv * static_cast<float>(height_));
+        if (ix >= static_cast<int>(width_)) ix = static_cast<int>(width_) - 1;
+        if (iy >= static_cast<int>(height_)) iy = static_cast<int>(height_) - 1;
+        return fetch(ix, iy);
     }
 
     float fx = su * static_cast<float>(width_) - 0.5f;

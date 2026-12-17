@@ -526,6 +526,84 @@ void TestAll35InWorldCorpus(const fs::path& content_root) {
     }
 }
 
+void TestStarlightObservatoryScript(const fs::path& repo_root) {
+    fs::path script_path = repo_root / "scripts" / "starlight_observatory.js";
+    if (!fs::exists(script_path)) {
+        Check(false, "scripts/starlight_observatory.js exists", script_path.string());
+        return;
+    }
+
+    vwscript::QjsRuntime rt;
+    Check(rt.Initialize(), "StarlightObservatory QjsRuntime::Initialize");
+
+    const char* mock_world = R"JS(
+        const _things = {
+            CelestialCore: { Name: "CelestialCore", Description: "Initial core" },
+            BeaconOrb: { Name: "BeaconOrb", Description: "Initial beacon", BeaconLit: false }
+        };
+        const _rotunda = { Name: "StarlightRotunda", AstrolabeReadings: 0, TourCount: 0 };
+        globalThis.World = globalThis.world = {
+            This: _rotunda,
+            Super: { Name: "Room_Exemplar" },
+            Find: function(name) { return _things[name] || null; },
+            _things: _things
+        };
+    )JS";
+    Check(rt.LoadCode(mock_world, vwscript::ScriptLanguage::JavaScript, "starlight_mock.js"),
+          "Load StarlightObservatory mock World", rt.GetLastError().message);
+
+    std::string src = ReadFile(script_path);
+    Check(!src.empty(), "Read scripts/starlight_observatory.js");
+    Check(rt.LoadCode(src, vwscript::ScriptLanguage::JavaScript, "starlight_observatory.js"),
+          "Load scripts/starlight_observatory.js on QuickJS-ng", rt.GetLastError().message);
+
+    std::string out;
+    Check(rt.CallFunctionJson("InspectAstrolabe", {"\"Stargazer\""}, &out) &&
+              out.find("Reading #1 for Stargazer") != std::string::npos &&
+              out.find("azimuth 37 deg") != std::string::npos,
+          "InspectAstrolabe #1 aligns armillary and increments counter", out);
+
+    Check(rt.CallFunctionJson("InspectAstrolabe", {"\"Vespera\""}, &out) &&
+              out.find("Reading #2 for Vespera") != std::string::npos &&
+              out.find("azimuth 74 deg") != std::string::npos,
+          "InspectAstrolabe #2 advances alignment", out);
+
+    Check(rt.EvalToString("World._things.CelestialCore.Description", vwscript::ScriptLanguage::JavaScript, &out) &&
+              out.find("Reading #2 for Vespera") != std::string::npos,
+          "InspectAstrolabe updates CelestialCore.Description via World.Find", out);
+
+    Check(rt.CallFunctionJson("ToggleStarlightBeacon", {"\"Vespera\""}, &out) &&
+              out.find("BEACON_ON|Vespera|Ignited") != std::string::npos,
+          "ToggleStarlightBeacon ignites BeaconOrb", out);
+
+    Check(rt.CallFunctionJson("ToggleStarlightBeacon", {"\"Stargazer\""}, &out) &&
+              out.find("BEACON_OFF|Stargazer|Resting") != std::string::npos,
+          "ToggleStarlightBeacon rests BeaconOrb on second toggle", out);
+
+    std::string f1, f2;
+    Check(rt.CallFunctionJson("ConstellationFortune", {"\"Andrei\""}, &f1) &&
+              rt.CallFunctionJson("ConstellationFortune", {"\"Andrei\""}, &f2) &&
+              f1 == f2 && f1.find(':') != std::string::npos,
+          "ConstellationFortune returns deterministic constellation reading", f1);
+
+    Check(rt.CallFunctionJson("GuidedTourStep", {"0", "\"Stargazer\""}, &out) &&
+              out.find("\"room\":\"StarlightRotunda\"") != std::string::npos &&
+              out.find("\"landmark\":\"AstrolabePedestal\"") != std::string::npos,
+          "GuidedTourStep(0) starts at AstrolabePedestal in StarlightRotunda", out);
+
+    Check(rt.CallFunctionJson("GuidedTourStep", {"2", "\"Stargazer\""}, &out) &&
+              out.find("\"portal\":\"NorthPortal\"") != std::string::npos,
+          "GuidedTourStep(2) crosses NorthPortal", out);
+
+    Check(rt.CallFunctionJson("GuidedTourStep", {"3", "\"Stargazer\""}, &out) &&
+              out.find("\"room\":\"StarlightTerrace\"") != std::string::npos &&
+              out.find("\"landmark\":\"BeaconOrb\"") != std::string::npos,
+          "GuidedTourStep(3) visits BeaconOrb on StarlightTerrace", out);
+
+    Check(rt.EvalToString("String(World.This.TourCount)", vwscript::ScriptLanguage::JavaScript, &out) && out == "1",
+          "GuidedTourStep increments World.This.TourCount on step 0", out);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -538,6 +616,7 @@ int main(int argc, char** argv) {
 
     if (fs::exists(content_root)) {
         TestAll35InWorldCorpus(content_root);
+        TestStarlightObservatoryScript(fs::absolute(content_root).parent_path());
     } else {
         std::cerr << "WARNING: content dir not found at " << content_root.string()
                   << " (pass path as argv[1])\n";

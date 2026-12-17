@@ -585,6 +585,229 @@ void TestProgressiveMeshTextureAndUserVisual() {
 }
 
 // =============================================================================
+// Test 5b: Decal & DirectDraw Surface Color-Key Transparency (Classic + Modern)
+// =============================================================================
+#if defined(_WIN32)
+class MockColorKeySurface final : public IDirectDrawSurface {
+public:
+    MockColorKeySurface(uint32_t w, uint32_t h, const uint32_t* xrgbPixels, DWORD keyLow, DWORD keyHigh)
+        : w_(w), h_(h), pixels_(xrgbPixels, xrgbPixels + static_cast<size_t>(w) * h), keyLow_(keyLow), keyHigh_(keyHigh) {}
+
+    bool colorKeyQueriedBeforeLock = false;
+    bool colorKeyRejectedWhileLocked = false;
+
+    STDMETHODIMP QueryInterface(REFIID, LPVOID* ppv) override { if (ppv) *ppv = nullptr; return E_NOINTERFACE; }
+    STDMETHODIMP_(ULONG) AddRef() override { return ++refs_; }
+    STDMETHODIMP_(ULONG) Release() override { ULONG r = --refs_; if (r == 0) delete this; return r; }
+    STDMETHODIMP AddAttachedSurface(LPDIRECTDRAWSURFACE) override { return E_NOTIMPL; }
+    STDMETHODIMP AddOverlayDirtyRect(LPRECT) override { return E_NOTIMPL; }
+    STDMETHODIMP Blt(LPRECT, LPDIRECTDRAWSURFACE, LPRECT, DWORD, LPDDBLTFX) override { return E_NOTIMPL; }
+    STDMETHODIMP BltBatch(LPDDBLTBATCH, DWORD, DWORD) override { return E_NOTIMPL; }
+    STDMETHODIMP BltFast(DWORD, DWORD, LPDIRECTDRAWSURFACE, LPRECT, DWORD) override { return E_NOTIMPL; }
+    STDMETHODIMP DeleteAttachedSurface(DWORD, LPDIRECTDRAWSURFACE) override { return E_NOTIMPL; }
+    STDMETHODIMP EnumAttachedSurfaces(LPVOID, LPDDENUMSURFACESCALLBACK) override { return E_NOTIMPL; }
+    STDMETHODIMP EnumOverlayZOrders(DWORD, LPVOID, LPDDENUMSURFACESCALLBACK) override { return E_NOTIMPL; }
+    STDMETHODIMP Flip(LPDIRECTDRAWSURFACE, DWORD) override { return E_NOTIMPL; }
+    STDMETHODIMP GetAttachedSurface(LPDDSCAPS, LPDIRECTDRAWSURFACE*) override { return E_NOTIMPL; }
+    STDMETHODIMP GetBltStatus(DWORD) override { return E_NOTIMPL; }
+    STDMETHODIMP GetCaps(LPDDSCAPS) override { return E_NOTIMPL; }
+    STDMETHODIMP GetClipper(LPDIRECTDRAWCLIPPER*) override { return E_NOTIMPL; }
+    STDMETHODIMP GetColorKey(DWORD flags, LPDDCOLORKEY ck) override {
+        if (locked_) {
+            colorKeyRejectedWhileLocked = true;
+            return DDERR_SURFACEBUSY;
+        }
+        if ((flags & DDCKEY_SRCBLT) && ck) {
+            ck->dwColorSpaceLowValue = keyLow_;
+            ck->dwColorSpaceHighValue = keyHigh_;
+            colorKeyQueriedBeforeLock = true;
+            return DD_OK;
+        }
+        return DDERR_NOCOLORKEY;
+    }
+    STDMETHODIMP GetDC(HDC*) override { return E_NOTIMPL; }
+    STDMETHODIMP GetFlipStatus(DWORD) override { return E_NOTIMPL; }
+    STDMETHODIMP GetOverlayPosition(LPLONG, LPLONG) override { return E_NOTIMPL; }
+    STDMETHODIMP GetPalette(LPDIRECTDRAWPALETTE* p) override {
+        if (locked_) return DDERR_SURFACEBUSY;
+        if (p) *p = nullptr;
+        return DDERR_NOPALETTEATTACHED;
+    }
+    STDMETHODIMP GetPixelFormat(LPDDPIXELFORMAT) override { return E_NOTIMPL; }
+    STDMETHODIMP GetSurfaceDesc(LPDDSURFACEDESC) override { return E_NOTIMPL; }
+    STDMETHODIMP Initialize(LPDIRECTDRAW, LPDDSURFACEDESC) override { return E_NOTIMPL; }
+    STDMETHODIMP IsLost() override { return DD_OK; }
+    STDMETHODIMP Lock(LPRECT, LPDDSURFACEDESC ddsd, DWORD, HANDLE) override {
+        if (!ddsd) return DDERR_INVALIDPARAMS;
+        locked_ = true;
+        ddsd->dwFlags = DDSD_WIDTH | DDSD_HEIGHT | DDSD_PITCH | DDSD_PIXELFORMAT | DDSD_LPSURFACE;
+        ddsd->dwWidth = w_;
+        ddsd->dwHeight = h_;
+        ddsd->lPitch = static_cast<LONG>(w_ * 4);
+        ddsd->lpSurface = pixels_.data();
+        ddsd->ddpfPixelFormat = {};
+        ddsd->ddpfPixelFormat.dwSize = sizeof(DDPIXELFORMAT);
+        ddsd->ddpfPixelFormat.dwFlags = DDPF_RGB;
+        ddsd->ddpfPixelFormat.dwRGBBitCount = 32;
+        ddsd->ddpfPixelFormat.dwRBitMask = 0x00FF0000u;
+        ddsd->ddpfPixelFormat.dwGBitMask = 0x0000FF00u;
+        ddsd->ddpfPixelFormat.dwBBitMask = 0x000000FFu;
+        ddsd->ddpfPixelFormat.dwRGBAlphaBitMask = 0x00000000u;
+        return DD_OK;
+    }
+    STDMETHODIMP ReleaseDC(HDC) override { return E_NOTIMPL; }
+    STDMETHODIMP Restore() override { return DD_OK; }
+    STDMETHODIMP SetClipper(LPDIRECTDRAWCLIPPER) override { return E_NOTIMPL; }
+    STDMETHODIMP SetColorKey(DWORD, LPDDCOLORKEY) override { return E_NOTIMPL; }
+    STDMETHODIMP SetOverlayPosition(LONG, LONG) override { return E_NOTIMPL; }
+    STDMETHODIMP SetPalette(LPDIRECTDRAWPALETTE) override { return E_NOTIMPL; }
+    STDMETHODIMP Unlock(LPVOID) override { locked_ = false; return DD_OK; }
+    STDMETHODIMP UpdateOverlay(LPRECT, LPDIRECTDRAWSURFACE, LPRECT, DWORD, LPDDOVERLAYFX) override { return E_NOTIMPL; }
+    STDMETHODIMP UpdateOverlayDisplay(DWORD) override { return E_NOTIMPL; }
+    STDMETHODIMP UpdateOverlayZOrder(DWORD, LPDIRECTDRAWSURFACE) override { return E_NOTIMPL; }
+
+private:
+    ULONG refs_ = 1;
+    uint32_t w_ = 0, h_ = 0;
+    std::vector<uint32_t> pixels_;
+    DWORD keyLow_ = 0, keyHigh_ = 0;
+    bool locked_ = false;
+};
+#endif
+
+void TestColorKeyTransparency(const char* modeName) {
+    std::printf("--- Test 5b (%s mode): Decal & DDCKEY_SRCBLT color-key transparency ---\n", modeName);
+#if defined(_WIN32)
+    _putenv_s("VWORLDS_RENDER_MODE", modeName);
+#else
+    setenv("VWORLDS_RENDER_MODE", modeName, 1);
+#endif
+
+    LPDIRECT3DRM rm = nullptr;
+    CHECK_HR(Direct3DRMCreate(&rm), "Direct3DRMCreate for transparency test");
+    LPDIRECT3DRMDEVICE dev = nullptr;
+    CHECK_HR(rm->CreateDevice(160, 120, &dev), "CreateDevice(160,120) for transparency");
+
+    LPDIRECT3DRMFRAME scene = nullptr, cam = nullptr, obj = nullptr;
+    rm->CreateFrame(nullptr, &scene);
+    rm->CreateFrame(scene, &cam);
+    rm->CreateFrame(scene, &obj);
+    cam->SetPosition(scene, 0, 0, -2.0f);
+    cam->LookAt(obj, scene, D3DRMCONSTRAIN_Z);
+    // Bright green background so transparent cutout pixels are unmistakable.
+    scene->SetSceneBackgroundRGB(0.0f, 1.0f, 0.0f);
+
+    LPDIRECT3DRMLIGHT amb = nullptr;
+    rm->CreateLightRGB(D3DRMLIGHT_AMBIENT, 1.0f, 1.0f, 1.0f, &amb);
+    scene->AddLight(amb);
+
+    // 8x8 RGBA texture: outer 2-texel border is black (0,0,0), inner 4x4 is magenta (255,0,255).
+    uint8_t texPixels[8 * 8 * 4]{};
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            bool inner = (x >= 2 && x < 6 && y >= 2 && y < 6);
+            size_t idx = static_cast<size_t>(y * 8 + x) * 4;
+            texPixels[idx + 0] = inner ? 255 : 0;
+            texPixels[idx + 1] = 0;
+            texPixels[idx + 2] = inner ? 255 : 0;
+            texPixels[idx + 3] = 255;
+        }
+    }
+    D3DRMIMAGE img{};
+    img.width = 8; img.height = 8; img.aspectx = 1; img.aspecty = 1;
+    img.depth = 32; img.rgb = TRUE; img.bytes_per_line = 32;
+    img.buffer1 = texPixels;
+    img.red_mask = 0x000000FFu; img.green_mask = 0x0000FF00u;
+    img.blue_mask = 0x00FF0000u; img.alpha_mask = 0xFF000000u;
+
+    LPDIRECT3DRMTEXTURE tex = nullptr;
+    CHECK_HR(rm->CreateTexture(&img, &tex), "CreateTexture(8x8) for decal transparency");
+
+    // Unit quad [-1, 1] x [-1, 1] at z=0 with flat UV wrap [0..1].
+    LPDIRECT3DRMMESHBUILDER mb = nullptr;
+    rm->CreateMeshBuilder(&mb);
+    LPDIRECT3DRMFACE face = nullptr;
+    rm->CreateFace(&face);
+    face->AddVertex(-1.0f, -1.0f, 0.0f);
+    face->AddVertex(-1.0f,  1.0f, 0.0f);
+    face->AddVertex( 1.0f,  1.0f, 0.0f);
+    face->AddVertex( 1.0f, -1.0f, 0.0f);
+    face->SetColorRGB(1.0f, 1.0f, 1.0f);
+    mb->AddFace(face);
+    face->Release();
+    mb->SetColorRGB(1.0f, 1.0f, 1.0f);
+    mb->SetTexture(tex);
+    LPDIRECT3DRMWRAP wrap = nullptr;
+    rm->CreateWrap(D3DRMWRAP_FLAT, nullptr, 0,0,0, 0,0,1, 0,1,0, 0.5f,0.5f, 0.5f,0.5f, &wrap);
+    wrap->Apply(mb);
+    obj->AddVisual(mb);
+
+    LPDIRECT3DRMVIEWPORT vp = nullptr;
+    rm->CreateViewport(dev, cam, 0, 0, 160, 120, &vp);
+    vp->SetFront(0.5f); vp->SetBack(50.0f); vp->SetField(0.5f);
+
+    const uint32_t* fb = nullptr; uint32_t w = 0, h = 0;
+    d3drm::GetDeviceFramebufferForTest(dev, &fb, &w, &h);
+    uint8_t r = 0, g = 0, b = 0;
+
+    // 1) Opaque first: quad border at (50, 40) renders black, center (80, 60) renders magenta.
+    vp->Clear();
+    vp->Render(scene);
+    GetPixelRGB(fb, w, 80, 60, r, g, b);
+    CHECK(r > 180 && b > 180 && g < 40, "Opaque quad center is magenta");
+    GetPixelRGB(fb, w, 50, 40, r, g, b);
+    CHECK(r < 30 && g < 30 && b < 30, "Opaque quad border covers background with black");
+
+    // 2) Enable decal color-key transparency for black (0,0,0): border punches through to green!
+    CHECK_HR(tex->SetDecalTransparentColor(D3DRMCreateColorRGB(0.0f, 0.0f, 0.0f)), "SetDecalTransparentColor(black)");
+    CHECK_HR(tex->SetDecalTransparency(TRUE), "SetDecalTransparency(TRUE)");
+    vp->Clear();
+    vp->Render(scene);
+    GetPixelRGB(fb, w, 80, 60, r, g, b);
+    CHECK(r > 180 && b > 180 && g < 40, "Color-keyed quad center stays magenta");
+    GetPixelRGB(fb, w, 50, 40, r, g, b);
+    CHECK(g > 180 && r < 40 && b < 40, "Color-keyed quad border discards black to reveal green background");
+
+#if defined(_WIN32)
+    // 3) DirectDraw DDCKEY_SRCBLT surface path (X8R8G8B8 with 0xFF unused alpha bits,
+    //    strict pre-Lock GetColorKey ordering check).
+    uint32_t xrgb[8 * 8]{};
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            bool inner = (x >= 2 && x < 6 && y >= 2 && y < 6);
+            xrgb[y * 8 + x] = inner ? 0xFFFF00FFu : 0xFF000000u;
+        }
+    }
+    auto* mockSurf = new MockColorKeySurface(8, 8, xrgb, 0x00000000u, 0x00000000u);
+    LPDIRECT3DRMTEXTURE surfTex = nullptr;
+    CHECK_HR(rm->CreateTextureFromSurface(mockSurf, &surfTex), "CreateTextureFromSurface with DDCKEY_SRCBLT");
+    CHECK(mockSurf->colorKeyQueriedBeforeLock, "GetColorKey(DDCKEY_SRCBLT) queried before Lock()");
+    CHECK(!mockSurf->colorKeyRejectedWhileLocked, "GetColorKey never called while surface locked");
+
+    mb->SetTexture(surfTex);
+    vp->Clear();
+    vp->Render(scene);
+    GetPixelRGB(fb, w, 80, 60, r, g, b);
+    CHECK(r > 180 && b > 180 && g < 40, "Surface color-keyed sprite center is magenta");
+    GetPixelRGB(fb, w, 50, 40, r, g, b);
+    CHECK(g > 180 && r < 40 && b < 40, "Surface color-keyed sprite border discards X8R8G8B8 black to green");
+    surfTex->Release();
+    mockSurf->Release();
+#endif
+
+    vp->Release();
+    wrap->Release();
+    mb->Release();
+    tex->Release();
+    amb->Release();
+    obj->Release();
+    cam->Release();
+    scene->Release();
+    dev->Release();
+    rm->Release();
+}
+
+// =============================================================================
 // Test 6: Full real .x content corpus test (ALL files under content/)
 // =============================================================================
 void TestRealXCorpus(const fs::path& contentDir) {
@@ -786,6 +1009,8 @@ int main(int argc, char** argv) {
     TestCubeRenderAndPick("modern");
     TestAnimationSetAndInterpolators();
     TestProgressiveMeshTextureAndUserVisual();
+    TestColorKeyTransparency("classic");
+    TestColorKeyTransparency("modern");
     TestRealXCorpus(FindContentDir(argc, argv));
 
     std::printf("\n=== d3drm_sdl3_tests: %d passed, %d failed ===\n", g_passed, g_failed);

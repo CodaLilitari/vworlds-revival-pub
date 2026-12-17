@@ -91,7 +91,7 @@ All screenshots below were captured live on Windows 11 Build 26300 (300% DPI sca
 
 ### Agent-Built World & 27-Frame Sprite Avatar (`StarlightObservatory` + `vespera.spr`)
 
-Built entirely via `vworlds_agent` MCP tools ([`scripts/py/build_starlight_observatory.py`](scripts/py/build_starlight_observatory.py)) and rendered live on 64-bit Windows 11 (`x64-sdl3` `serverV2.exe` + `renderhost.exe`):
+Built entirely via `vworlds_agent` MCP tools ([`scripts/py/build_starlight_observatory.py`](scripts/py/build_starlight_observatory.py)), paired with a QuickJS-ng interactive script module ([`scripts/starlight_observatory.js`](scripts/starlight_observatory.js)) and an autonomous two-room MCP tour host ([`scripts/py/starlight_host_agent.py`](scripts/py/starlight_host_agent.py)), and rendered live on 64-bit Windows 11 (`x64-sdl3` `serverV2.exe` + `renderhost.exe`):
 
 | Live 64-bit `renderhost.exe` (`StarlightObservatory` + MCP agent `Vespera` greeting live) | 27-frame native V-Worlds sprite sheet (`vespera.spr` / `vespera.gif`) |
 | --- | --- |

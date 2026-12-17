@@ -12,7 +12,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.p
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from scripts.py import agent_smoke, build_starlight_observatory, create_allworlds, create_world, test_persistence  # noqa: E402
+from scripts.py import agent_smoke, build_starlight_observatory, create_allworlds, create_world, starlight_host_agent, test_persistence  # noqa: E402
 from scripts.py.vworlds_com import MockVWClient  # noqa: E402
 
 
@@ -115,6 +115,27 @@ class TestStarlightObservatory(unittest.TestCase):
             self.assertEqual(len(res["maps"]), 2)
             for mp in res["maps"]:
                 self.assertTrue(os.path.isfile(mp))
+
+    def test_starlight_host_agent_two_room_portal_tour(self) -> None:
+        res = starlight_host_agent.run_fake_demo(verbose=False)
+        actions = res["host_actions"]
+        self.assertTrue(any(a["action"] == "greet" and a["who"] == "Stargazer" for a in actions), actions)
+        self.assertTrue(any(a["action"] == "reply" and a.get("topic") == "astrolabe" for a in actions), actions)
+        self.assertTrue(any(a["action"] == "fortune" and a["who"] == "Stargazer" for a in actions), actions)
+        tours = [a for a in actions if a["action"] == "tour"]
+        self.assertEqual(len(tours), 1, actions)
+        self.assertEqual(
+            tours[0]["rooms"],
+            ["StarlightRotunda", "StarlightTerrace", "StarlightRotunda"],
+        )
+        self.assertEqual(
+            tours[0]["stops"],
+            ["AstrolabePedestal", "EastRoseWindow", "NorthPortal", "BeaconOrb"],
+        )
+        said_texts = [e.get("text", "") for e in res["visitor_events"] if e.get("kind") == "said"]
+        self.assertTrue(any("Welcome to Starlight Observatory" in t for t in said_texts))
+        self.assertTrue(any("completes our two-room tour" in t for t in said_texts))
+        self.assertEqual(res["map_meta"]["room"], "StarlightRotunda")
 
 
 if __name__ == "__main__":

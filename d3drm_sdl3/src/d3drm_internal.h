@@ -430,8 +430,8 @@ public:
     STDMETHODIMP SetDecalSize(D3DVALUE w, D3DVALUE h) override { decalW_ = w; decalH_ = h; return D3DRM_OK; }
     STDMETHODIMP SetDecalOrigin(LONG x, LONG y) override { decalOriginX_ = x; decalOriginY_ = y; return D3DRM_OK; }
     STDMETHODIMP SetDecalScale(DWORD s) override { decalScale_ = s; return D3DRM_OK; }
-    STDMETHODIMP SetDecalTransparency(BOOL t) override { decalTransparent_ = t; return D3DRM_OK; }
-    STDMETHODIMP SetDecalTransparentColor(D3DCOLOR c) override { decalTransColor_ = c; return D3DRM_OK; }
+    STDMETHODIMP SetDecalTransparency(BOOL t) override { if (decalTransparent_ != t) { decalTransparent_ = t; ++version_; } return D3DRM_OK; }
+    STDMETHODIMP SetDecalTransparentColor(D3DCOLOR c) override { if (decalTransColor_ != c) { decalTransColor_ = c; ++version_; } return D3DRM_OK; }
     STDMETHODIMP GetDecalSize(D3DVALUE* w, D3DVALUE* h) override { if (w) *w = decalW_; if (h) *h = decalH_; return D3DRM_OK; }
     STDMETHODIMP GetDecalOrigin(LONG* x, LONG* y) override { if (x) *x = decalOriginX_; if (y) *y = decalOriginY_; return D3DRM_OK; }
     STDMETHODIMP_(D3DRMIMAGE*) GetImage() override { return hasImage_ ? &cachedImage_ : nullptr; }

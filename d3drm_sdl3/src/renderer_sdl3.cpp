@@ -418,7 +418,20 @@ private:
             entry.w = tex->width_;
             entry.h = tex->height_;
             entry.version = tex->version_;
-            UploadTexturePixels(cmd, entry.handle, tex->width_, tex->height_, tex->rgba_.data());
+            if (tex->decalTransparent_) {
+                std::vector<uint32_t> keyed = tex->rgba_;
+                const uint8_t tr = static_cast<uint8_t>((tex->decalTransColor_ >> 16) & 0xFFu);
+                const uint8_t tg = static_cast<uint8_t>((tex->decalTransColor_ >> 8) & 0xFFu);
+                const uint8_t tb = static_cast<uint8_t>(tex->decalTransColor_ & 0xFFu);
+                for (uint32_t& col : keyed) {
+                    if ((col & 0xFFu) == tr && ((col >> 8) & 0xFFu) == tg && ((col >> 16) & 0xFFu) == tb) {
+                        col &= 0x00FFFFFFu;
+                    }
+                }
+                UploadTexturePixels(cmd, entry.handle, tex->width_, tex->height_, keyed.data());
+            } else {
+                UploadTexturePixels(cmd, entry.handle, tex->width_, tex->height_, tex->rgba_.data());
+            }
         }
     }
 

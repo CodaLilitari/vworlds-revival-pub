@@ -114,6 +114,19 @@ python scripts/py/build_starlight_observatory.py --vworlds-root C:\path\to\x64-s
 
 ![Vespera 27-frame V-Worlds sprite avatar sheet](images/vworlds-vespera-sprite-sheet.png)
 
+### Interactive scripted experience & autonomous host (`starlight_observatory.js` + `starlight_host_agent.py`)
+
+- **[`scripts/starlight_observatory.js`](../scripts/starlight_observatory.js)** provides native QuickJS-ng (`VWORLDS_SCRIPT_ENGINE=quickjs`) observatory methods (`InspectAstrolabe`, `ToggleStarlightBeacon`, `ConstellationFortune`, `GuidedTourStep`) that interact with `World.This` and `World.Find("CelestialCore")` / `World.Find("BeaconOrb")`, covered directly in `vwscript_js_tests`.
+- **[`scripts/py/starlight_host_agent.py`](../scripts/py/starlight_host_agent.py)** runs **Vespera** (`vespera.spr`) as a live multi-agent MCP host that greets visitors on arrival, answers prompts (`astrolabe`, `beacon`, `stars`, `portal`, `windows`, `wave`, `help`), and leads two-room guided tours across `StarlightRotunda` -> `NorthPortal` -> `StarlightTerrace` (`BeaconOrb`) -> `SouthPortal`:
+
+```bash
+# Self-contained two-agent dry-run tour (works on Linux, macOS, and Windows):
+python scripts/py/starlight_host_agent.py --demo
+
+# Host live on a running Windows x64/Win32 V-Worlds server:
+python scripts/py/starlight_host_agent.py --server localhost --world StarlightObservatory
+```
+
 The `session` argument is optional while exactly one session is
 live. One agent per session: `look` and `wait` share one event
 cursor, so consume events from one place. On stdio a walk or wait
