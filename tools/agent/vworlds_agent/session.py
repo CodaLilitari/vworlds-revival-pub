@@ -125,11 +125,13 @@ class Session:
     # -- connection ----------------------------------------------------
 
     def connect(self, world=None, user="agent", password="", server=None,
-                local_file=None):
+                local_file=None, bootstrap=False, avatar=None):
         try:
             info = self.backend.connect(world=world, user=user,
                                         password=password, server=server,
-                                        local_file=local_file)
+                                        local_file=local_file,
+                                        bootstrap=bootstrap,
+                                        avatar=avatar)
         except AgentError:
             raise
         except Exception as error:
@@ -361,3 +363,48 @@ class Session:
         result = self.backend.invoke(thing, str(method), *(args or []))
         return {"thing": thing_name or self.user_name, "method": str(method),
                 "result": result}
+
+    # -- map & world authoring -----------------------------------------------
+
+    def room_map(self, size=512):
+        from . import mapview
+        data = self.look()
+        room = self.backend.container(self.backend.user())
+        bounds = self.backend.room_boundaries(room) if (
+            room is not None and hasattr(self.backend, "room_boundaries")
+        ) else []
+        png_bytes, meta = mapview.render_room_map(data, boundaries=bounds, size=size)
+        return png_bytes, {**meta, "room": (data.get("room") or {}).get("name")}
+
+    def create_room(self, name, description="", geometry="", default_position=None,
+                    boundary=None, height_lower=0.0, height_upper=8.0, make_default=False):
+        self._require()
+        return self.backend.create_room(
+            name=name, description=description, geometry=geometry,
+            default_position=default_position, boundary=boundary,
+            height_lower=height_lower, height_upper=height_upper,
+            make_default=make_default,
+        )
+
+    def create_thing(self, name, room=None, exemplar="Artifact", geometry="",
+                     position=None, direction=None, description=""):
+        self._require()
+        return self.backend.create_thing(
+            name=name, room_name=room, exemplar=exemplar, geometry=geometry,
+            position=position, direction=direction, description=description,
+        )
+
+    def create_portal(self, name, room=None, destination=None, geometry="",
+                      position=None, direction=None, entry_point=None,
+                      entry_orientation=None, entry_radius=1.5, description=""):
+        self._require()
+        return self.backend.create_portal(
+            name=name, room_name=room, destination=destination, geometry=geometry,
+            position=position, direction=direction, entry_point=entry_point,
+            entry_orientation=entry_orientation, entry_radius=entry_radius,
+            description=description,
+        )
+
+    def save_world(self):
+        self._require()
+        return self.backend.save_world()

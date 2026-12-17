@@ -168,7 +168,7 @@ void RasterizeTriangle(
     if (minX > maxX || minY > maxY) return;
 
     const bool hasTex = (tex != nullptr && !tex->rgba_.empty() && tex->width_ > 0 && tex->height_ > 0);
-    const bool decalTrans = hasTex && (tex->decalTransparent_ != FALSE);
+    const bool decalTrans = hasTex && (tex->decalTransparent_ != FALSE || tex->surfaceColorKey_);
     const uint32_t fbW = params.fbWidth;
 
     for (int y = minY; y <= maxY; ++y) {

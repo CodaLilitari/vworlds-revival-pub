@@ -175,6 +175,7 @@ HRESULT TextureImpl::BaseClone(LPUNKNOWN, REFIID riid, void** ppv) {
     c->decalScale_ = decalScale_;
     c->decalTransparent_ = decalTransparent_;
     c->decalTransColor_ = decalTransColor_;
+    c->surfaceColorKey_ = surfaceColorKey_;
     if (width_ > 0 && height_ > 0) {
         c->cachedImage_.width = static_cast<int>(width_);
         c->cachedImage_.height = static_cast<int>(height_);
@@ -323,19 +324,31 @@ STDMETHODIMP TextureImpl::InitFromSurface(LPDIRECTDRAWSURFACE lpDDS) {
                 ddPal->Release();
             }
         }
+        DDCOLORKEY ck{};
+        bool hasColorKey = false;
+        if (ddsd.dwFlags & DDSD_CKSRCBLT) {
+            ck = ddsd.ddckCKSrcBlt;
+            hasColorKey = true;
+        } else if (SUCCEEDED(lpDDS->GetColorKey(DDCKEY_SRCBLT, &ck))) {
+            hasColorKey = true;
+        }
+        bool anyTransparent = false;
         const uint8_t* base = static_cast<const uint8_t*>(ddsd.lpSurface);
         const uint32_t bpp = ddsd.ddpfPixelFormat.dwRGBBitCount;
         for (uint32_t y = 0; y < h; ++y) {
             const uint8_t* row = base + static_cast<size_t>(y) * ddsd.lPitch;
             for (uint32_t x = 0; x < w; ++x) {
                 uint8_t r = 255, g = 255, b = 255, a = 255;
+                uint32_t rawVal = 0;
                 if (bpp == 8) {
                     uint8_t idx = row[x];
+                    rawVal = idx;
                     if (hasPal) { r = pal[idx].peRed; g = pal[idx].peGreen; b = pal[idx].peBlue; }
                     else { r = g = b = idx; }
                 } else if (bpp == 16) {
                     uint16_t v;
                     std::memcpy(&v, row + x * 2, 2);
+                    rawVal = v;
                     r = ExtractChannel(v, ddsd.ddpfPixelFormat.dwRBitMask ? ddsd.ddpfPixelFormat.dwRBitMask : 0xF800u);
                     g = ExtractChannel(v, ddsd.ddpfPixelFormat.dwGBitMask ? ddsd.ddpfPixelFormat.dwGBitMask : 0x07E0u);
                     b = ExtractChannel(v, ddsd.ddpfPixelFormat.dwBBitMask ? ddsd.ddpfPixelFormat.dwBBitMask : 0x001Fu);
@@ -343,19 +356,26 @@ STDMETHODIMP TextureImpl::InitFromSurface(LPDIRECTDRAWSURFACE lpDDS) {
                         a = ExtractChannel(v, ddsd.ddpfPixelFormat.dwRGBAlphaBitMask);
                 } else if (bpp == 24) {
                     b = row[x * 3]; g = row[x * 3 + 1]; r = row[x * 3 + 2];
+                    rawVal = static_cast<uint32_t>(b) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(r) << 16);
                 } else if (bpp == 32) {
                     uint32_t v;
                     std::memcpy(&v, row + x * 4, 4);
+                    rawVal = v;
                     r = ExtractChannel(v, ddsd.ddpfPixelFormat.dwRBitMask ? ddsd.ddpfPixelFormat.dwRBitMask : 0x00FF0000u);
                     g = ExtractChannel(v, ddsd.ddpfPixelFormat.dwGBitMask ? ddsd.ddpfPixelFormat.dwGBitMask : 0x0000FF00u);
                     b = ExtractChannel(v, ddsd.ddpfPixelFormat.dwBBitMask ? ddsd.ddpfPixelFormat.dwBBitMask : 0x000000FFu);
                     if (ddsd.ddpfPixelFormat.dwRGBAlphaBitMask)
                         a = ExtractChannel(v, ddsd.ddpfPixelFormat.dwRGBAlphaBitMask);
                 }
+                if (hasColorKey && rawVal >= ck.dwColorSpaceLowValue && rawVal <= ck.dwColorSpaceHighValue) {
+                    a = 0;
+                    anyTransparent = true;
+                }
                 px[static_cast<size_t>(y) * w + x] = PackRGBA(r, g, b, a);
             }
         }
         lpDDS->Unlock(nullptr);
+        surfaceColorKey_ = anyTransparent;
         SetPixelsRGBA(w, h, px.data());
         return D3DRM_OK;
     }

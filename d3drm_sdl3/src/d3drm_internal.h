@@ -510,6 +510,7 @@ public:
     DWORD decalScale_ = 0;
     BOOL decalTransparent_ = FALSE;
     D3DCOLOR decalTransColor_ = 0;
+    bool surfaceColorKey_ = false;
     LONG cacheImportance_ = 0;
     DWORD cacheFlags_ = 0;
 };

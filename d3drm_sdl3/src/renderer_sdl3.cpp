@@ -196,7 +196,7 @@ public:
                 gd.mvp = dc.mvp;
                 gd.tex = batch->texture;
                 gd.wireframe = wireframe && (pipelineWire_ != nullptr);
-                gd.alphaTest = (batch->texture && batch->texture->decalTransparent_ != FALSE);
+                gd.alphaTest = (batch->texture && (batch->texture->decalTransparent_ != FALSE || batch->texture->surfaceColorKey_));
                 gd.linearTex = (params.mode == RenderMode::Modern) || (params.deviceTexQuality >= D3DRMTEXTURE_LINEAR);
                 draws.push_back(gd);
             }

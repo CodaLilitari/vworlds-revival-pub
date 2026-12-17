@@ -41,7 +41,7 @@ No need to install Visual Studio, configure CMake, or register anything manually
 - **Studio editing tools** — translate, rotate, scale objects, boundary editing
 - **Bone animation** — the original 1999 "Spuck" skeletal system rebuilt as the Actor exemplar
 - **Chat** — cross-client messaging via Say/Tell events (including fixed Classic IE `ChatHist.htm` and `mudchat.vbs` via `uictrl.odl`)
-- **AI agent MCP bridge** — `tools/agent/` (`vworlds_*` MCP tools) and `scripts/agent_smoke.vbs` for live presence, speech, walking, portals, and property access over COM (see [docs/agent-hooks.md](docs/agent-hooks.md))
+- **AI agent MCP bridge & world/avatar builder** — `tools/agent/` (24 `vworlds_*` MCP tools over stdio or Streamable HTTP, supporting both 64-bit and 32-bit Windows COM with zero-dependency `ctypes` fallback, top-down PNG room maps, DX6 `.x` + BMP mesh generation, 27-frame `.spr`/`.gif` sprite avatar generation, and one-shot multi-room world authoring; see [docs/agent-hooks.md](docs/agent-hooks.md) and [`scripts/py/build_starlight_observatory.py`](scripts/py/build_starlight_observatory.py))
 - **Security hardening & fuzzing** — hostile-input bounds/overflow/DoS hardening across marshalling, FastComm, VWComm, ODB, `.wdb`, and `.x` loaders, verified with Clang libFuzzer + ASan/LSan/UBSan (see [docs/security-hardening.md](docs/security-hardening.md))
 - **Directory service** — local world listing on port 7002, no LDAP dependency
 
@@ -88,6 +88,14 @@ All screenshots below were captured live on Windows 11 Build 26300 (300% DPI sca
 | SDL3 `d3drm.dll` Classic Mode (`242` colors, nearest-neighbor) | SDL3 `d3drm.dll` Modern Mode (`12,429` colors, SDL3 GPU Direct3D 12) |
 | --- | --- |
 | ![SDL3 d3drm.dll Classic Mode on Home](docs/images/vworlds-sdl3-classic-home.png) | ![SDL3 d3drm.dll Modern Direct3D 12 Mode on Home](docs/images/vworlds-sdl3-modern-home.png) |
+
+### Agent-Built World & 27-Frame Sprite Avatar (`StarlightObservatory` + `vespera.spr`)
+
+Built entirely via `vworlds_agent` MCP tools ([`scripts/py/build_starlight_observatory.py`](scripts/py/build_starlight_observatory.py)) and rendered live on 64-bit Windows 11 (`x64-sdl3` `serverV2.exe` + `renderhost.exe`):
+
+| Live 64-bit `renderhost.exe` (`StarlightObservatory` + MCP agent `Vespera` greeting live) | 27-frame native V-Worlds sprite sheet (`vespera.spr` / `vespera.gif`) |
+| --- | --- |
+| ![Agent-built Starlight Observatory live in 64-bit V-Worlds with Vespera avatar](docs/images/vworlds-starlight-observatory-modern.png) | ![Vespera 27-frame V-Worlds sprite avatar sheet](docs/images/vworlds-vespera-sprite-sheet.png) |
 
 ## Building from Source
 

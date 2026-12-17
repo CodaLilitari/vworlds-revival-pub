@@ -12,7 +12,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.p
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from scripts.py import agent_smoke, create_allworlds, create_world, test_persistence  # noqa: E402
+from scripts.py import agent_smoke, build_starlight_observatory, create_allworlds, create_world, test_persistence  # noqa: E402
 from scripts.py.vworlds_com import MockVWClient  # noqa: E402
 
 
@@ -99,6 +99,22 @@ class TestPersistence(unittest.TestCase):
 
             rc_verify = test_persistence.run_verify(dry_run=True, state_file=state_file)
             self.assertEqual(rc_verify, 0)
+
+
+class TestStarlightObservatory(unittest.TestCase):
+    def test_fake_build_generates_world_meshes_avatar_and_maps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            res = build_starlight_observatory.build_observatory(fake=True, out_dir=tmp)
+            rep = res["report"]
+            self.assertEqual(rep["rooms"], ["StarlightRotunda", "StarlightTerrace"])
+            self.assertEqual(rep["portals"], ["NorthPortal", "SouthPortal"])
+            self.assertEqual(len(rep["meshes"]), 17)
+            self.assertEqual(len(rep["textures"]), 9)
+            self.assertTrue(os.path.isfile(rep["avatar"]["spr"]))
+            self.assertTrue(os.path.isfile(res["sheet"]))
+            self.assertEqual(len(res["maps"]), 2)
+            for mp in res["maps"]:
+                self.assertTrue(os.path.isfile(mp))
 
 
 if __name__ == "__main__":

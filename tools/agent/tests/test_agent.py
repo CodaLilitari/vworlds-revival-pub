@@ -124,8 +124,11 @@ class McpTools(unittest.TestCase):
         listed = self.server.handle({"jsonrpc": "2.0", "id": 1,
                                       "method": "tools/list"})
         names = [t["name"] for t in listed["result"]["tools"]]
-        self.assertEqual(len(names), 16)
+        self.assertEqual(len(names), 24)
         self.assertIn("vworlds_connect", names)
+        self.assertIn("vworlds_build_world", names)
+        self.assertIn("vworlds_make_avatar", names)
+        self.assertIn("vworlds_map", names)
         a = self.call("vworlds_connect", user="alpha")
         b = self.call("vworlds_connect", user="beta")
         self.assertEqual(a["backend"], "fake")
@@ -176,7 +179,7 @@ class McpTools(unittest.TestCase):
         lines = [json.loads(x) for x in proc.stdout.splitlines() if x]
         self.assertEqual(lines[0]["result"]["protocolVersion"],
                          "2025-06-18")
-        self.assertEqual(len(lines[1]["result"]["tools"]), 16)
+        self.assertEqual(len(lines[1]["result"]["tools"]), 24)
         joined = lines[2]["result"]["structuredContent"]
         self.assertEqual(joined["user"], "stdio")
         looked = lines[3]["result"]["structuredContent"]
@@ -184,19 +187,151 @@ class McpTools(unittest.TestCase):
 
 
 class ComBackendHonesty(unittest.TestCase):
-    def test_refuses_without_32bit_pywin32(self):
-        import struct
-        try:
-            import win32com.client  # noqa: F401
-            have = True
-        except ImportError:
-            have = False
-        if have and struct.calcsize("P") * 8 == 32:
-            self.skipTest("real COM host: run scripts/agent_smoke.vbs")
+    def test_refuses_off_windows(self):
+        if sys.platform == "win32":
+            self.skipTest("Windows host: COM backend supports both 64-bit and 32-bit")
         from vworlds_agent.combackend import ComBackend
         with self.assertRaises(AgentError) as caught:
             ComBackend()
-        self.assertIn("32-bit", str(caught.exception))
+        self.assertIn("Windows", str(caught.exception))
+
+
+class AuthoringAndHttpTests(unittest.TestCase):
+    def test_xmesh_and_bmp_all_primitives(self):
+        import tempfile
+        from vworlds_agent import xmesh
+        with tempfile.TemporaryDirectory() as td:
+            for pat in xmesh.BMP_PATTERNS:
+                bp = os.path.join(td, f"{pat}.bmp")
+                xmesh.generate_bmp_texture(pat, bp, width=32, height=32)
+                with open(bp, "rb") as fh:
+                    raw = fh.read()
+                self.assertEqual(raw[:2], b"BM")
+            for kind in xmesh.MESH_KINDS:
+                xp = os.path.join(td, f"{kind}.x")
+                m = xmesh.build_mesh_by_kind(kind, name=f"M_{kind}", texture="observatory_marble.bmp")
+                m.save(xp)
+                with open(xp, "r", encoding="ascii") as fh:
+                    txt = fh.read()
+                self.assertTrue(txt.startswith("xof 0302txt 0064"))
+                self.assertIn("MeshTextureCoords", txt)
+                self.assertIn("MeshNormals", txt)
+                self.assertIn("TextureFilename", txt)
+
+    def test_sprite_avatar_generator_27_frames(self):
+        import struct
+        import tempfile
+        from vworlds_agent import spritegen
+        with tempfile.TemporaryDirectory() as td:
+            sheet = os.path.join(td, "vespera_sheet.png")
+            rep = spritegen.generate_sprite_avatar(td, name="Vespera", save_sheet=sheet)
+            self.assertEqual(rep["frames"], 27)
+            with open(rep["spr"], "r", encoding="ascii") as fh:
+                spr = fh.read()
+            self.assertTrue(spr.startswith("SPRITE 00.00.00.0001"))
+            self.assertIn("vespera.gif|tvespera.gif", spr)
+            with open(rep["gif"], "rb") as fh:
+                gif = fh.read()
+            self.assertEqual(gif[:6], b"GIF89a")
+            self.assertEqual(struct.unpack("<HH", gif[6:10]), (128, 128))
+            self.assertEqual(gif.count(b"\x21\xf9\x04"), 27)
+            with open(rep["thumbnail"], "rb") as fh:
+                thumb = fh.read()
+            self.assertEqual(thumb[:6], b"GIF89a")
+            self.assertEqual(struct.unpack("<HH", thumb[6:10]), (24, 24))
+            with open(sheet, "rb") as fh:
+                png = fh.read()
+            self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+
+    def test_mcp_authoring_map_and_portal_travel(self):
+        import tempfile
+        mgr = Manager(force_fake=True)
+        srv = Server("vworlds", "t", make_tools(mgr))
+        c = srv.call("vworlds_connect", {"user": "Vespera"})
+        self.assertNotIn("isError", c, c)
+        sid = c["structuredContent"]["session"]
+        with tempfile.TemporaryDirectory() as td:
+            res = srv.call("vworlds_build_world", {
+                "session": sid,
+                "assets_dir": td,
+                "avatar_dir": td,
+                "geometry_prefix": "SDK\\Library\\Models\\_Starlight",
+                "save": True,
+                "spec": {
+                    "textures": {"marble": {"pattern": "observatory_marble", "width": 32, "height": 32}},
+                    "meshes": {"floor": {"kind": "floor", "width": 14, "depth": 14, "texture": "marble"}},
+                    "avatar": {"name": "vespera"},
+                    "rooms": [
+                        {
+                            "name": "Rotunda",
+                            "default": True,
+                            "boundary": [[-7, -7], [7, -7], [7, 7], [-7, 7]],
+                            "things": [{"name": "Floor", "geometry": "floor", "position": [0, 0, 0]}],
+                            "portals": [{"name": "NorthGate", "position": [0, 1, 6]}],
+                        },
+                        {
+                            "name": "Terrace",
+                            "boundary": [[-5, -5], [5, -5], [5, 5], [-5, 5]],
+                            "portals": [{"name": "SouthGate", "position": [0, 1, -4]}],
+                        },
+                    ],
+                    "portal_links": [["NorthGate", "SouthGate"]],
+                },
+            })
+            self.assertNotIn("isError", res, res)
+            sc = res["structuredContent"]
+            self.assertTrue(sc["saved"])
+            self.assertEqual(sc["rooms"], ["Rotunda", "Terrace"])
+            # Teleport into Rotunda, take map PNG, and step through NorthGate -> Terrace
+            g = srv.call("vworlds_go_to", {"session": sid, "name": "Rotunda"})
+            self.assertEqual(g["structuredContent"]["room"], "Rotunda")
+            m = srv.call("vworlds_map", {"session": sid, "size": 256})
+            self.assertTrue(any(item.get("type") == "image" for item in m["content"]))
+            p = srv.call("vworlds_portal", {"session": sid, "name": "NorthGate"})
+            self.assertEqual(p["structuredContent"]["room"], "Terrace")
+        srv.call("vworlds_leave", {"session": sid})
+
+    def test_http_transport_auth_and_safe_filter(self):
+        import threading
+        import urllib.error
+        import urllib.request
+        from vworlds_agent.http_transport import filter_tools, make_http_server
+        mgr = Manager(force_fake=True)
+        safe_tools = filter_tools(make_tools(mgr), "safe")
+        safe_names = {t["name"] for t in safe_tools}
+        self.assertIn("vworlds_map", safe_names)
+        self.assertNotIn("vworlds_make_xmesh", safe_names)
+        self.assertNotIn("vworlds_build_world", safe_names)
+        srv = Server("vworlds", "t", safe_tools)
+        with self.assertRaises(ValueError):
+            make_http_server(srv, host="0.0.0.0", port=0, token=None)
+        httpd = make_http_server(srv, host="127.0.0.1", port=0, token="sec_tok")
+        port = httpd.server_address[1]
+        th = threading.Thread(target=httpd.serve_forever, daemon=True)
+        th.start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertTrue(json.loads(resp.read())["ok"])
+            req_unauth = urllib.request.Request(
+                f"http://127.0.0.1:{port}/mcp",
+                data=b'{"jsonrpc":"2.0","id":1,"method":"ping"}',
+                headers={"Content-Type": "application/json"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as exc:
+                urllib.request.urlopen(req_unauth, timeout=5)
+            self.assertEqual(exc.exception.code, 401)
+            req_ok = urllib.request.Request(
+                f"http://127.0.0.1:{port}/mcp",
+                data=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+                headers={"Content-Type": "application/json", "Authorization": "Bearer sec_tok"},
+            )
+            with urllib.request.urlopen(req_ok, timeout=5) as resp:
+                data = json.loads(resp.read())
+                self.assertEqual(len(data["result"]["tools"]), len(safe_tools))
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
 
 
 if __name__ == "__main__":

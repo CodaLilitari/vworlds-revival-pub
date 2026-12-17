@@ -1,12 +1,10 @@
-"""An in-memory VWorlds-shaped world, for tests and MCP dry-runs.
+"""An in-memory VWorlds-shaped world, for tests, authoring dry-runs, and MCP demos.
 
-FakeWorldState holds Things the way the real object model does:
-containers with Contents, named properties (Position/Direction are
-IVector-shaped [x, y, z] lists), and the exemplar verbs the bridge
-calls (Say/Whisper/Emote/DoNamedGesture/MoveInto/Teleport/Transport).
-Tell fan-out mirrors _FireTellEvent closely enough to prove the
-session/tool layer: Say reaches other sessions in the same room,
-Whisper reaches only its target. It proves nothing about COM.
+FakeWorldState holds Things the way the real object model does: containers with
+Contents, named properties (Position/Direction are IVector-shaped [x, y, z]
+lists), room Boundaries, and the exemplar verbs the bridge calls
+(Say/Whisper/Emote/DoNamedGesture/MoveInto/Teleport/Transport) plus authoring
+methods (create_room/create_thing/create_portal/link_portal/save_world).
 """
 import itertools
 
@@ -25,19 +23,20 @@ class FakeThing:
         self.is_room = is_room
         self.container = None
         self.contents = []
-        self.props = {"Description": description, "Name": name}
+        self.props = {"Description": description, "Name": name, "GeometryName": ""}
         if position is not None:
             self.props["Position"] = list(position)
             self.props["Direction"] = [0.0, 0.0, 1.0]
         if is_room:
             self.props["Portals"] = []
             self.props["DefaultAvatarPosition"] = [0.0, 1.0, 0.0]
+            self.boundaries = []
 
     def move_into(self, room):
         if self.container is not None and self in self.container.contents:
             self.container.contents.remove(self)
         self.container = room
-        if room is not None:
+        if room is not None and self not in room.contents:
             room.contents.append(self)
 
 
@@ -48,10 +47,14 @@ class FakeWorldState:
         self.name = name
         self.things = {}
         self.clients = []          # FakeBackend instances
+        self.default_sprite = "default.spr"
+        self.saved_count = 0
         main = self.add(FakeThing("MainRoom", "Room", is_room=True,
                                   description="The first room."))
+        main.boundaries = [[(-6.0, -6.0), (6.0, -6.0), (6.0, 6.0), (-6.0, 6.0)]]
         second = self.add(FakeThing("SecondRoom", "Room", is_room=True,
                                     description="Through the portal."))
+        second.boundaries = [[(-6.0, -6.0), (6.0, -6.0), (6.0, 6.0), (-6.0, 6.0)]]
         cube = self.add(FakeThing("TestCube", "Artifact",
                                   position=[3.0, 0.5, -1.0],
                                   description="A cube."))
@@ -99,7 +102,7 @@ class FakeBackend:
     # -- lifecycle -------------------------------------------------------
 
     def connect(self, world=None, user="agent", password="", server=None,
-                local_file=None):
+                local_file=None, bootstrap=False, avatar=None):
         if world and world != self.state.name:
             raise AgentError(f"fake world is {self.state.name!r}, not {world!r}")
         if user in self.state.things and \
@@ -108,6 +111,8 @@ class FakeBackend:
         else:
             self.avatar = self.state.add(FakeThing(
                 user, "Avatar", is_avatar=True, position=[0.0, 1.0, 0.0]))
+        if avatar:
+            self.avatar.props["GeometryName"] = str(avatar)
         self.avatar.move_into(self.state.default_room)
         if self not in self.state.clients:
             self.state.clients.append(self)
@@ -120,6 +125,9 @@ class FakeBackend:
         if self in self.state.clients:
             self.state.clients.remove(self)
         self.avatar = None
+
+    def set_default_sprite(self, sprite_file):
+        self.state.default_sprite = str(sprite_file)
 
     def pump(self):
         pass
@@ -144,11 +152,14 @@ class FakeBackend:
     def portals(self, room):
         return list(room.props.get("Portals") or [])
 
+    def room_boundaries(self, room):
+        return list(getattr(room, "boundaries", []) or [])
+
     def find(self, name):
         if name in self.state.things:
             return self.state.things[name]
         room = self.avatar.container if self.avatar else None
-        if room is not None:                     # FindWithin, recursive-ish
+        if room is not None:
             for thing in room.contents:
                 if thing.name == name:
                     return thing
@@ -163,7 +174,89 @@ class FakeBackend:
         pos = thing.props.get("Position")
         if pos is not None:
             info["position"] = list(pos)
+        direction = thing.props.get("Direction")
+        if direction is not None:
+            info["direction"] = list(direction)
+        geom = thing.props.get("GeometryName")
+        if geom:
+            info["geometry"] = geom
         return info
+
+    # -- world authoring ---------------------------------------------------
+
+    def create_room(self, name, description="", geometry="", default_position=None,
+                    boundary=None, height_lower=0.0, height_upper=8.0, make_default=False):
+        room = self.state.add(FakeThing(str(name), "Room", is_room=True,
+                                        description=str(description or "")))
+        room.props["GeometryName"] = str(geometry or "")
+        if default_position and len(default_position) >= 3:
+            room.props["DefaultAvatarPosition"] = [float(v) for v in default_position[:3]]
+        if boundary and len(boundary) >= 3:
+            room.boundaries = [[(float(x), float(z)) for x, z in boundary]]
+            room.props["HeightLower"] = float(height_lower)
+            room.props["HeightUpper"] = float(height_upper)
+        if make_default:
+            self.state.default_room = room
+        return self.thing_info(room)
+
+    def create_thing(self, name, room_name=None, exemplar="Artifact", geometry="",
+                     position=None, direction=None, description=""):
+        room = self.find(room_name) if room_name else (
+            self.avatar.container if self.avatar is not None else self.state.default_room
+        )
+        if room is None or not room.is_room:
+            raise AgentError(f"room {room_name!r} not found")
+        pos = [float(v) for v in (position or [0.0, 0.0, 0.0])[:3]]
+        thing = self.state.add(FakeThing(str(name), str(exemplar), position=pos,
+                                         description=str(description or "")))
+        thing.props["GeometryName"] = str(geometry or "")
+        if direction and len(direction) >= 3:
+            thing.props["Direction"] = [float(v) for v in direction[:3]]
+        thing.move_into(room)
+        return self.thing_info(thing)
+
+    def create_portal(self, name, room_name=None, destination=None, geometry="",
+                      position=None, direction=None, entry_point=None,
+                      entry_orientation=None, entry_radius=1.5, description=""):
+        room = self.find(room_name) if room_name else (
+            self.avatar.container if self.avatar is not None else self.state.default_room
+        )
+        if room is None or not room.is_room:
+            raise AgentError(f"room {room_name!r} not found")
+        pos = [float(v) for v in (position or [0.0, 0.0, 0.0])[:3]]
+        portal = self.state.add(FakeThing(str(name), "Portal", position=pos,
+                                          description=str(description or "")))
+        portal.props["GeometryName"] = str(geometry or "")
+        if direction and len(direction) >= 3:
+            portal.props["Direction"] = [float(v) for v in direction[:3]]
+        if entry_point and len(entry_point) >= 3:
+            portal.props["EntryPoint"] = [float(v) for v in entry_point[:3]]
+        if entry_orientation and len(entry_orientation) >= 3:
+            portal.props["EntryOrientation"] = [float(v) for v in entry_orientation[:3]]
+        portal.props["EntryRadius"] = float(entry_radius)
+        if destination:
+            portal.props["Destination"] = str(destination)
+        portal.move_into(room)
+        plist = room.props.setdefault("Portals", [])
+        if portal not in plist:
+            plist.append(portal)
+        return self.thing_info(portal)
+
+    def link_portal(self, source_name, dest_name):
+        src = self.find(source_name)
+        dst = self.find(dest_name)
+        if src is None:
+            raise AgentError(f"portal {source_name!r} not found")
+        if dst is None:
+            raise AgentError(f"destination {dest_name!r} not found")
+        src.props["Destination"] = dst.name
+        return {"source": src.name, "destination": dst.name}
+
+    def save_world(self):
+        self.state.saved_count += 1
+        return {"saved": True, "save_count": self.state.saved_count}
+
+    # -- properties --------------------------------------------------------
 
     def is_valid_property(self, thing, prop):
         return prop in thing.props
@@ -222,10 +315,17 @@ class FakeBackend:
             dest = self.state.things.get(dest_name)
             if dest is None:
                 raise AgentError(f"portal {thing.name} leads nowhere")
-            who.move_into(dest)
-            default = dest.props.get("DefaultAvatarPosition")
-            if default is not None:
-                who.props["Position"] = list(default)
+            # Support both Room destination (legacy fake) and Portal destination (real V-Worlds)
+            if not dest.is_room and dest.container is not None:
+                target_room = dest.container
+                entry = dest.props.get("EntryPoint") or dest.props.get("Position") \
+                    or target_room.props.get("DefaultAvatarPosition")
+            else:
+                target_room = dest
+                entry = target_room.props.get("DefaultAvatarPosition")
+            who.move_into(target_room)
+            if entry is not None:
+                who.props["Position"] = list(entry)
             return None
         if method == "LookAt":
             return thing.props.get("Description", "")

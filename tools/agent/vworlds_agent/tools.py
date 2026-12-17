@@ -1,23 +1,30 @@
-"""The vworlds_* tools: OpenVChat's vchat_* presence, for VWorlds.
+"""The vworlds_* MCP tools: presence, mapping, X-mesh/sprite generation, and world authoring.
 
-Sessions live in this process (PresenceManager shape, as OpenVChat's
-tools.py): the session argument is optional while exactly one live
-session exists, a second walk on a walking session is refused, and a
-left session stays as a tombstone that says to connect again. Backend
-choice: fake=true per connect, VWORLDS_AGENT_FAKE=1, or the server's
---fake flag; otherwise the real COM backend.
+Sessions live in this process: the session argument is optional while exactly
+one live session exists, a second walk on a walking session is refused, and a
+left session stays as a tombstone that says to connect again. Backend choice:
+fake=true per connect, VWORLDS_AGENT_FAKE=1, or the server's --fake flag;
+otherwise the real Windows COM backend (64-bit or 32-bit, pywin32 or ctypes).
 """
+import base64
 import json
 import os
 import threading
 import uuid
 
+from . import spritegen, worldbuilder, xmesh
 from .server import ToolError
 from .session import AgentError, Session
 
 
-def _result(text, data=None):
+def _result(text, data=None, images=None):
     content = [{"type": "text", "text": text}]
+    for img_bytes in (images or ()):
+        content.append({
+            "type": "image",
+            "data": base64.b64encode(img_bytes).decode("ascii"),
+            "mimeType": "image/png",
+        })
     out = {"content": content}
     if data is not None:
         content.append({"type": "text",
@@ -120,13 +127,16 @@ S = {"session": {"type": "string",
                                 "(optional with one live session)"}}
 STR = {"type": "string"}
 NUM = {"type": "number"}
+BOOL = {"type": "boolean"}
+VEC3 = {"type": "array", "items": NUM, "minItems": 3, "maxItems": 3}
 
 
 def _connect(manager, world=None, user="agent", password="", server=None,
-             local_file=None, fake=None):
+             local_file=None, fake=None, bootstrap=False, avatar=None):
     ident, status = _guard(lambda: manager.connect(
         fake=fake, world=world, user=user, password=password,
-        server=server, local_file=local_file))
+        server=server, local_file=local_file, bootstrap=bool(bootstrap),
+        avatar=avatar))
     data = {"session": ident, **status}
     where = status.get("room") or "?"
     return _result(f"Connected as {user} to "
@@ -147,34 +157,117 @@ def _one(manager, session, fn, move=False):
 
 
 def make_tools(manager=MANAGER):
-    def look(session=None):
-        data = _one(manager, session, lambda s: s.look())
+    def look(session=None, map=False, map_size=512):
+        def _do(s):
+            data = s.look()
+            imgs = []
+            if map:
+                png, meta = s.room_map(size=int(map_size))
+                imgs.append(png)
+                data["map"] = meta
+            return data, imgs
+        data, imgs = _one(manager, session, _do)
         room = (data.get("room") or {}).get("name", "?")
         who = ", ".join(p["name"] for p in data["people"]) or "nobody else"
         return _result(f"In {room}: {who}. "
                        f"{len(data['nearby'])} thing(s), "
-                       f"{len(data['portals'])} portal(s).", data)
+                       f"{len(data['portals'])} portal(s).", data, images=imgs)
+
+    def room_map(session=None, size=512, save_to=None):
+        png, meta = _one(manager, session, lambda s: s.room_map(size=int(size)))
+        if save_to:
+            out_path = os.path.abspath(os.path.expanduser(str(save_to)))
+            parent = os.path.dirname(out_path)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(out_path, "wb") as fh:
+                fh.write(png)
+            meta["saved_to"] = out_path
+        return _result(f"Top-down map of {meta.get('room') or 'room'} ({meta['size']}x{meta['size']}).",
+                       meta, images=[png])
 
     def wait(session=None, seconds=10):
         seconds = min(max(float(seconds), 0.0), 30.0)
         events = _one(manager, session, lambda s: s.wait(seconds))
-        return _result(f"{len(events)} event(s).",
-                       {"events": events})
+        return _result(f"{len(events)} event(s).", {"events": events})
 
     def leave(session=None):
         data = _one(manager, session, lambda s: s.leave())
         return _result(f"Left {data.get('world')}.", data)
+
+    def make_xmesh(kind, out, name=None, texture_pattern=None, texture_file=None,
+                   params=None, overwrite=False):
+        out_path = os.path.abspath(os.path.expanduser(str(out)))
+        if os.path.exists(out_path) and not overwrite:
+            raise ToolError(f"{out_path} exists; pass overwrite=true to replace")
+        tex_written = None
+        kw = dict(params or {})
+        if name:
+            kw["name"] = str(name)
+        if texture_pattern:
+            tf = texture_file or (os.path.splitext(os.path.basename(out_path))[0] + ".bmp")
+            tex_path = os.path.join(os.path.dirname(out_path), tf)
+            tex_written = _guard(lambda: xmesh.generate_bmp_texture(str(texture_pattern), tex_path))
+            kw.setdefault("texture", tf)
+        elif texture_file:
+            kw.setdefault("texture", str(texture_file))
+        mesh = _guard(lambda: xmesh.build_mesh_by_kind(kind, **kw))
+        saved_x = _guard(lambda: mesh.save(out_path))
+        data = {
+            "kind": kind,
+            "path": saved_x,
+            "vertices": len(mesh.vertices),
+            "faces": len(mesh.faces),
+            "texture": tex_written,
+        }
+        return _result(f"Wrote {kind} X-mesh ({len(mesh.vertices)} verts, {len(mesh.faces)} faces) to {saved_x}.",
+                       data)
+
+    def make_avatar(out_dir, name="vespera", colors=None, save_sheet=None):
+        out_abs = os.path.abspath(os.path.expanduser(str(out_dir)))
+        sheet_abs = os.path.abspath(os.path.expanduser(str(save_sheet))) if save_sheet else None
+        rep = _guard(lambda: spritegen.generate_sprite_avatar(
+            out_dir=out_abs, name=str(name), colors=colors, save_sheet=sheet_abs
+        ))
+        imgs = []
+        if sheet_abs and os.path.isfile(sheet_abs):
+            with open(sheet_abs, "rb") as fh:
+                imgs.append(fh.read())
+        return _result(
+            f"Generated V-Worlds 27-frame sprite avatar {rep['name']}.spr + {rep['name']}.gif + t{rep['name']}.gif.",
+            rep, images=imgs,
+        )
+
+    def build_world(spec, session=None, assets_dir=None, geometry_prefix="",
+                    avatar_dir=None, save=False):
+        def _do(s):
+            return worldbuilder.build_world_from_spec(
+                s, spec=spec,
+                assets_dir=os.path.abspath(os.path.expanduser(str(assets_dir))) if assets_dir else None,
+                geometry_prefix=str(geometry_prefix or ""),
+                avatar_dir=os.path.abspath(os.path.expanduser(str(avatar_dir))) if avatar_dir else None,
+                save=bool(save),
+            )
+        rep = _one(manager, session, _do)
+        return _result(
+            f"Built world: {len(rep['rooms'])} room(s), {len(rep['things'])} thing(s), "
+            f"{len(rep['portals'])} portal(s), {len(rep['meshes'])} X-mesh(es), "
+            f"{len(rep['textures'])} BMP texture(s).",
+            rep,
+        )
 
     tools = [
         _tool("vworlds_connect", "Connect to a VWorlds world",
               "Log an avatar in: ConnectLocal(local_file) or "
               "Connect(server/world), then World.Connect(user). "
               "fake=true (or --fake) uses the in-memory dry-run world. "
-              "Real worlds need 32-bit Python + pywin32 + a registered "
-              "build; never a public server by default.",
+              "Real worlds support both 64-bit (x64-sdl3) and 32-bit "
+              "(win32-classic/win32-sdl3) Windows builds using pywin32 or "
+              "stdlib ctypes. Pass bootstrap=true when creating a brand-new "
+              "ConnectLocal world.",
               {"world": STR, "user": STR, "password": STR,
-               "server": STR, "local_file": STR,
-               "fake": {"type": "boolean"}},
+               "server": STR, "local_file": STR, "avatar": STR,
+               "fake": BOOL, "bootstrap": BOOL},
               lambda **kw: _connect(manager, **kw)),
         _tool("vworlds_status", "Session status",
               "Who/where this session is, and its backend.",
@@ -183,9 +276,16 @@ def make_tools(manager=MANAGER):
               read_only=True),
         _tool("vworlds_look", "Look around",
               "Room, people (distance/bearing), nearby things, portals, "
-              "and events since the last look/wait. Built from the room "
-              "Contents this client has actually been sent.",
-              dict(S), look, read_only=True, idempotent=False),
+              "and events since the last look/wait. Pass map=true to include "
+              "an inline top-down PNG floorplan.",
+              {**S, "map": BOOL, "map_size": {"type": "integer", "default": 512}},
+              look, read_only=True, idempotent=False),
+        _tool("vworlds_map", "Top-down room map",
+              "Renders a top-down PNG floorplan of the current room showing "
+              "boundaries, things, portals, other avatars, and your position/facing.",
+              {**S, "size": {"type": "integer", "default": 512},
+               "save_to": STR},
+              room_map, read_only=True, idempotent=True),
         _tool("vworlds_say", "Say something",
               "Avatar Say (IThingExemplar::Say) to the room.",
               {**S, "text": STR},
@@ -278,6 +378,68 @@ def make_tools(manager=MANAGER):
               "events; quiet is an empty list, not an error.",
               {**S, "seconds": NUM}, wait,
               read_only=True, idempotent=False),
+        _tool("vworlds_make_xmesh", "Generate DX6 .x 3D mesh and BMP texture",
+              "Generates a DirectX 6 text (.x) 3D model compatible with "
+              "both classic d3drm.dll and d3drm_sdl3, plus an optional "
+              "procedural 24-bit BMP texture.",
+              {"kind": {"type": "string", "enum": list(xmesh.MESH_KINDS)},
+               "out": STR, "name": STR,
+               "texture_pattern": {"type": "string", "enum": list(xmesh.BMP_PATTERNS)},
+               "texture_file": STR, "params": {"type": "object"},
+               "overwrite": BOOL},
+              make_xmesh, required=("kind", "out")),
+        _tool("vworlds_make_avatar", "Generate native V-Worlds .spr sprite avatar",
+              "Generates a 27-frame 128x128 transparent GIF89a sprite sheet, "
+              "24x24 portrait thumbnail GIF, and SPRITE 00.00.00.0001 .spr "
+              "definition file (plus optional PNG contact sheet).",
+              {"out_dir": STR, "name": STR, "colors": {"type": "object"},
+               "save_sheet": STR},
+              make_avatar, required=("out_dir",)),
+        _tool("vworlds_create_room", "Create a Room in the world",
+              "Creates a Room exemplar instance with optional description, "
+              "default avatar position, and collision BoundaryList polygon.",
+              {**S, "name": STR, "description": STR, "geometry": STR,
+               "default_position": VEC3,
+               "boundary": {"type": "array", "items": {"type": "array", "items": NUM}},
+               "height_lower": NUM, "height_upper": NUM,
+               "make_default": BOOL},
+              lambda session=None, **kw: _result(
+                  f"Created room {kw['name']}.",
+                  _one(manager, session, lambda s: s.create_room(**kw))),
+              required=("name",)),
+        _tool("vworlds_create_thing", "Create an Artifact or Thing in a room",
+              "Creates an exemplar instance (default Artifact), moves it into "
+              "the target room, and initializes its 3D/sprite geometry, position, "
+              "and orientation.",
+              {**S, "name": STR, "room": STR, "exemplar": STR, "geometry": STR,
+               "position": VEC3, "direction": VEC3, "description": STR},
+              lambda session=None, **kw: _result(
+                  f"Created thing {kw['name']}.",
+                  _one(manager, session, lambda s: s.create_thing(**kw))),
+              required=("name",)),
+        _tool("vworlds_create_portal", "Create a Portal in a room",
+              "Creates a Portal exemplar instance in a room, optionally wiring "
+              "its destination portal and entry point/orientation.",
+              {**S, "name": STR, "room": STR, "destination": STR, "geometry": STR,
+               "position": VEC3, "direction": VEC3, "entry_point": VEC3,
+               "entry_orientation": VEC3, "entry_radius": NUM, "description": STR},
+              lambda session=None, **kw: _result(
+                  f"Created portal {kw['name']}.",
+                  _one(manager, session, lambda s: s.create_portal(**kw))),
+              required=("name",)),
+        _tool("vworlds_save_world", "Save world database",
+              "Persists the connected world via World.SaveDatabase().",
+              dict(S),
+              lambda session=None: _result(
+                  "Saved world.", _one(manager, session, lambda s: s.save_world())),
+              idempotent=True),
+        _tool("vworlds_build_world", "Build a complete world from a JSON spec",
+              "Generates procedural BMP textures, DX6 .x models, an optional "
+              "27-frame .spr avatar, and creates Rooms, Boundaries, Artifacts, "
+              "and linked Portals in the connected world session.",
+              {**S, "spec": {"type": "object"}, "assets_dir": STR,
+               "geometry_prefix": STR, "avatar_dir": STR, "save": BOOL},
+              build_world, required=("spec",)),
         _tool("vworlds_leave", "Leave the world",
               "World.Disconnect() then Client.Disconnect().",
               dict(S), leave),

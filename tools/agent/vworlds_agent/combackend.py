@@ -1,65 +1,70 @@
-"""The real backend: late-bound COM over VWSYSTEM.Client.1.
+"""The real backend: late-bound COM over VWSYSTEM.Client.1 (both x64 and Win32).
 
-Requires 32-bit Python + pywin32 + a registered VWorlds build
-(install.bat as Administrator). A 64-bit host cannot load these Win32
-in-process servers; then this module is the exact error you get, and
-the cscript driver (scripts/agent_smoke.vbs) is the fallback proof.
+Supports both 64-bit (`x64-sdl3`) and 32-bit (`win32-classic`/`win32-sdl3`)
+Python interpreters on Windows. Uses `pywin32` when installed and automatically
+falls back to the pure-stdlib `com_dispatch` ctypes IDispatch engine so agents
+work on stock Windows Python with zero third-party packages.
 
-Call shapes mirror the in-tree scripts, which are the inspected
-evidence for every line: create_world.vbs (CreateObject, Initialize
-best-effort, ConnectLocal, MoveInto, Position.X), test_persistence.vbs
-(Connect("localhost/World"), World.Connect login), test_connect3.scr
-(User.Container.Name, dynamic obj.Description). Property access tries
-explicit Property(name) first (propget DISPID 103, vwprop.idl) and
-falls back to the dynamic dispatch member the scripts use.
+Call shapes mirror the in-tree scripts: `create_world.vbs`, `create_allworlds.py`,
+`test_persistence.vbs`, and `portaledit.htm`.
 
-Events: IVWClientSite is a plain IUnknown sink (vwclient.idl), not a
-dispinterface, so pywin32 WithEvents normally cannot advise it; the
-attempt is made and failures are silent by design. Until a live
-two-client check proves Tell text reaches a client sink, speech from
-others is NOT promised on this backend: Session synthesizes
-appeared/left/moved by polling room Contents, and poll_events returns
-whatever the sink collected (usually nothing yet). See docs/agent-hooks.md.
+Events: `IVWClientSite::OnUIEvent("OnTell", IPropertyList)` delivers cross-client
+speech when hosted via a dispinterface-capable sink; room polling in `Session`
+always tracks `appeared`/`left`/`moved` regardless of COM sink attachment.
 """
-import struct
+from __future__ import annotations
 
+import struct
+import sys
+
+from . import com_dispatch
 from .session import AgentError
 
-HOW_TO = ("real VWorlds needs 32-bit Python with pywin32 and a registered "
-          "build (install.bat as Administrator); this host is "
-          f"{struct.calcsize('P') * 8}-bit")
+BITS = struct.calcsize("P") * 8
+HOW_TO = (
+    f"real VWorlds COM automation requires Windows and a registered {BITS}-bit "
+    "VWorlds build (run install.bat as Administrator for x64-sdl3 on 64-bit "
+    "Python, or win32-classic/win32-sdl3 on 32-bit Python; use --fake for "
+    "headless dry-run testing)"
+)
 
 
-def _win32com():
+def _select_com_driver():
+    if sys.platform != "win32":
+        raise AgentError(HOW_TO + f"; current platform is {sys.platform}")
     try:
         import pythoncom
         import win32com.client
-        return pythoncom, win32com.client
-    except ImportError as error:
-        raise AgentError(f"{HOW_TO}; pywin32 missing: {error}") from error
+        return ("pywin32", pythoncom, win32com.client)
+    except ImportError:
+        return ("ctypes", None, None)
 
 
 class ComBackend:
     KIND = "com"
 
     def __init__(self):
-        self.pythoncom, self.win32com = _win32com()
-        if struct.calcsize("P") * 8 != 32:
-            raise AgentError(HOW_TO + "; use a 32-bit interpreter "
-                             "(or the --fake dry run / cscript smoke)")
+        self._driver, self.pythoncom, self.win32com = _select_com_driver()
         self.client = None
         self.world = None
         self.avatar = None
         self._sink_events = []
         self._ids = {}
+        self._room_boundaries = {}
+        self._created = {}
 
     # -- lifecycle ---------------------------------------------------------
 
+    def _create_client(self):
+        if self._driver == "pywin32":
+            self.pythoncom.CoInitialize()
+            return self.win32com.Dispatch("VWSYSTEM.Client.1")
+        return com_dispatch.dispatch("VWSYSTEM.Client.1")
+
     def connect(self, world=None, user="agent", password="", server=None,
-                local_file=None):
-        self.pythoncom.CoInitialize()
+                local_file=None, bootstrap=False, avatar=None):
         try:
-            self.client = self.win32com.Dispatch("VWSYSTEM.Client.1")
+            self.client = self._create_client()
         except Exception as error:
             raise AgentError(
                 f"CreateObject(VWSYSTEM.Client.1) failed: {error}; {HOW_TO}"
@@ -72,13 +77,25 @@ class ComBackend:
         try:
             if local_file:
                 self.world = self.client.ConnectLocal(local_file)
+                if bootstrap:
+                    self.bootstrap_modules()
             else:
                 if not world:
                     raise AgentError("give world (and server=localhost) "
                                      "or local_file")
                 url = f"{server or 'localhost'}/{world}"
                 self.world = self.client.Connect(url)
-            self.avatar = self.world.Connect(user, password)
+            if user and not bootstrap:
+                self.avatar = self.world.Connect(user, password)
+                if avatar and self.avatar is not None:
+                    try:
+                        self.avatar.InitializeSpriteGraphics(
+                            str(avatar), 0.0, 1.0, 0.0, 0.0, 0.0, 1.0
+                        )
+                    except Exception:
+                        pass
+            else:
+                self.avatar = None
         except AgentError:
             raise
         except Exception as error:
@@ -88,13 +105,65 @@ class ComBackend:
         except Exception:
             pass
         room = None
+        if self.avatar is not None:
+            import time
+            for _ in range(20):
+                self.pump()
+                try:
+                    cont = self.avatar.Container
+                    if cont is not None:
+                        room = cont.Name
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.1)
+        return {
+            "user": user,
+            "world": world or local_file,
+            "room": room,
+            "com_driver": f"{self._driver}-{BITS}bit",
+        }
+
+    def bootstrap_modules(self):
+        """Load standard Multimedia, Studio, and Foundation COM modules."""
+        if self.world is None:
+            raise AgentError("not connected to a world")
+        for mod_name, prog_id, flags in (
+            ("Multimedia", "VWSYSTEM.MultimediaEx.1", 3),
+            ("Studio", "VWSTUDIO.StudioEx.1", 3),
+            ("Foundation", "VWEXEMP.FoundationExemplars.1", 3),
+        ):
+            try:
+                self.world.CreateCOMModule(mod_name, prog_id, flags)
+            except Exception:
+                pass
+        for fn in (
+            lambda: setattr(self.world.Global, "DirectoryServicePage", "http://localhost:7002/ds"),
+            lambda: setattr(self.world.Global.DefaultAvatarExemplar, "IsAuthor", True),
+            lambda: setattr(self.world.Global.DefaultAvatarExemplar, "IsWizard", True),
+        ):
+            try:
+                fn()
+            except Exception:
+                pass
+
+    def set_default_sprite(self, sprite_file: str):
+        if self.world is None:
+            return
         try:
-            room = self.avatar.Container.Name
+            self.world.Global.DefaultSpriteFile = sprite_file
         except Exception:
             pass
-        return {"user": user, "world": world or local_file, "room": room}
+        try:
+            self.world.Global.DefaultAvatarExemplar.InitializeSpriteGraphics(
+                sprite_file, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0
+            )
+        except Exception:
+            pass
 
     def _advise_sink(self):
+        if self._driver != "pywin32":
+            return
         backend = self
 
         class Sink:
@@ -111,9 +180,14 @@ class ComBackend:
                     {"kind": "report", "text": str(text)})
 
             def OnUIEvent(self, thing, name, arg=None):
+                ev_name = str(name)
+                if ev_name.lower() == "ontell" and arg is not None:
+                    decoded = _decode_tell(arg)
+                    if decoded is not None:
+                        backend._sink_events.append(decoded)
+                        return
                 backend._sink_events.append(
-                    {"kind": "uievent", "who": _name(thing),
-                     "event": str(name)})
+                    {"kind": "uievent", "who": _name(thing), "event": ev_name})
 
         try:
             self.win32com.WithEvents(self.client, Sink)
@@ -121,21 +195,43 @@ class ComBackend:
             pass  # IUnknown sink; polling in Session still applies
 
     def disconnect(self):
+        self._created.clear()
+        self.avatar = None
+        w, c = self.world, self.client
+        self.world = self.client = None
         try:
-            if self.world is not None:
-                self.world.Disconnect()
+            if w is not None:
+                try:
+                    w.Disconnect()
+                except Exception:
+                    pass
+                del w
         finally:
-            try:
-                if self.client is not None:
-                    self.client.Disconnect()
-            finally:
-                self.avatar = self.world = self.client = None
+            if c is not None:
+                try:
+                    c.Disconnect()
+                except Exception:
+                    pass
+                del c
 
     def pump(self):
         try:
-            self.pythoncom.PumpWaitingMessages()
+            if self._driver == "pywin32":
+                self.pythoncom.PumpWaitingMessages()
+            else:
+                com_dispatch.pump_messages()
         except Exception:
             pass
+
+    def login_avatar(self, user="agent", password=""):
+        if self.world is None:
+            raise AgentError("not connected to a world")
+        self.avatar = self.world.Connect(user, password)
+        try:
+            self.world.Synchronize()
+        except Exception:
+            pass
+        return self.thing_info(self.avatar)
 
     def poll_events(self):
         events, self._sink_events = self._sink_events, []
@@ -155,7 +251,6 @@ class ComBackend:
             return None
 
     def contents(self, room):
-        # IPropertyList: Count + indexed Thing(i) (vwprop.idl).
         try:
             listing = room.Contents
             return [listing.Thing(i) for i in range(int(listing.Count))]
@@ -169,13 +264,21 @@ class ComBackend:
         except Exception:
             return []
 
+    def room_boundaries(self, room):
+        name = _name(room)
+        if name and name in self._room_boundaries:
+            return self._room_boundaries[name]
+        return []
+
     def find(self, name):
+        if name in self._created:
+            return self._created[name]
         for attempt in ("world", "within"):
             try:
                 if attempt == "world":
                     thing = self.world.ObjectByName(name)
                 else:
-                    room = self.container(self.avatar)
+                    room = self.container(self.avatar) if self.avatar is not None else None
                     thing = room.FindWithin(name, True) if room else None
                 if thing is not None:
                     return thing
@@ -204,7 +307,146 @@ class ComBackend:
         pos = self.get_vector(thing, "Position")
         if pos is not None:
             info["position"] = pos
+        direction = self.get_vector(thing, "Direction")
+        if direction is not None:
+            info["direction"] = direction
         return info
+
+    # -- world authoring ------------------------------------------------------
+
+    def create_room(self, name, description="", geometry="", default_position=None,
+                    boundary=None, height_lower=0.0, height_upper=8.0, make_default=False):
+        if self.world is None:
+            raise AgentError("not connected to a world")
+        room = self.world.CreateInstance(str(name), self.world.Exemplar("Room"))
+        self._created[str(name)] = room
+        if description:
+            try:
+                room.Description = str(description)
+            except Exception:
+                pass
+        try:
+            room.GeometryName = str(geometry or "")
+        except Exception:
+            pass
+        if default_position and len(default_position) >= 3:
+            try:
+                self.set_vector(room, "DefaultAvatarPosition",
+                                default_position[0], default_position[1], default_position[2])
+            except Exception:
+                pass
+        if boundary and len(boundary) >= 3:
+            try:
+                b = self.world.Global.CreateBoundary()
+                for vx, vz in boundary:
+                    b.InsertVertexSafe(-1, float(vx), float(vz))
+                b.HeightLower = float(height_lower)
+                b.HeightUpper = float(height_upper)
+                b.IsPassable = False
+                bl = self.world.Global.CreateBoundaryList()
+                bl.Add(b)
+                room.BoundaryList = bl
+                self._room_boundaries[str(name)] = [[(float(vx), float(vz)) for vx, vz in boundary]]
+            except Exception:
+                pass
+        if make_default:
+            try:
+                self.world.Global.DefaultRoom = room
+            except Exception:
+                pass
+        return self.thing_info(room)
+
+    def create_thing(self, name, room_name=None, exemplar="Artifact", geometry="",
+                     position=None, direction=None, description=""):
+        if self.world is None:
+            raise AgentError("not connected to a world")
+        room = self.find(room_name) if room_name else (
+            self.container(self.avatar) if self.avatar is not None else None
+        )
+        if room is None:
+            raise AgentError(f"room {room_name!r} not found")
+        thing = self.world.CreateInstance(str(name), self.world.Exemplar(str(exemplar)))
+        self._created[str(name)] = thing
+        thing.MoveInto(room)
+        px, py, pz = (position or [0.0, 0.0, 0.0])[:3]
+        dx, dy, dz = (direction or [0.0, 0.0, 1.0])[:3]
+        geom = str(geometry or "")
+        if geom:
+            try:
+                if geom.lower().endswith(".spr"):
+                    thing.InitializeSpriteGraphics(
+                        geom, float(px), float(py), float(pz), float(dx), float(dy), float(dz)
+                    )
+                else:
+                    thing.InitializeGraphics(
+                        geom, float(px), float(py), float(pz), float(dx), float(dy), float(dz)
+                    )
+            except Exception:
+                thing.GeometryName = geom
+                self.set_vector(thing, "Position", px, py, pz)
+                self.set_vector(thing, "Direction", dx, dy, dz)
+        else:
+            try:
+                self.set_vector(thing, "Position", px, py, pz)
+                self.set_vector(thing, "Direction", dx, dy, dz)
+            except Exception:
+                pass
+        if description:
+            try:
+                thing.Description = str(description)
+            except Exception:
+                pass
+        return self.thing_info(thing)
+
+    def create_portal(self, name, room_name=None, destination=None, geometry="",
+                      position=None, direction=None, entry_point=None,
+                      entry_orientation=None, entry_radius=1.5, description=""):
+        info = self.create_thing(
+            name=name, room_name=room_name, exemplar="Portal", geometry=geometry,
+            position=position, direction=direction, description=description,
+        )
+        portal = self.find(name)
+        if portal is not None:
+            if entry_point and len(entry_point) >= 3:
+                try:
+                    self.set_vector(portal, "EntryPoint", *entry_point[:3])
+                except Exception:
+                    pass
+            if entry_orientation and len(entry_orientation) >= 3:
+                try:
+                    self.set_vector(portal, "EntryOrientation", *entry_orientation[:3])
+                except Exception:
+                    pass
+            try:
+                portal.EntryRadius = float(entry_radius)
+            except Exception:
+                pass
+            if destination:
+                self.link_portal(name, destination)
+        return info
+
+    def link_portal(self, source_name, dest_name):
+        src = self.find(source_name)
+        dst = self.find(dest_name)
+        if src is None:
+            raise AgentError(f"portal {source_name!r} not found")
+        if dst is None:
+            raise AgentError(f"destination portal {dest_name!r} not found")
+        try:
+            src.SetDestinationByID(int(dst.ID))
+            return
+        except Exception:
+            pass
+        try:
+            src.Destinations.Add(dst)
+        except Exception as error:
+            raise AgentError(f"linking portal {source_name!r} -> {dest_name!r} failed: {error}") from error
+
+    def save_world(self):
+        if self.world is None:
+            raise AgentError("not connected to a world")
+        self.world.SaveDatabase()
+        return {"saved": True}
 
     # -- properties ------------------------------------------------------------
 
@@ -225,9 +467,8 @@ class ComBackend:
         return self._jsonable(thing, prop, value)
 
     def set_property(self, thing, prop, value):
-        # Scripts set dynamic members (obj.Description = ...); vectors go
-        # through the IVector setter so lists stay meaningful.
-        if prop in ("Position", "Direction") and isinstance(value, (list, tuple)):
+        if prop in ("Position", "Direction", "EntryPoint", "EntryOrientation", "DefaultAvatarPosition") \
+                and isinstance(value, (list, tuple)):
             self.set_vector(thing, prop, *value)
             return
         try:
@@ -250,13 +491,13 @@ class ComBackend:
             vec.x, vec.y, vec.z = float(x), float(y), float(z)
 
     def _jsonable(self, thing, prop, value):
-        if prop in ("Position", "Direction"):
+        if prop in ("Position", "Direction", "EntryPoint", "EntryOrientation", "DefaultAvatarPosition"):
             vec = self.get_vector(thing, prop)
             if vec is not None:
                 return vec
         if value is None or isinstance(value, (str, int, float, bool)):
             return value
-        try:  # another IObjectProperty: name it, or stringify via ToAscii
+        try:
             return {"thing": str(value.Name)}
         except Exception:
             pass
@@ -274,7 +515,7 @@ class ComBackend:
             else:
                 result = thing.InvokeMethod(method)
         except Exception:
-            try:  # late-bound fallback: user.Say "hi" shape from Chat.vbs
+            try:
                 result = getattr(thing, method)(*args)
             except Exception as error:
                 raise AgentError(f"{method} failed: {error}") from error
@@ -284,6 +525,28 @@ class ComBackend:
             return {"thing": str(result.Name)}
         except Exception:
             return str(result)
+
+
+def _decode_tell(prop_list):
+    """Extract source/target/message from an OnTell IPropertyList if present."""
+    try:
+        vals = {}
+        for key in ("source", "target", "message", "text", "type"):
+            try:
+                v = prop_list.Property(key)
+                vals[key] = _name(v) or str(v) if v is not None else None
+            except Exception:
+                pass
+        msg = vals.get("message") or vals.get("text")
+        if msg is None:
+            return None
+        kind = "whisper" if vals.get("target") else "said"
+        ev = {"kind": kind, "who": vals.get("source"), "text": str(msg)}
+        if vals.get("target"):
+            ev["to"] = vals["target"]
+        return ev
+    except Exception:
+        return None
 
 
 def _name(thing):

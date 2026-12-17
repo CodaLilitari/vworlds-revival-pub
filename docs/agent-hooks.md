@@ -11,9 +11,16 @@ and drives `IWorld` / `IThing` exactly the way
 already do.
 
 Code: `tools/agent/vworlds_agent/` (`session.py` semantics,
-`combackend.py` real COM, `fakeworld.py` in-memory dry run,
-`server.py` stdio MCP, `tools.py` the tool set). The cscript
-counterpart is `scripts/agent_smoke.vbs`.
+`combackend.py` real Windows 64-bit/32-bit COM, `com_dispatch.py`
+zero-dependency stdlib `ctypes` `IDispatch` engine, `fakeworld.py`
+in-memory dry run, `server.py` stdio MCP, `http_transport.py` loopback
+Streamable HTTP MCP, `xmesh.py` DX6 `.x` + 24-bit BMP generator,
+`spritegen.py` native 27-frame `.spr`/`.gif` avatar generator,
+`mapview.py` top-down room floorplan PNG renderer, `worldbuilder.py`
+declarative multi-room world builder, and `tools.py` the 24-tool MCP
+surface). The cscript counterpart is `scripts/agent_smoke.vbs`, and the
+end-to-end world & avatar authoring example is
+`scripts/py/build_starlight_observatory.py`.
 
 ## What is proven, and what is not
 
@@ -55,30 +62,57 @@ cd tools\agent
 python -m vworlds_agent --fake
 ```
 
+Streamable HTTP MCP mode (stateless `POST /mcp` + `GET /health`, loopback-only unless `--http-token` is set; `--http-tools safe` default excludes local disk authoring tools):
+
+```
+cd tools\agent
+python -m vworlds_agent --http 8767 --fake
+```
+
 Real worlds need an installed, COM-registered build matching your Python bitness:
 
 1. a registered build (`install.bat` as Administrator — registers `win32-classic`/`win32-sdl3` under `WOW6432Node` for 32-bit hosts, or `x64-sdl3` natively for 64-bit hosts; both can coexist side-by-side);
-2. Python matching the registered build's bitness (**64-bit Python** for `x64-sdl3`, or **32-bit Python** for `win32-classic`/`win32-sdl3`);
-3. `pywin32` in that interpreter.
+2. stock Windows Python matching the registered build's bitness (**64-bit Python** for `x64-sdl3`, or **32-bit Python** for `win32-classic`/`win32-sdl3`) — `pywin32` is optional, as `com_dispatch.py` falls back automatically to Python's stdlib `ctypes` `IDispatch` client with zero third-party packages!
 
-Without them `vworlds_connect` says so in those words; use `--fake`
+Without Windows COM registration, `vworlds_connect` says so plainly; use `--fake`
 or `scripts/agent_smoke.vbs` (with `System32\cscript.exe` for x64 or
 `SysWOW64\cscript.exe` for Win32) instead.
 
-## Tools
+## Tools (24 MCP tools)
 
-| Tool | VWorlds calls (all pre-existing) |
+| Tool | VWorlds calls & capabilities |
 | --- | --- |
-| `vworlds_connect{world,user,password,server,local_file,fake}` | `CreateObject("VWSYSTEM.Client.1")` → `IVWClient.Initialize` (best effort) → `ConnectLocal(file)` or `Connect("server/world")` → `IWorld.Connect(user,pass)` → `Synchronize()` (best effort) |
-| `vworlds_status`, `vworlds_look` | `World.User` → `Container` → `Contents` (`IPropertyList` Count/`Thing(i)`); per thing `ID/Name/Type/Description`, `World.IsAvatar/IsRoom`, `Position` IVector; room `Portals` list; distance/bearing computed by the bridge |
+| `vworlds_connect{world,user,password,server,local_file,avatar,bootstrap,fake}` | `CreateObject("VWSYSTEM.Client.1")` → `IVWClient.Initialize` → `ConnectLocal(file)` (optionally bootstrapping Multimedia/Studio/Foundation modules when `bootstrap=true`) or `Connect("server/world")` → `IWorld.Connect(user,pass)` → optional `InitializeSpriteGraphics(avatar, ...)` → `Synchronize()` |
+| `vworlds_status`, `vworlds_look{map,map_size}` | `World.User` → `Container` → `Contents` (`IPropertyList` Count/`Thing(i)`); per thing `ID/Name/Type/Description/Position/Direction`, `World.IsAvatar/IsRoom`, room `Portals`, distance/bearing, and optional inline top-down PNG floorplan (`map=true`) |
+| `vworlds_map{size,save_to}` | Renders a top-down PNG floorplan of the current room showing collision boundaries, things, portals, other avatars, and your own position & facing arrow |
 | `vworlds_say` / `vworlds_whisper` / `vworlds_emote` / `vworlds_gesture` | avatar `InvokeMethod("Say"\|"Whisper"\|"Emote"\|"DoNamedGesture", …)` — the `IThingExemplar` verbs. Gesture is deliberately **not** `IAvatarExemplar::Gesture` (the system module leaves it unimplemented) |
 | `vworlds_face`, `vworlds_walk` | stepped `Position`/`Direction` IVector `set()` writes (≤0.5 units per step). V1 does **no** renderer collision and says so; rooms never change this way |
 | `vworlds_go_to` | room: avatar `Teleport(room)` (the world picks portal vs `DefaultAvatarPosition`); thing: walk to 1.5 units away and face it |
 | `vworlds_portal` | portal `Transport(avatar)`, then re-read the room (inter-world portals may reconnect) |
-| `vworlds_get_property` / `vworlds_set_property` | `IsValidProperty` guard, then `Property(name)` get / dynamic set; `Position`/`Direction` as `[x,y,z]`; thing values by name, other objects via `ToAscii()`. Name resolution is `ObjectByName`, then the room's `FindWithin` — only objects this client has been sent exist for it |
+| `vworlds_get_property` / `vworlds_set_property` | `IsValidProperty` guard, then `Property(name)` get / dynamic set; `Position`/`Direction` as `[x,y,z]`; thing values by name, other objects via `ToAscii()` |
 | `vworlds_invoke` | `InvokeMethod(method, args…)` minus a denylist (`MakeHost`, `LogOff`, `Destroy*`, `Expel`, …). World property/method security still applies; a refusal is a normal tool error |
-| `vworlds_wait{seconds}` | host-side event queue (below) |
+| `vworlds_wait{seconds}` | host-side event queue (decoding `OnUIEvent("OnTell")` into `said`/`whisper` when advised, plus room-contents polling) |
+| `vworlds_make_xmesh{kind,out,texture_pattern,...}` | Generates DX6 text (`xof 0302txt 0064`) 3D models (`floor`, `walls`, `dome`, `column`, `pedestal`, `sphere`, `ring`, `arch`, `spire`, `panel`, `box`) plus procedural 24-bit BMP textures |
+| `vworlds_make_avatar{out_dir,name,colors,save_sheet}` | Generates native V-Worlds 27-frame `128×128` transparent GIF89a sprite sheet, `24×24` thumbnail GIF, and `SPRITE 00.00.00.0001` `.spr` definition (6 viewing angles + gestures) |
+| `vworlds_create_room`, `vworlds_create_thing`, `vworlds_create_portal`, `vworlds_save_world` | Live COM (and `--fake`) world authoring: `CreateInstance` for Rooms/Artifacts/Portals, `BoundaryList` collision polygons, `InitializeGraphics` / `InitializeSpriteGraphics`, portal linking (`SetDestinationByID` / `Destinations.Add`), and `SaveDatabase()` |
+| `vworlds_build_world{spec,assets_dir,geometry_prefix,avatar_dir,save}` | One-shot declarative multi-room world + `.x`/`.bmp` mesh + `.spr` avatar builder |
 | `vworlds_leave` | `IWorld.Disconnect()` then `IVWClient.Disconnect()` |
+
+## Agent-built world & sprite avatar example (`StarlightObservatory`)
+
+[`scripts/py/build_starlight_observatory.py`](../scripts/py/build_starlight_observatory.py) builds an original two-room world (**`StarlightObservatory`**: `StarlightRotunda` + `StarlightTerrace` linked by `NorthPortal`/`SouthPortal`, 17 DX6 `.x` models, 9 procedural 24-bit BMP textures, collision `BoundaryList`s) and a 27-frame native sprite avatar (**`vespera.spr`** / `vespera.gif` / `tvespera.gif`) strictly through `vworlds_agent`'s MCP tools — live-verified on 64-bit Windows 11 (`x64-sdl3` `serverV2.exe` + `renderhost.exe`):
+
+```bash
+# Headless dry run anywhere:
+python scripts/py/build_starlight_observatory.py --fake --out ./starlight_vw_demo
+
+# Live Windows x64 or Win32 registered V-Worlds build (zero pywin32 needed):
+python scripts/py/build_starlight_observatory.py --vworlds-root C:\path\to\x64-sdl3
+```
+
+![Starlight Observatory live in 64-bit V-Worlds with Vespera sprite avatar](images/vworlds-starlight-observatory-modern.png)
+
+![Vespera 27-frame V-Worlds sprite avatar sheet](images/vworlds-vespera-sprite-sheet.png)
 
 The `session` argument is optional while exactly one session is
 live. One agent per session: `look` and `wait` share one event
