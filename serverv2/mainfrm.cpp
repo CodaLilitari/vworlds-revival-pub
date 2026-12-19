@@ -6,6 +6,9 @@
 // MainFrm.cpp : implementation of the CMainFrame class
 //
 #include "stdafx.h"
+#ifdef OPENVWORLDS_MANAGER
+#include "portable_server.h"
+#endif
 #include "ServerV2.h"
 #include <global.h>
 #include "reghelp.h"
@@ -108,7 +111,11 @@ BOOL CMainFrame::PreCreateWindow(CREATESTRUCT& cs)
 	// TODO: Modify the Window class or styles here by modifying
 	//  the CREATESTRUCT cs
 
+#ifdef OPENVWORLDS_MANAGER
+	cs.lpszClass = "OpenVWorlds Manager";
+#else
 	cs.lpszClass = "VWS Server Uniqueness Window Class";
+#endif
 
 	return CMDIFrameWnd::PreCreateWindow(cs);
 }
@@ -159,8 +166,15 @@ void CMainFrame::OnDestroy()
 	CMDIFrameWnd::OnDestroy();
 }
 
-void CMainFrame::OnClose() 
+void CMainFrame::OnClose()
 {
+#ifdef OPENVWORLDS_MANAGER
+	// The Lab coordinates clients and checkpoint writes before shutdown.
+	if (!portable_server::stopping()) {
+		ShowWindow(SW_MINIMIZE);
+		return;
+	}
+#endif
 	if(m_pApp->m_iCurrentTasks>0)
 	{
 		AfxMessageBox("You have " + str(m_pApp->m_iCurrentTasks)+ " job(s) pending completion. Please wait for this to finish before closing.");
@@ -262,5 +276,11 @@ void CMainFrame::OnSize(UINT nType, int cx, int cy)
 {
 	CMDIFrameWnd::OnSize(nType, cx, cy);
 	
+#ifdef OPENVWORLDS_MANAGER
+	// Keep both logs readable on restore. Cascading hides the statistics.
+	if (nType != SIZE_MINIMIZED && m_hWndMDIClient)
+		MDITile(MDITILE_HORIZONTAL);
+#else
 	MDICascade();
+#endif
 }

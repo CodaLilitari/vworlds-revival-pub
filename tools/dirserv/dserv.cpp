@@ -16,6 +16,7 @@
 /////////////////////////////////////////////////////////////////////////////
 // CDServ
 
+#ifndef VWORLDS_NO_HTTP_DIRECTORY
 // HTTP directory listener thread
 static UINT __cdecl HttpListenerThread(LPVOID pParam)
 {
@@ -99,6 +100,8 @@ static UINT __cdecl HttpListenerThread(LPVOID pParam)
 	return 0;
 }
 
+#endif
+
 CDServ::CDServ() : m_bConnected(false), m_bHttpRunning(false), m_pHttpThread(NULL)
 {
 }
@@ -116,12 +119,14 @@ CDServ::~CDServ()
 
 HRESULT CDServ::FinalConstruct()
 {
+#ifndef VWORLDS_NO_HTTP_DIRECTORY
 	// Start HTTP directory listener
 	WSADATA wsaData;
 	if (WSAStartup(MAKEWORD(2, 2), &wsaData) == 0) {
 		m_bHttpRunning = true;
 		m_pHttpThread = AfxBeginThread(HttpListenerThread, this, THREAD_PRIORITY_BELOW_NORMAL, 0, 0, NULL);
 	}
+#endif
 	return S_OK;
 }
 

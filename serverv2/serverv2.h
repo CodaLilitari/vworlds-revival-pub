@@ -139,7 +139,11 @@ private:
 	
 	CVWMap<CString, LPCTSTR, CServerV2Doc *,  CServerV2Doc *&> m_MapOfDocs;
 
+#ifdef OPENVWORLDS_MANAGER
+	CDocument* m_pdocServerScope = nullptr;
+#else
 	CServerV2Doc * m_pdocServerScope;
+#endif
 	
 };
 

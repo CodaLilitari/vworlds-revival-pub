@@ -1,0 +1,63 @@
+// The server is owned by the Lab. Save copies from the Lab window.
+IDR_MAINFRAME MENU PRELOAD DISCARDABLE
+BEGIN
+    POPUP "&Server"
+    BEGIN
+        MENUITEM "&Clear Performance Averages", ID_CLEARPERF
+        MENUITEM "&Minimize", ID_APP_EXIT
+    END
+    POPUP "&View"
+    BEGIN
+        MENUITEM "&Status Bar", ID_VIEW_STATUS_BAR
+    END
+    POPUP "&Window"
+    BEGIN
+        MENUITEM "&Cascade", ID_WINDOW_CASCADE
+        MENUITEM "&Tile", ID_WINDOW_TILE_HORZ
+        MENUITEM "&Arrange Icons", ID_WINDOW_ARRANGE
+    END
+END
+
+IDR_VWORLDTYPE MENU PRELOAD DISCARDABLE
+BEGIN
+    POPUP "&Server"
+    BEGIN
+        MENUITEM "&Clear Performance Averages", ID_CLEARPERF
+        MENUITEM "&Minimize", ID_APP_EXIT
+    END
+    POPUP "&View"
+    BEGIN
+        MENUITEM "&Status Bar", ID_VIEW_STATUS_BAR
+    END
+    POPUP "&Window"
+    BEGIN
+        MENUITEM "&Cascade", ID_WINDOW_CASCADE
+        MENUITEM "&Tile", ID_WINDOW_TILE_HORZ
+        MENUITEM "&Arrange Icons", ID_WINDOW_ARRANGE
+    END
+END
+
+IDR_GlobFrame MENU PRELOAD DISCARDABLE
+BEGIN
+    POPUP "&Server"
+    BEGIN
+        MENUITEM "&Clear Performance Averages", ID_CLEARPERF
+        MENUITEM "&Minimize", ID_APP_EXIT
+    END
+    POPUP "&View"
+    BEGIN
+        MENUITEM "&Status Bar", ID_VIEW_STATUS_BAR
+    END
+    POPUP "&Window"
+    BEGIN
+        MENUITEM "&Cascade", ID_WINDOW_CASCADE
+        MENUITEM "&Tile", ID_WINDOW_TILE_HORZ
+        MENUITEM "&Arrange Icons", ID_WINDOW_ARRANGE
+    END
+END
+
+IDR_MAINFRAME ACCELERATORS PRELOAD MOVEABLE PURE
+BEGIN
+    VK_F6, ID_NEXT_PANE, VIRTKEY, NOINVERT
+    VK_F6, ID_PREV_PANE, VIRTKEY, SHIFT, NOINVERT
+END

@@ -103,6 +103,10 @@ END
 // Menu
 //
 
+#ifdef OPENVWORLDS_MANAGER
+// Only commands appropriate for a temporary Lab world are exposed here.
+#include "portable_server.rc2"
+#else
 IDR_MAINFRAME MENU PRELOAD DISCARDABLE 
 BEGIN
     POPUP "&File"
@@ -237,6 +241,7 @@ BEGIN
     "X",            ID_EDIT_CUT,            VIRTKEY, CONTROL, NOINVERT
     "Z",            ID_EDIT_UNDO,           VIRTKEY, CONTROL, NOINVERT
 END
+#endif
 
 
 /////////////////////////////////////////////////////////////////////////////

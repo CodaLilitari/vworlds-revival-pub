@@ -54,6 +54,24 @@ static const int EXPLORER_WIDTH = 250; // pixels for left panel
 
 static FILE* g_logFile = NULL;
 static bool g_trace = false;
+#ifdef OPENVWORLDS_VIEW
+#include "lab_view.h"
+#elif defined(OPENVWORLDS_PORTABLECLIENT)
+#include <portable_settings.h>
+#include "../tools/portableclient/client.h"
+#endif
+#if defined(OPENVWORLDS_VIEW) || defined(OPENVWORLDS_PORTABLECLIENT)
+#define OPENVWORLDS_NAV_UI
+#include "lab_navigation.h"
+static bool HasLabControls()
+{
+#ifdef OPENVWORLDS_PORTABLECLIENT
+    return g_labSession;
+#else
+    return true;
+#endif
+}
+#endif
 
 void Log(const char* fmt, ...)
 {
@@ -420,6 +438,14 @@ public:
 
     CExplorerFrame() : m_targetDispid(0), m_targetDispidValid(false) {}
 
+#ifdef OPENVWORLDS_PORTABLECLIENT
+    afx_msg void OnClose()
+    {
+        if (g_labSession) ShowWindow(SW_HIDE);
+        else CFrameWnd::OnClose();
+    }
+#endif
+
     BOOL CreateAndHost()
     {
         if (!Create(NULL, "VWorlds Object Explorer",
@@ -510,6 +536,10 @@ public:
         if (nIDEvent == 997 && m_pPropDisp && m_pWorldDisp)
         {
             KillTimer(997);
+#ifdef OPENVWORLDS_PORTABLECLIENT
+            // Never overwrite an existing tree selection with a delayed default.
+            if (m_lastTarget.vt == VT_DISPATCH && m_lastTarget.pdispVal) return;
+#endif
 
             OLECHAR* globalName = L"Global";
             DISPID globalDispid;
@@ -578,6 +608,9 @@ public:
 };
 
 BEGIN_MESSAGE_MAP(CExplorerFrame, CFrameWnd)
+#ifdef OPENVWORLDS_PORTABLECLIENT
+    ON_WM_CLOSE()
+#endif
     ON_WM_SIZE()
     ON_WM_TIMER()
 END_MESSAGE_MAP()
@@ -592,11 +625,91 @@ public:
     CWnd m_soundWnd;    // Vwsound OCX (1x1 hidden child for audio playback)
     CComPtr<IDispatch> m_pRendererDisp;
     CComPtr<IDispatch> m_pSoundDisp;
+    CComPtr<IConnectionPoint> m_chatEvents;
+    DWORD m_chatCookie = 0;
     CEdit m_chatHistory;   // Chat log (multiline readonly)
     CEdit m_chatInput;     // Chat input (single line)
     CFont m_chatFont;
     CString m_chatText;
+#ifdef OPENVWORLDS_PORTABLECLIENT
+    HWND m_inspector = nullptr;
+    afx_msg void OnShowInspector()
+    {
+        if (g_labSession && ::IsWindow(m_inspector)) {
+            ::ShowWindow(m_inspector, SW_RESTORE);
+            ::BringWindowToTop(m_inspector);
+        }
+    }
+#endif
+#ifdef OPENVWORLDS_NAV_UI
+    const int CHAT_HEIGHT = 120 + (HasLabControls() ? LabNavigation::BarHeight : 0);
+    static constexpr UINT_PTR LabResizeTimer = 994;
+    LabNavigation m_navigation;
+
+    void FitLabDevice()
+    {
+        CRect view;
+        if (IsIconic() || !m_pRendererDisp ||
+            !::GetClientRect(m_ocxWnd.GetSafeHwnd(), &view) || view.IsRectEmpty()) return;
+
+        // VWRenderView's RenderRoot property is DISPID 4 in vwrendvw.odl.
+        DISPPARAMS empty = {};
+        CComVariant value;
+        HRESULT hr = m_pRendererDisp->Invoke(4, IID_NULL, LOCALE_USER_DEFAULT,
+            DISPATCH_PROPERTYGET, &empty, &value, nullptr, nullptr);
+        if (FAILED(hr) || value.vt != VT_DISPATCH || !value.pdispVal) return;
+        CComQIPtr<IVWRenderRoot> root(value.pdispVal);
+        CComPtr<IVWRender3D> render;
+        if (!root || FAILED(root->get_VWRender3D(&render)) || !render) return;
+
+        // The OCX reuses a larger device on shrink. The Lab renderer presents
+        // the full device, including pixels outside the newly sized viewport.
+        DWORD width = 0, height = 0;
+        if (FAILED(render->get_DeviceWidth(&width)) || FAILED(render->get_DeviceHeight(&height)) ||
+            (width <= DWORD(view.Width()) && height <= DWORD(view.Height()))) return;
+        hr = root->RebuildDevice();
+        Log("Lab resize: device %lux%lu, viewport %dx%d, hr=0x%08lX",
+            width, height, view.Width(), view.Height(), hr);
+        if (SUCCEEDED(hr)) m_ocxWnd.Invalidate(FALSE);
+    }
+
+    afx_msg void OnLabCommand(UINT id)
+    {
+        if (id == LabNavigation::Send) {
+            m_chatInput.SetFocus();
+            m_chatInput.PostMessage(WM_KEYDOWN, VK_RETURN, 1);
+        } else if (!m_navigation.Move(g_pCullWorld, id)) {
+            AppendChat("*** Can't move yet. Wait for the room to finish loading.");
+        }
+    }
+
+    afx_msg void OnGetMinMaxInfo(MINMAXINFO* info)
+    {
+        CFrameWnd::OnGetMinMaxInfo(info);
+        info->ptMinTrackSize = CPoint(640, 480);
+    }
+#else
     static const int CHAT_HEIGHT = 120;
+#endif
+
+    afx_msg void OnDestroy()
+    {
+#ifdef OPENVWORLDS_NAV_UI
+        KillTimer(LabResizeTimer);
+        KillTimer(995);
+#endif
+        // The world can still send OnLeaveWorld and OnUserDisconnect during
+        // teardown. Stop dispatching to the frame before any child is gone.
+        g_pRenderFrame = nullptr;
+        g_pCullWorld = nullptr;
+        SetSpuckRenderer(nullptr);
+        if (m_chatEvents) {
+            HRESULT hr = m_chatEvents->Unadvise(m_chatCookie);
+            Log("Chat event sink detached: hr=0x%08X", hr);
+            m_chatEvents.Release();
+        }
+        CFrameWnd::OnDestroy();
+    }
 
     void AppendChat(const CString& text)
     {
@@ -667,9 +780,18 @@ public:
             this, 111);
         m_chatInput.SetFont(&m_chatFont);
 
+#ifdef OPENVWORLDS_NAV_UI
+        if (HasLabControls()) {
+            if (!m_navigation.Create(this)) return FALSE;
+            m_navigation.Layout(m_chatHistory, m_chatInput, rc.Width(), chatTop, rc.Height());
+            m_chatInput.LimitText(400);
+            m_chatText = "Visitor    Ctrl + arrows to move    F6 for the portal    Ctrl + L to chat\r\n";
+        } else
+#endif
         m_chatText = "*** Welcome to VWorlds ***\r\n";
         m_chatHistory.SetWindowText(m_chatText);
 
+#if !defined(OPENVWORLDS_VIEW) && !defined(OPENVWORLDS_PORTABLECLIENT)
         // Host Vwsound OCX as 1x1 hidden child (audio only, no visual)
         BOOL bSound = m_soundWnd.CreateControl(
             CLSID_Vwsound,
@@ -687,6 +809,7 @@ public:
         } else {
             Log("WARN: Vwsound control failed, no audio");
         }
+#endif
 
         return TRUE;
     }
@@ -696,8 +819,20 @@ public:
         CFrameWnd::OnSize(nType, cx, cy);
         int chatTop = cy - CHAT_HEIGHT;
         int inputH = 22;
+#ifdef OPENVWORLDS_NAV_UI
+        if (nType == SIZE_MINIMIZED || chatTop <= 0) return;
+#endif
         if (m_ocxWnd.m_hWnd)
             m_ocxWnd.MoveWindow(0, 0, cx, chatTop);
+#ifdef OPENVWORLDS_NAV_UI
+        // Reusing the ID postpones the check until the drag settles.
+        if (m_pRendererDisp && !SetTimer(LabResizeTimer, 120, nullptr))
+            FitLabDevice();
+        if (HasLabControls()) {
+            m_navigation.Layout(m_chatHistory, m_chatInput, cx, chatTop, cy);
+            return;
+        }
+#endif
         if (m_chatHistory.m_hWnd)
             m_chatHistory.MoveWindow(0, chatTop, cx, CHAT_HEIGHT - inputH);
         if (m_chatInput.m_hWnd)
@@ -706,6 +841,27 @@ public:
 
     afx_msg void OnTimer(UINT_PTR nIDEvent)
     {
+#ifdef OPENVWORLDS_NAV_UI
+        if (nIDEvent == LabResizeTimer) {
+            KillTimer(LabResizeTimer);
+            FitLabDevice();
+            return;
+        }
+#ifdef OPENVWORLDS_PORTABLECLIENT
+        if (nIDEvent == 995 && SessionEnding()) {
+#else
+        if (nIDEvent == 995 && (GetFileAttributesW(L"leave") != INVALID_FILE_ATTRIBUTES ||
+                               GetFileAttributesW(L"stop") != INVALID_FILE_ATTRIBUTES)) {
+#endif
+            KillTimer(995);
+            PostMessage(WM_CLOSE);
+            return;
+        }
+        if (nIDEvent == 995) {
+            m_navigation.Refresh(g_pCullWorld);
+            return;
+        }
+#endif
         if (nIDEvent == 999 && m_pRendererDisp)
         {
             KillTimer(999);
@@ -799,6 +955,14 @@ public:
 };
 
 BEGIN_MESSAGE_MAP(CRenderFrame, CFrameWnd)
+#ifdef OPENVWORLDS_PORTABLECLIENT
+    ON_COMMAND(ShowInspector, OnShowInspector)
+#endif
+#ifdef OPENVWORLDS_NAV_UI
+    ON_CONTROL_RANGE(BN_CLICKED, LabNavigation::Left, LabNavigation::Send, OnLabCommand)
+    ON_WM_GETMINMAXINFO()
+#endif
+    ON_WM_DESTROY()
     ON_WM_SIZE()
     ON_WM_TIMER()
 END_MESSAGE_MAP()
@@ -831,8 +995,21 @@ class CRenderApp : public CWinApp
 public:
     CRenderFrame* m_pFrame;
     CExplorerFrame* m_pExplorer;
+#ifdef OPENVWORLDS_PORTABLECLIENT
+    HWND m_inspector = nullptr;
+    virtual BOOL PreTranslateMessage(MSG* msg) override
+    {
+        if (g_labSession && m_inspector &&
+            (msg->hwnd == m_inspector || ::IsChild(m_inspector, msg->hwnd)) &&
+            InspectorInput(msg)) return TRUE;
+        return CWinApp::PreTranslateMessage(msg);
+    }
+#endif
     CCommandFrame* m_pCmdWin;
     CComPtr<IWorld> m_pWorld;  // for SaveDatabase
+#if defined(OPENVWORLDS_VIEW) || defined(OPENVWORLDS_PORTABLECLIENT)
+    bool m_visitorConnected = false;
+#endif
     CString m_server, m_world, m_user, m_avatar, m_actorModel;
     bool m_autoconnect, m_connectOnly, m_waitDebugger, m_editMode, m_cmdWin;
 
@@ -847,14 +1024,37 @@ public:
 
     virtual BOOL InitInstance()
     {
+#ifdef OPENVWORLDS_VIEW
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        if (!LabReady()) return FALSE;
+        fopen_s(&g_logFile, "view.log", "w");
+        if (!LabSettings()) {
+            Log("FAIL: Cannot isolate Lab settings");
+            return FALSE;
+        }
+        char* end = nullptr;
+        const long port = strtol(m_lpCmdLine, &end, 10);
+        if (!end || *end || port < 1 || port > 65535) return FALSE;
+        m_server.Format("127.0.0.1:%ld", port);
+        m_user = "Visitor";
+        m_world = "RuntimeCheck";
+        m_autoconnect = true;
+        if (!AfxOleInit()) return FALSE;
+#elif defined(OPENVWORLDS_PORTABLECLIENT)
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        if (!PortableClientReady() || !LabSettings(L"client") || !AfxOleInit()) return FALSE;
+        fopen_s(&g_logFile, "client.log", "w");
+#else
         AllocConsole();
         FILE *pConsole = NULL;
         freopen_s(&pConsole, "CONOUT$", "w", stdout);
         freopen_s(&pConsole, "CONOUT$", "w", stderr);
+#endif
 
         AfxEnableControlContainer();
         _Module.Init(NULL, m_hInstance);
 
+#ifndef OPENVWORLDS_VIEW
         // Parse command line
         CString cmdLine = m_lpCmdLine;
         if (cmdLine.Find("--trace") >= 0) g_trace = true;
@@ -887,6 +1087,16 @@ public:
         }
         if (cmdLine.Find("--edit") >= 0) m_editMode = true;
         if (cmdLine.Find("--cmdwin") >= 0) m_cmdWin = true;
+#ifdef OPENVWORLDS_PORTABLECLIENT
+        g_labSession = cmdLine.Find("--lab-session") >= 0;
+        if (!m_autoconnect || m_connectOnly || m_waitDebugger || m_editMode || m_cmdWin ||
+            (g_labSession && !PrivateSession(m_world, m_user, m_avatar)) ||
+            !m_actorModel.IsEmpty() || !PortableClientArgs(m_server, m_world, m_user, m_avatar)) {
+            Log("Expected --autoconnect --server 127.0.0.1:PORT --world NAME --user NAME [--avatar NAME.spr]");
+            return FALSE;
+        }
+#endif
+#endif
 
         Log("=== VWorlds Render Host (MFC) ===");
         Log("Server: %s, World: %s, User: %s", (LPCSTR)m_server, (LPCSTR)m_world, (LPCSTR)m_user);
@@ -904,6 +1114,10 @@ public:
         }
         m_pMainWnd = m_pFrame;
 
+#ifdef OPENVWORLDS_VIEW
+        m_pFrame->SetWindowText("OpenVWorlds Lab - Visitor");
+        m_pFrame->SetTimer(995, 200, NULL);
+#else
         // Create Object Explorer popout window
         m_pExplorer = new CExplorerFrame();
         if (!m_pExplorer->CreateAndHost()) {
@@ -911,12 +1125,48 @@ public:
             delete m_pExplorer;
             m_pExplorer = NULL;
         }
+#ifdef OPENVWORLDS_PORTABLECLIENT
+        if (g_labSession) {
+            if (!m_pExplorer) return FALSE;
+            m_pFrame->m_inspector = m_inspector = m_pExplorer->GetSafeHwnd();
+            if (!ArrangeInspector(m_pFrame->GetSafeHwnd(), m_inspector) ||
+                !m_pFrame->SetTimer(995, 200, NULL)) return FALSE;
+        }
+#endif
+#endif
 
         // Auto-connect if requested
         if (m_autoconnect && m_pFrame->m_pRendererDisp) {
             DoConnect();
         }
 
+#ifdef OPENVWORLDS_VIEW
+        if (!m_visitorConnected || !m_pWorld || !LabLocalModule(L"vwrendvw.dll") || !LabLocalModule(L"vwmm.dll") ||
+            !LabLocalModule(L"vwsystem.dll") || !LabLocalModule(L"d3drm.dll")) {
+            Log("FAIL: Private world or local renderer unavailable");
+            return FALSE;
+        }
+        Log("Private viewer modules verified");
+        HANDLE ready = CreateFileW(L"view-ready", GENERIC_WRITE, FILE_SHARE_READ,
+                                   NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (ready == INVALID_HANDLE_VALUE) return FALSE;
+        CloseHandle(ready);
+#elif defined(OPENVWORLDS_PORTABLECLIENT)
+        if (!m_visitorConnected || !m_pWorld || !m_pExplorer ||
+            !m_pExplorer->m_pExplorerDisp || !m_pExplorer->m_pPropDisp ||
+            !PortableClientModules()) {
+            Log("FAIL: local login, renderer or Object Explorer unavailable");
+            return FALSE;
+        }
+        Log("PASS: regular client connected with private renderer and Object Explorer");
+        if (g_labSession) {
+            if (SessionEnding()) return FALSE;
+            HANDLE ready = CreateFileW(L"view-ready", GENERIC_WRITE, FILE_SHARE_READ,
+                                       NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (ready == INVALID_HANDLE_VALUE) return FALSE;
+            CloseHandle(ready);
+        }
+#endif
         return TRUE;
     }
 
@@ -979,6 +1229,9 @@ public:
                         CComVariant vUserObj;
                         hr = pWorld->Invoke(dispid, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &dp2, &vUserObj, NULL, NULL);
                         Log("World.Connect('%s',''): hr=0x%08X", (LPCSTR)m_user, hr);
+#if defined(OPENVWORLDS_VIEW) || defined(OPENVWORLDS_PORTABLECLIENT)
+                        m_visitorConnected = SUCCEEDED(hr) && vUserObj.vt == VT_DISPATCH && vUserObj.pdispVal;
+#endif
 
                         // Note: IsWizard on avatar would grant full access with security enabled.
                         // Property security is currently disabled at compile time for local editing.
@@ -1041,19 +1294,14 @@ public:
                     // Set content path on the world's Inetfile tool
                     // so sprites/textures can be loaded from local files
                     {
-                        CComVariant vTool;
-                        OLECHAR* toolName = L"Tool";
-                        hr = pWorld->GetIDsOfNames(IID_NULL, &toolName, 1, LOCALE_USER_DEFAULT, &dispid);
-                        if (SUCCEEDED(hr)) {
-                            CComVariant vToolName("Inetfile");
-                            DISPPARAMS dpTool = { &vToolName, NULL, 1, 0 };
-                            hr = pWorld->Invoke(dispid, IID_NULL, LOCALE_USER_DEFAULT,
-                                DISPATCH_METHOD, &dpTool, &vTool, NULL, NULL);
-                        }
-                        if (SUCCEEDED(hr) && vTool.vt == VT_DISPATCH && vTool.pdispVal) {
+                        // IWorld::Tool is an indexed property returning IUnknown.
+                        CComPtr<IUnknown> tool;
+                        hr = m_pWorld ? m_pWorld->get_Tool(CComBSTR("Inetfile"), &tool) : E_NOINTERFACE;
+                        CComQIPtr<IDispatch> dispatch(tool);
+                        if (SUCCEEDED(hr) && dispatch) {
                             // Set RootURL on the Inetfile tool
                             OLECHAR* rootURLName = L"RootURL";
-                            hr = vTool.pdispVal->GetIDsOfNames(IID_NULL, &rootURLName, 1, LOCALE_USER_DEFAULT, &dispid);
+                            hr = dispatch->GetIDsOfNames(IID_NULL, &rootURLName, 1, LOCALE_USER_DEFAULT, &dispid);
                             if (SUCCEEDED(hr)) {
                                 CString contentPath = GetVWorldsPath("ContentPath");
                                 CString avatarPath = GetVWorldsPath("AvatarGraphicsPath");
@@ -1066,12 +1314,12 @@ public:
                                 CComVariant vURL((LPCSTR)rootURLs);
                                 DISPID putid2 = DISPID_PROPERTYPUT;
                                 DISPPARAMS dpURL = { &vURL, &putid2, 1, 1 };
-                                hr = vTool.pdispVal->Invoke(dispid, IID_NULL, LOCALE_USER_DEFAULT,
+                                hr = dispatch->Invoke(dispid, IID_NULL, LOCALE_USER_DEFAULT,
                                     DISPATCH_PROPERTYPUT, &dpURL, NULL, NULL, NULL);
                                 Log("Set Inetfile.RootURL: hr=0x%08X", hr);
                             }
                         } else {
-                            Log("Get Tool(Inetfile): hr=0x%08X, vt=%d", hr, vTool.vt);
+                            Log("Get Tool(Inetfile): hr=0x%08X", hr);
                         }
                     }
 
@@ -1090,7 +1338,11 @@ public:
                                 DWORD dwCookie = 0;
                                 hr = pCP->Advise(static_cast<IVWClientSite*>(pSink), &dwCookie);
                                 Log("Event sink Advise: hr=0x%08X cookie=%d", hr, dwCookie);
-                                // pSink intentionally leaked (lives for app lifetime)
+                                if (SUCCEEDED(hr)) {
+                                    m_pFrame->m_chatEvents = pCP;
+                                    m_pFrame->m_chatCookie = dwCookie;
+                                }
+                                pSink->Release();
                             } else {
                                 Log("FindConnectionPoint(IVWClientSite) failed: hr=0x%08X", hr);
                             }
@@ -1109,6 +1361,9 @@ public:
                             DISPATCH_PROPERTYPUT, &dpPut, NULL, NULL, NULL);
                         Log("Set VWClient on renderer: hr=0x%08X", hr);
                     }
+#if defined(OPENVWORLDS_VIEW) || defined(OPENVWORLDS_PORTABLECLIENT)
+                    m_visitorConnected = m_visitorConnected && SUCCEEDED(hr) && m_pFrame->m_chatEvents;
+#endif
 
                     // Set VWClient on Object Explorer (ThingTree + TPList)
                     if (m_pExplorer) {
@@ -1120,9 +1375,13 @@ public:
                             hr = m_pExplorer->m_pExplorerDisp->Invoke(1, IID_NULL, LOCALE_USER_DEFAULT,
                                 DISPATCH_PROPERTYPUT, &dpPut2, NULL, NULL, NULL);
                             Log("Set VWClient on tree: hr=0x%08X", hr);
+#ifdef OPENVWORLDS_PORTABLECLIENT
+                            m_visitorConnected = m_visitorConnected && SUCCEEDED(hr);
+#endif
                         }
                         // TPList: set VWClient (re-exposed in dispatch map) + defer Global seed
                         if (m_pExplorer->m_pPropDisp) {
+#ifndef OPENVWORLDS_PORTABLECLIENT
                             OLECHAR* vwcName = L"VWClient";
                             DISPID vwcDispid;
                             hr = m_pExplorer->m_pPropDisp->GetIDsOfNames(IID_NULL, &vwcName, 1, LOCALE_USER_DEFAULT, &vwcDispid);
@@ -1136,6 +1395,7 @@ public:
                             } else {
                                 Log("TPList: GetIDsOfNames(VWClient) still fails hr=0x%08X", hr);
                             }
+#endif
                             m_pExplorer->m_pWorldDisp = pWorld;
                             m_pExplorer->SetTimer(997, 3000, NULL);
                             Log("TPList: deferred TargetObjectProperty binding (timer 997, 3s)");
@@ -1211,8 +1471,9 @@ public:
 
     virtual int ExitInstance()
     {
+        m_pWorld.Release();
         _Module.Term();
-        if (g_logFile) fclose(g_logFile);
+        if (g_logFile) { fclose(g_logFile); g_logFile = NULL; }
         return CWinApp::ExitInstance();
     }
 };
@@ -1359,10 +1620,33 @@ STDMETHODIMP CClientEventSink::OnUIEvent(IThing* pThing, BSTR bstrEventName, VAR
 
 BOOL CRenderFrame::PreTranslateMessage(MSG* pMsg)
 {
+#ifdef OPENVWORLDS_NAV_UI
+    if (HasLabControls() && pMsg->message == WM_KEYDOWN) {
+        if (pMsg->wParam == VK_F6) {
+            if (!(pMsg->lParam & (1L << 30))) OnLabCommand(LabNavigation::Portal);
+            return TRUE;
+        }
+        if (GetKeyState(VK_CONTROL) & 0x8000) {
+            switch (pMsg->wParam) {
+                case 'L': m_chatInput.SetFocus(); return TRUE;
+                case VK_LEFT: OnLabCommand(LabNavigation::Left); return TRUE;
+                case VK_RIGHT: OnLabCommand(LabNavigation::Right); return TRUE;
+                case VK_UP: OnLabCommand(LabNavigation::Forward); return TRUE;
+                case VK_DOWN: OnLabCommand(LabNavigation::Back); return TRUE;
+            }
+        }
+    }
+#endif
     // Ctrl+S = SaveDatabase
     if (pMsg->message == WM_KEYDOWN && pMsg->wParam == 'S' &&
         (GetKeyState(VK_CONTROL) & 0x8000))
     {
+#ifdef OPENVWORLDS_NAV_UI
+        if (HasLabControls()) {
+            AppendChat("*** Use Save copy & restart in the Lab window to keep this world.");
+            return TRUE;
+        }
+#endif
         if (theApp.m_pWorld) {
             HRESULT hr = theApp.m_pWorld->SaveDatabase();
             Log("SaveDatabase (Ctrl+S): hr=0x%08X", hr);

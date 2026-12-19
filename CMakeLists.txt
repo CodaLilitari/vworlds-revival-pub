@@ -22,6 +22,7 @@ endif()
 # Options
 option(VWORLDS_BUILD_GRAPHICS "Build graphics-dependent components (D3DRM/DirectDraw)" OFF)
 option(VWORLDS_BUILD_APPS "Build MFC applications (sengine, serverV2)" ON)
+option(VWORLDS_HTTP_DIRECTORY "Offer the local world list on 127.0.0.1:7002" ON)
 option(VWORLDS_BUILD_FOUNDATN "Build foundation exemplar module" ON)
 if(VWORLDS_IS_X64)
     set(_VWORLDS_D3DRM_DEFAULT "sdl3")
@@ -688,7 +689,7 @@ add_dependencies(sengine vworlds_midl)
 # serverV2.exe - Server Manager (MFC MDI Application)
 # =============================================================================
 
-add_executable(serverV2 WIN32
+set(VWORLDS_SERVER_SOURCES
     serverv2/stdafx.cpp
     serverv2/serverv2.cpp
     serverv2/mainfrm.cpp
@@ -711,21 +712,22 @@ add_executable(serverV2 WIN32
     serverv2/serverv2.rc
 )
 
-target_include_directories(serverV2 PRIVATE
+function(vworlds_configure_server target)
+target_include_directories(${target} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/serverv2
     ${CMAKE_CURRENT_SOURCE_DIR}/serverv2/res
     ${VWORLDS_COMMON_DIR}
 )
 
-target_compile_definitions(serverV2 PRIVATE
+target_compile_definitions(${target} PRIVATE
     _AFXDLL
 )
 
-target_precompile_headers(serverV2 PRIVATE
+target_precompile_headers(${target} PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/serverv2/stdafx.h>"
 )
 
-target_link_libraries(serverV2 PRIVATE
+target_link_libraries(${target} PRIVATE
     ole32
     oleaut32
     uuid
@@ -742,7 +744,19 @@ target_link_libraries(serverV2 PRIVATE
     htmlhelp
 )
 
-add_dependencies(serverV2 vworlds_midl)
+add_dependencies(${target} vworlds_midl)
+endfunction()
+
+add_executable(serverV2 WIN32 ${VWORLDS_SERVER_SOURCES})
+vworlds_configure_server(serverV2)
+
+# The managed server only runs with the Lab's embedded class redirects.
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    add_executable(openvworlds_server WIN32 EXCLUDE_FROM_ALL ${VWORLDS_SERVER_SOURCES})
+    vworlds_configure_server(openvworlds_server)
+    target_compile_definitions(openvworlds_server PRIVATE OPENVWORLDS_MANAGER)
+    target_link_libraries(openvworlds_server PRIVATE ws2_32)
+endif()
 
 endif() # VWORLDS_BUILD_APPS
 
@@ -1556,7 +1570,7 @@ endif() # VWORLDS_HAS_D3DRM
 # renderhost.exe - Minimal VWorlds render host (Phase 7)
 # =============================================================================
 
-add_executable(renderhost WIN32
+set(VWORLDS_HOST_SOURCES
     renderhost/renderhost.cpp
     renderhost/spuck.cpp
     vwcommon/vwobject_i.c
@@ -1566,15 +1580,24 @@ add_executable(renderhost WIN32
     vwcommon/vwrender_i.c
 )
 
-add_dependencies(renderhost vworlds_midl)
+add_executable(renderhost WIN32 ${VWORLDS_HOST_SOURCES})
+if(CMAKE_SIZEOF_VOID_P EQUAL 8 AND VWORLDS_D3DRM_BACKEND STREQUAL "sdl3")
+    # Requires the application manifest embedded by tools/localworld/build.py.
+    add_executable(openvworlds_view WIN32 EXCLUDE_FROM_ALL ${VWORLDS_HOST_SOURCES})
+    target_compile_definitions(openvworlds_view PRIVATE OPENVWORLDS_VIEW)
+    target_link_libraries(openvworlds_view PRIVATE ws2_32)
+endif()
 
-target_include_directories(renderhost PRIVATE
+function(vworlds_configure_render_host target)
+add_dependencies(${target} vworlds_midl)
+
+target_include_directories(${target} PRIVATE
     ${VWORLDS_COMMON_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/vwobject
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3drm_legacy/x86/include_d3drm_only
 )
 
-target_compile_definitions(renderhost PRIVATE
+target_compile_definitions(${target} PRIVATE
     _ATL_APARTMENT_THREADED
     _AFXDLL
     _ATL_ALLOW_DEPRECATED_FUNCTIONS
@@ -1582,9 +1605,9 @@ target_compile_definitions(renderhost PRIVATE
 )
 
 # No precompiled headers for this target
-set_target_properties(renderhost PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+set_target_properties(${target} PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
 
-target_link_libraries(renderhost PRIVATE
+target_link_libraries(${target} PRIVATE
     ole32
     oleaut32
     uuid
@@ -1595,6 +1618,12 @@ target_link_libraries(renderhost PRIVATE
     comdlg32
     vworlds_d3drm
 )
+endfunction()
+
+vworlds_configure_render_host(renderhost)
+if(TARGET openvworlds_view)
+    vworlds_configure_render_host(openvworlds_view)
+endif()
 
 # =============================================================================
 # webclient.exe - Original HTML client hosted in WebBrowser control

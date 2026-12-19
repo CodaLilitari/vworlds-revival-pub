@@ -143,7 +143,10 @@ BOOL CChildFrame::Create(LPCTSTR lpszClassName, LPCTSTR lpszWindowName, DWORD dw
 	tRect.right = 680;     
 	tRect.bottom = 380;     
 */
-	BOOL b = CMDIChildWnd::Create(lpszClassName, lpszWindowName, dwStyle|WS_MINIMIZE, rect, pParentWnd, pContext);
+#ifndef OPENVWORLDS_MANAGER
+	dwStyle |= WS_MINIMIZE;
+#endif
+	BOOL b = CMDIChildWnd::Create(lpszClassName, lpszWindowName, dwStyle, rect, pParentWnd, pContext);
 
 	m_pApp = (CServerV2App *)AfxGetApp();
 	//m_pApp->m_pMainFrame->MDITile(MDITILE_HORIZONTAL);

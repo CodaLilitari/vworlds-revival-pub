@@ -168,6 +168,11 @@ BOOL CServerV2View::Create(LPCTSTR lpszClassName, LPCTSTR lpszWindowName, DWORD 
 void CServerV2View::OnSize(UINT nType, int cx, int cy) 
 {
 	CListView::OnSize(nType, cx, cy);
+#ifdef OPENVWORLDS_MANAGER
+	if (cx > 160 && GetListCtrl().GetHeaderCtrl() &&
+		GetListCtrl().GetHeaderCtrl()->GetItemCount() >= 2)
+		GetListCtrl().SetColumnWidth(1, cx - 136);
+#endif
 	
 	// TODO: Add your message handler code here
 	
