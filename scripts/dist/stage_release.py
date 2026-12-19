@@ -156,7 +156,9 @@ def build_portable_readme(variant: str, version: str) -> str:
         "  1. Extract the full archive to any folder (do not run from inside the zip).\n"
         f"  2. Right-click install.bat -> Run as administrator (registers {arch} COM\n"
         "     DLLs including d2d.dll and writes registry content/world paths).\n"
-        "  3. Launch a client:\n"
+        "  3. Open VWorlds.exe (or VWorlds.pyw with Python and Tk) for Play & host,\n"
+        "     Mesh and Avatar. See docs/tools-gui.md for the first local world.\n"
+        "     The following command files also launch clients:\n"
         "       launch_webclient_wv2.bat [World] [basic|mud|authoring]\n"
         "           Modern Microsoft Edge WebView2 HTML5/ES6 client (recommended).\n"
         "       launch.bat [World]\n"
@@ -197,6 +199,7 @@ def stage_release(
     zip_path: Optional[Path] = None,
     version: str = "dev",
     skip_content: bool = False,
+    launcher: Optional[Path] = None,
 ) -> Dict[str, object]:
     if variant not in VARIANT_SPECS:
         raise ValueError(f"Unknown variant {variant!r}; expected one of {sorted(VARIANT_SPECS)}")
@@ -205,8 +208,8 @@ def stage_release(
     expected_machine = int(spec["pe_machine"])
     d3drm_kind = str(spec["d3drm_kind"])
 
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
+    if out_dir.exists() and any(out_dir.iterdir()):
+        raise FileExistsError(f"Choose an empty staging folder to preserve existing worlds: {out_dir}")
     bin_dir = out_dir / "bin"
     worlds_dir = out_dir / "worlds"
     scripts_dir = out_dir / "scripts"
@@ -317,6 +320,25 @@ def stage_release(
 
     # 5. Stage root launchers, scripts, and license/readme
     dist_scripts = repo_root / "scripts" / "dist"
+    shutil.copy2(repo_root / "VWorlds.pyw", out_dir / "VWorlds.pyw")
+    if launcher:
+        if read_pe_machine(launcher) != expected_machine:
+            raise ValueError(f"Launcher architecture does not match {variant}")
+        shutil.copy2(launcher, out_dir / "VWorlds.exe")
+    package = Path("tools/agent/vworlds_agent")
+    (out_dir / package).mkdir(parents=True)
+    for module in (repo_root / package).glob("*.py"):
+        shutil.copy2(module, out_dir / package / module.name)
+    for module in ("gui.py", "desktop.py", "spritegen.py", "xmesh.py"):
+        if not (out_dir / package / module).is_file():
+            raise FileNotFoundError(f"Missing GUI module: {module}")
+    (out_dir / "docs").mkdir()
+    for name in ("tools-gui.md", "modern-network.md"):
+        shutil.copy2(repo_root / "docs" / name, out_dir / "docs" / name)
+    for name in ("runtimecheck", "localworld"):
+        guide = Path("tools") / name / "README.md"
+        (out_dir / guide.parent).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo_root / guide, out_dir / guide)
     for bat in REQUIRED_ROOT_BATS:
         src = dist_scripts / bat
         if not src.is_file():
@@ -391,6 +413,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Stage and verify a V-Worlds Revival portable zip.")
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--build-dir", type=Path, required=True)
+    parser.add_argument("--launcher", type=Path, help="Matching windowed VWorlds.exe built with PyInstaller")
     parser.add_argument("--variant", choices=sorted(VARIANT_SPECS), required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--zip", dest="zip_path", type=Path, default=None)
@@ -406,6 +429,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         zip_path=args.zip_path.resolve() if args.zip_path else None,
         version=args.version,
         skip_content=args.skip_content,
+        launcher=args.launcher,
     )
     print(
         f"Staged {summary['variant']}: {summary['binaries']} PE-verified binaries, "

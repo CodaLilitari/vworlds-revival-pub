@@ -12,9 +12,13 @@ echo ============================================
 echo   VWorlds Revival: %WORLD% (Multi-user)
 echo ============================================
 
-taskkill /f /im renderhost.exe 2>nul
-taskkill /f /im serverV2.exe 2>nul
-timeout /t 1 /nobreak >nul
+REM Preserve other sessions, including unsaved work in Authoring.
+tasklist /FI "IMAGENAME eq serverV2.exe" /NH | find /I "serverV2.exe" >nul
+if not errorlevel 1 (
+    echo A VWorlds server is running. Use VWorlds Tools to join it, or close it before starting a new server.
+    pause
+    exit /b 1
+)
 
 echo Starting server...
 start "VWorlds Server" "%BIN%\serverV2.exe"
@@ -27,4 +31,4 @@ timeout /t 3 /nobreak >nul
 echo Launching Bob...
 "%BIN%\renderhost.exe" --trace --autoconnect --server localhost --world %WORLD% --user Bob --avatar bob.spr --cmdwin
 
-taskkill /f /im serverV2.exe 2>nul
+echo Close the server window when all clients have finished.

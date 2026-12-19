@@ -58,6 +58,18 @@ class StageReleaseTests(unittest.TestCase):
         py_dir.mkdir(parents=True)
         (py_dir / "create_allworlds.py").write_text("# py\n", encoding="utf-8")
         (root / "license.txt").write_text("MSRSL\n", encoding="utf-8")
+        (root / "VWorlds.pyw").write_text("# launcher\n", encoding="utf-8")
+        package = root / "tools/agent/vworlds_agent"
+        package.mkdir(parents=True)
+        for name in ("gui.py", "desktop.py", "spritegen.py", "xmesh.py"):
+            (package / name).write_text("# GUI\n", encoding="utf-8")
+        (root / "docs").mkdir()
+        for name in ("tools-gui.md", "modern-network.md"):
+            (root / "docs" / name).write_text("Guide", encoding="utf-8")
+        for name in ("runtimecheck", "localworld"):
+            guide = root / "tools" / name / "README.md"
+            guide.parent.mkdir(parents=True, exist_ok=True)
+            guide.write_text("Pilot guide", encoding="utf-8")
 
     def _populate_build_dir(self, build_dir: Path, machine: int, d3drm_tag: bytes) -> None:
         build_dir.mkdir(parents=True, exist_ok=True)
@@ -91,6 +103,11 @@ class StageReleaseTests(unittest.TestCase):
                 self.assertIn("bin/webclient-wv2.exe", names)
                 self.assertIn("launch_webclient_wv2.bat", names)
                 self.assertIn("scripts/py/create_allworlds.py", names)
+                self.assertIn("VWorlds.pyw", names)
+                self.assertIn("tools/agent/vworlds_agent/gui.py", names)
+                self.assertIn("docs/modern-network.md", names)
+                self.assertIn("tools/runtimecheck/README.md", names)
+                self.assertIn("tools/localworld/README.md", names)
                 self.assertIn("content/Client-WV2/basic/index.html", names)
                 self.assertFalse(any("Dungeon_" in n or "AC_" in n for n in names))
                 self.assertIn(b"LEGACY_MS_D3DRM", zf.read("bin/d3drm.dll"))
@@ -126,12 +143,16 @@ class StageReleaseTests(unittest.TestCase):
             )
             self.assertEqual(summary["binaries"], 16)
             self.assertTrue(zpath.is_file())
+            (out / "worlds/Gallery.vwc").write_bytes(b"saved world")
+            with self.assertRaises(FileExistsError):
+                stage_release.stage_release(repo_root=root, build_dir=build, variant="x64-sdl3", out_dir=out)
+            self.assertEqual((out / "worlds/Gallery.vwc").read_bytes(), b"saved world")
 
             # Corrupt one DLL to x86 and confirm PE check catches it
             (build / "d2d.dll").write_bytes(make_fake_pe(stage_release.PE_MACHINE_X86, b"WRONG"))
             with self.assertRaises(ValueError):
                 stage_release.stage_release(
-                    repo_root=root, build_dir=build, variant="x64-sdl3", out_dir=out
+                    repo_root=root, build_dir=build, variant="x64-sdl3", out_dir=root / "bad-arch"
                 )
 
 

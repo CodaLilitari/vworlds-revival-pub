@@ -221,7 +221,9 @@ class Session:
     def say(self, text):
         self._require()
         self.backend.invoke(self.backend.user(), "Say", str(text))
-        self._emit("said", who=self.user_name, text=str(text))
+        # The native OnTell sink receives the sender's own message too.
+        if not getattr(self.backend, "echoes_speech", False):
+            self._emit("said", who=self.user_name, text=str(text))
         return {"said": str(text)}
 
     def whisper(self, who, text):

@@ -56,11 +56,21 @@ jobs:
       - name: Build Release (${{ matrix.variant }})
         run: cmake --build build --config Release -- /m
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arch_tag }}
       - name: Stage and verify portable zip
         shell: pwsh
         run: |
           $zipPath = "release_out/VWorlds-Revival-${{ github.ref_name }}-${{ matrix.variant }}.zip"
+          python -m pip install pyinstaller==6.22.3
+          python -m PyInstaller --onefile --windowed --paths tools/agent --distpath dist/gui --workpath dist/freeze --specpath dist VWorlds.pyw
+          if ($LASTEXITCODE -ne 0) { throw "Could not build VWorlds Tools" }
+          python -c "import subprocess; subprocess.run(['dist/gui/VWorlds.exe','--smoke-test'], timeout=45, check=True)"
+          if ($LASTEXITCODE -ne 0) { throw "VWorlds Tools startup failed" }
           python scripts/dist/stage_release.py `
+            --launcher dist/gui/VWorlds.exe `
             --build-dir build/Release `
             --variant "${{ matrix.variant }}" `
             --out-dir dist/stage `

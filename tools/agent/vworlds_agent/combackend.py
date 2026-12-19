@@ -8,9 +8,8 @@ work on stock Windows Python with zero third-party packages.
 Call shapes mirror the in-tree scripts: `create_world.vbs`, `create_allworlds.py`,
 `test_persistence.vbs`, and `portaledit.htm`.
 
-Events: `IVWClientSite::OnUIEvent("OnTell", IPropertyList)` delivers cross-client
-speech when hosted via a dispinterface-capable sink; room polling in `Session`
-always tracks `appeared`/`left`/`moved` regardless of COM sink attachment.
+The built-in Windows x86 and x64 backend subscribes directly to IVWClientSite for
+OnTell. Session still polls room changes when event subscription is unavailable.
 """
 from __future__ import annotations
 
@@ -49,6 +48,7 @@ class ComBackend:
         self.world = None
         self.avatar = None
         self._sink_events = []
+        self._listener = None
         self._ids = {}
         self._room_boundaries = {}
         self._created = {}
@@ -63,6 +63,9 @@ class ComBackend:
 
     def connect(self, world=None, user="agent", password="", server=None,
                 local_file=None, bootstrap=False, avatar=None):
+        if self.client is not None:
+            self.disconnect()
+        self._sink_events.clear()
         try:
             self.client = self._create_client()
         except Exception as error:
@@ -97,8 +100,10 @@ class ComBackend:
             else:
                 self.avatar = None
         except AgentError:
+            self.disconnect()
             raise
         except Exception as error:
+            self.disconnect()
             raise AgentError(f"connect/login failed: {error}") from error
         try:
             self.world.Synchronize()
@@ -161,8 +166,23 @@ class ComBackend:
         except Exception:
             pass
 
+    def _receive_event(self, args, report_type=None):
+        # Room.ReceiveWhisper sends formatted page text through VWR_PAGE (5).
+        # Keep the original text rather than guessing names from punctuation.
+        if report_type is None:
+            event = _decode_tell(args)
+        else:
+            event = {"kind": "whisper" if report_type == 5 else "report", "text": str(args)}
+        if event is not None:
+            self._sink_events.append(event)
+
     def _advise_sink(self):
         if self._driver != "pywin32":
+            try:
+                from .client_site import TellListener
+                self._listener = TellListener(self.client, self._receive_event)
+            except Exception as error:
+                self._sink_events.append({"kind": "report", "text": f"Chat unavailable: {error}"})
             return
         backend = self
 
@@ -176,8 +196,7 @@ class ComBackend:
                     {"kind": "left", "who": _name(thing)})
 
             def OnReport(self, text, kind=0):
-                backend._sink_events.append(
-                    {"kind": "report", "text": str(text)})
+                backend._receive_event(text, kind)
 
             def OnUIEvent(self, thing, name, arg=None):
                 ev_name = str(name)
@@ -190,11 +209,17 @@ class ComBackend:
                     {"kind": "uievent", "who": _name(thing), "event": ev_name})
 
         try:
-            self.win32com.WithEvents(self.client, Sink)
+            self._listener = self.win32com.WithEvents(self.client, Sink)
         except Exception:
             pass  # IUnknown sink; polling in Session still applies
 
     def disconnect(self):
+        if self._listener is not None:
+            try:
+                self._listener.close()
+            except Exception:
+                pass
+            self._listener = None
         self._created.clear()
         self.avatar = None
         w, c = self.world, self.client
@@ -237,6 +262,10 @@ class ComBackend:
         events, self._sink_events = self._sink_events, []
         return events
 
+    @property
+    def echoes_speech(self):
+        return self._driver == "ctypes" and self._listener is not None
+
     # -- object model --------------------------------------------------------
 
     def user(self):
@@ -253,14 +282,16 @@ class ComBackend:
     def contents(self, room):
         try:
             listing = room.Contents
-            return [listing.Thing(i) for i in range(int(listing.Count))]
+            # IPropertyList.Thing is [restricted]. Its dispatchable indexed
+            # getter returns the same IThing via a VARIANT.
+            return [listing.Property(i) for i in range(int(listing.Count))]
         except Exception as error:
             raise AgentError(f"Contents failed: {error}") from error
 
     def portals(self, room):
         try:
             listing = self.get_property_raw(room, "Portals")
-            return [listing.Thing(i) for i in range(int(listing.Count))]
+            return [listing.Property(i) for i in range(int(listing.Count))]
         except Exception:
             return []
 
@@ -273,17 +304,28 @@ class ComBackend:
     def find(self, name):
         if name in self._created:
             return self._created[name]
-        for attempt in ("world", "within"):
-            try:
-                if attempt == "world":
-                    thing = self.world.ObjectByName(name)
-                else:
-                    room = self.container(self.avatar) if self.avatar is not None else None
-                    thing = room.FindWithin(name, True) if room else None
+        # World.ObjectByName is [restricted]. Look in the current room first.
+        # An offline authoring session has no avatar, but does have a room list.
+        current = self.container(self.avatar) if self.avatar is not None else None
+        if current is not None:
+            if _name(current) == name:
+                return current
+            thing = _safe(lambda: current.FindWithin(name, True))
+            if thing is not None:
+                return thing
+        rooms = _safe(lambda: self.world.Global.Rooms)
+        if rooms is None:
+            return None
+        for index in range(_safe(lambda: int(rooms.Count)) or 0):
+            room = _safe(lambda: rooms.Property(index))
+            if room is None:
+                continue
+            if _name(room) == name:
+                return room
+            if self.avatar is None:
+                thing = _safe(lambda: room.FindWithin(name, True))
                 if thing is not None:
                     return thing
-            except Exception:
-                continue
         return None
 
     def _stable_id(self, thing):
@@ -304,6 +346,10 @@ class ComBackend:
                 info[key] = bool(getattr(self.world, probe)(thing))
             except Exception:
                 info[key] = False
+        if info.get("is_avatar"):
+            # Disconnected avatars can remain as room contents. The runtime
+            # removes their transient IsConnected property on logout.
+            info["connected"] = bool(_safe(lambda: thing.IsConnected))
         pos = self.get_vector(thing, "Position")
         if pos is not None:
             info["position"] = pos
@@ -529,6 +575,22 @@ class ComBackend:
 
 def _decode_tell(prop_list):
     """Extract source/target/message from an OnTell IPropertyList if present."""
+    # The real event is an indexed IPropertyList with a TellConstant at slot 3.
+    # A directed Say also has a target, so only tcWhisper is private.
+    try:
+        source, targets, message, code = (prop_list.Property(i) for i in range(4))
+        if isinstance(message, str) and isinstance(code, int):
+            kind = {0: "said", 1: "action", 2: "thought", 3: "whisper", 4: "announcement",
+                    5: "gesture", 6: "shout", 7: "report", 8: "action"}.get(code, "tell")
+            event = {"kind": kind, "who": _name(source), "text": message}
+            if targets is not None:
+                target = _name(targets) or _safe(lambda: _name(targets.Property(0)))
+                if target:
+                    event["to"] = target
+            return event
+    except Exception:
+        pass
+    # Accommodate providers exposing event properties by name.
     try:
         vals = {}
         for key in ("source", "target", "message", "text", "type"):

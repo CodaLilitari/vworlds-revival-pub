@@ -10,7 +10,8 @@ if "%CLIENT%"=="" set CLIENT=basic
 
 set ROOT=%~dp0
 set BIN=%ROOT%bin
-set WORLDS=%ROOT%worlds
+set "WORLDS=%ROOT%worlds"
+for /f "tokens=2,*" %%A in ('reg query "HKCU\Software\Microsoft\V-Worlds\Paths" /v WorldPath 2^>nul') do if /i "%%A"=="REG_SZ" set "WORLDS=%%B"
 set SCRIPTS=%ROOT%scripts
 
 REM Detect x86 vs x64 from PE header of vwsystem.dll
@@ -24,11 +25,13 @@ echo   VWorlds Revival: %WORLD% (WebView2 %CLIENT%, %ARCH%)
 echo ============================================
 echo.
 
-taskkill /f /im webclient-wv2.exe 2>nul
-taskkill /f /im webclient.exe 2>nul
-taskkill /f /im renderhost.exe 2>nul
-taskkill /f /im serverV2.exe 2>nul
-timeout /t 1 /nobreak >nul
+REM Preserve other sessions, including unsaved work in Authoring.
+tasklist /FI "IMAGENAME eq serverV2.exe" /NH | find /I "serverV2.exe" >nul
+if not errorlevel 1 (
+    echo A VWorlds server is running. Use VWorlds Tools to join it, or close it before starting a new server.
+    pause
+    exit /b 1
+)
 
 REM Create world if .vwc doesn't exist
 if not exist "%WORLDS%\%WORLD%.vwc" (
@@ -53,4 +56,4 @@ timeout /t 3 /nobreak >nul
 echo Launching WebView2 client (%CLIENT%)...
 "%BIN%\webclient-wv2.exe" --client %CLIENT% --server localhost --world %WORLD% --content "%ROOT%content"
 
-taskkill /f /im serverV2.exe 2>nul
+echo Close the server window when all clients have finished.

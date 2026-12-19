@@ -2,7 +2,7 @@
 REM VWorlds Revival - Install
 REM Registers COM DLLs, sets up registry paths, checks prerequisites
 REM MUST BE RUN AS ADMINISTRATOR
-setlocal
+setlocal EnableExtensions DisableDelayedExpansion
 
 echo ============================================
 echo   VWorlds Revival - Installer
@@ -17,10 +17,10 @@ if %errorLevel% neq 0 (
     exit /b 1
 )
 
-set ROOT=%~dp0
-set BIN=%ROOT%bin
-set CONTENT=%ROOT%content
-set WORLDS=%ROOT%worlds
+set "ROOT=%~dp0"
+set "BIN=%ROOT%bin"
+set "CONTENT=%ROOT%content"
+set "WORLDS=%ROOT%worlds"
 
 REM Check prerequisites
 echo Checking prerequisites...
@@ -31,68 +31,60 @@ if not exist "%BIN%\vwsystem.dll" (
 )
 
 REM Detect binary architecture (x86 vs x64) from PE header of vwsystem.dll
-set ARCH=x86
-set REGSVR=C:\Windows\SysWOW64\regsvr32.exe
-set REGEXE=C:\Windows\SysWOW64\reg.exe
-set VCREDIST_KEY=HKLM\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x86
-set VCREDIST_URL=https://aka.ms/vs/17/release/vc_redist.x86.exe
-set VCREDIST_EXE=%TEMP%\vc_redist.x86.exe
-for /f "usebackq delims=" %%a in (`powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes('%BIN%\vwsystem.dll');$o=[BitConverter]::ToInt32($b,60);if([BitConverter]::ToUInt16($b,$o+4)-eq 0x8664){'x64'}else{'x86'}" 2^>nul`) do set ARCH=%%a
-if /i "%ARCH%"=="x64" (
-    set REGSVR=C:\Windows\System32\regsvr32.exe
-    set REGEXE=C:\Windows\System32\reg.exe
-    set VCREDIST_KEY=HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64
-    set VCREDIST_URL=https://aka.ms/vs/17/release/vc_redist.x64.exe
-    set VCREDIST_EXE=%TEMP%\vc_redist.x64.exe
+set "ARCH="
+for /f "usebackq delims=" %%a in (`powershell -NoProfile -NonInteractive -Command "$b=[IO.File]::ReadAllBytes($env:BIN+'\vwsystem.dll');$o=[BitConverter]::ToInt32($b,60);switch([BitConverter]::ToUInt16($b,$o+4)){0x8664{'x64'} 0x14c{'x86'}}" 2^>nul`) do set "ARCH=%%a"
+if not defined ARCH (
+    echo ERROR: Cannot determine the architecture of bin\vwsystem.dll.
+    goto failed
 )
+set "SYSBIN=%SystemRoot%\System32"
+if /i "%ARCH%"=="x86" (
+    if exist "%SystemRoot%\SysWOW64\regsvr32.exe" set "SYSBIN=%SystemRoot%\SysWOW64"
+) else (
+    if defined PROCESSOR_ARCHITEW6432 set "SYSBIN=%SystemRoot%\Sysnative"
+)
+set "VCREDIST_KEY=HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\%ARCH%"
+set "VCREDIST_URL=https://aka.ms/vc14/vc_redist.%ARCH%.exe"
+set "VCREDIST_EXE=%TEMP%\vc_redist.%ARCH%.exe"
 echo   Detected architecture: %ARCH%
 
-REM Check for VC++ Redistributable
-reg query "%VCREDIST_KEY%" /v Version >nul 2>&1
-if %errorLevel% neq 0 (
-    echo VC++ 2022 Redistributable %ARCH% not found. Downloading...
-    powershell -Command "Invoke-WebRequest -Uri '%VCREDIST_URL%' -OutFile '%VCREDIST_EXE%'"
-    if exist "%VCREDIST_EXE%" (
-        echo Installing VC++ Redistributable...
-        "%VCREDIST_EXE%" /install /quiet /norestart
-        echo   Done.
-    ) else (
-        echo   Download failed. Install manually: %VCREDIST_URL%
-    )
-    echo.
+REM Check for VC++ Redistributable using the same registry view as the DLLs.
+"%SYSBIN%\reg.exe" query "%VCREDIST_KEY%" /v Version >nul 2>&1
+if errorlevel 1 (
+    echo Visual C++ Redistributable %ARCH% not found. Downloading...
+    powershell -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -UseBasicParsing -Uri $env:VCREDIST_URL -OutFile $env:VCREDIST_EXE"
+    if errorlevel 1 goto runtime_failed
+    echo Installing VC++ Redistributable...
+    "%VCREDIST_EXE%" /install /quiet /norestart
+    if errorlevel 1 goto runtime_failed
 )
 
-REM Create worlds directory if needed
 if not exist "%WORLDS%" mkdir "%WORLDS%"
+if not exist "%WORLDS%" (
+    echo ERROR: Could not create the worlds folder.
+    goto failed
+)
 
-REM Register COM DLLs
 echo.
 echo Registering COM DLLs (%ARCH%)...
 for %%d in (vwsystem d2d vwmm vwfound vwprops vwstudio vwrendvw objexplr uictrl) do (
     echo   %%d.dll
-    %REGSVR% /s /c "%BIN%\%%d.dll"
+    "%SYSBIN%\regsvr32.exe" /s "%BIN%\%%d.dll"
+    if errorlevel 1 (
+        echo ERROR: Could not register %%d.dll. Check the %ARCH% runtime and extract the complete package.
+        goto failed
+    )
 )
 
-REM Set up registry paths (using install location)
-REM reg.exe /d with trailing backslash+quote issue: write to temp .reg file instead
+REM Set Unicode paths directly in the matching registry view.
 echo.
 echo Setting registry paths...
-
-REM Escape backslashes for .reg file format
-set "P=%ROOT:\=\\%"
-> "%TEMP%\vworlds_paths.reg" (
-    echo Windows Registry Editor Version 5.00
-    echo.
-    echo [HKEY_CURRENT_USER\Software\Microsoft\V-Worlds\Paths]
-    echo "WorldPath"="%P%worlds\\"
-    echo "ContentPath"="%P%content\\"
-    echo "AvatarGraphicsPath"="%P%content\\Avatar Graphics\\"
-    echo "AvatarPath"="%P%content\\Avatar Graphics\\"
-    echo "HelpPath"="%P%docs\\"
-    echo "WorldWizPath"="%P%content\\SDK\\Wizards\\World\\"
+"%SYSBIN%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $key=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\V-Worlds\Paths'); $key.SetValue('WorldPath',$env:WORLDS+'\'); $key.SetValue('ContentPath',$env:CONTENT+'\'); $key.SetValue('AvatarGraphicsPath',$env:CONTENT+'\Avatar Graphics\'); $key.SetValue('AvatarPath',$env:CONTENT+'\Avatar Graphics\'); $key.SetValue('HelpPath',$env:ROOT+'docs\'); $key.SetValue('WorldWizPath',$env:CONTENT+'\SDK\Wizards\World\'); $key.Close()"
+if errorlevel 1 (
+    echo ERROR: Could not write the V-Worlds paths.
+    goto failed
 )
-%REGEXE% import "%TEMP%\vworlds_paths.reg" >nul 2>&1
-echo   Paths set to: %ROOT%
+echo   Paths set to "%ROOT%"
 
 echo.
 echo ============================================
@@ -103,3 +95,12 @@ echo   Run launch.bat to start a world.
 echo   Run launch.bat DesktopWorld for the full lobby.
 echo.
 pause
+exit /b 0
+
+:runtime_failed
+echo Could not finish installing the runtime. Restart Windows if prompted.
+echo Install manually from %VCREDIST_URL% and then retry.
+:failed
+echo Installation did not finish. Some components may already be registered.
+pause
+exit /b 1

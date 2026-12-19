@@ -1,5 +1,13 @@
 # VWorlds Revival
 
+Try [OpenVWorlds Lab](tools/localworld/README.md) for an isolated Windows x64
+sample with a map, two players, optional 3D visitor, chat and saved copies.
+In the 3D Lab, choose **Design** to arrange objects in either room, import
+desktop tool exports and customize both players before you open the viewer.
+Lab uses application-local DLLs. The standard clients still have separate
+registration requirements. See the [desktop tools](docs/tools-gui.md)
+and [optional Modern TCP](docs/modern-network.md) guides.
+
 > **CodaLilitari fork.** This fork of [cmoski/vworlds-revival-pub](https://github.com/cmoski/vworlds-revival-pub) adds modernization, fixes and quality-of-life work; see [FORK.md](FORK.md). Upstream merging is welcome. The license is unchanged: the Microsoft Research Source License.
 
 **Microsoft Virtual Worlds v1.5 (February 2000)** — modernized to build and run on Windows 11 (both classic 32-bit Win32 and native 64-bit x64) with Visual Studio 2022, an optional clean-room SDL3 `d3drm.dll` (Classic & Modern Direct3D 12), Microsoft Edge WebView2 HTML5/ES6 clients, and embedded QuickJS-ng scripting.
@@ -15,6 +23,10 @@ Twenty-six years later, I found the source code again. Visual C++ 6.0, COM/ATL, 
 This project is a preservation effort. One of the earliest collaborative virtual environments, brought back to life so people can see what we were building at the turn of the millennium.
 
 ## Quick Start
+
+Open **VWorlds.exe** in the extracted Windows package, or run `python VWorlds.pyw` from source. The [desktop tools](docs/tools-gui.md) include a mesh builder and animated avatar maker that run offline. Playing and hosting require the matching registered Windows runtime.
+
+In **Play & host**, **Legacy TCP** remains the default. For a local session choose **Modern TCP → This PC (IPv4)**, create or select a world, start the server and open a client. The renderer is independent. [Modern TCP](docs/modern-network.md) adds IPv6, host binding and connection handling while preserving the wire protocol. Traffic remains unencrypted.
 
 The easiest way to try VWorlds is to download a pre-built release. No Visual Studio or build tools required.
 

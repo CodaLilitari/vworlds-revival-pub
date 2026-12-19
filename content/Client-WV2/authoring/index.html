@@ -9,10 +9,10 @@
     .auth-grid {
       display: grid;
       grid-template-columns: 270px 1fr 340px;
-      grid-template-rows: 42px 1fr 220px;
+      grid-template-rows: auto minmax(0, 1fr) minmax(140px, 25vh);
       height: 100vh;
     }
-    .auth-grid .topbar { grid-column: 1 / -1; }
+    .auth-grid .topbar { grid-column: 1 / -1; flex-wrap: wrap; }
     .pane {
       display: flex;
       flex-direction: column;
@@ -55,8 +55,9 @@
       <span class="brand">V-Worlds Authoring</span>
       <span id="status-pill" class="status-pill">Disconnected</span>
       <span class="spacer"></span>
-      <input id="in-world" type="text" value="Gallery" placeholder="World" style="width: 130px;" />
-      <input id="in-user" type="text" value="Author" placeholder="User" style="width: 110px;" />
+      <input id="in-server" type="text" aria-label="Server" value="localhost" placeholder="Server" style="width: 145px;" />
+      <input id="in-world" type="text" aria-label="World" value="Gallery" placeholder="World" style="width: 130px;" />
+      <input id="in-user" type="text" aria-label="User" value="Author" placeholder="User" style="width: 110px;" />
       <button id="btn-connect" class="primary">Connect</button>
       <button id="btn-edit-mode">Edit Mode: Off</button>
       <button id="btn-refresh">Refresh Tree</button>

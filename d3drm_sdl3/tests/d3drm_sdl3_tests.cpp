@@ -810,15 +810,21 @@ void TestColorKeyTransparency(const char* modeName) {
 // =============================================================================
 // Test 6: Full real .x content corpus test (ALL files under content/)
 // =============================================================================
-void TestRealXCorpus(const fs::path& contentDir) {
-    std::printf("--- Test 6: Real V-Worlds .x corpus (%s) ---\n", contentDir.string().c_str());
+void TestRealXCorpus(const fs::path& contentDir, bool exportedMesh = false) {
+    std::printf("--- Test 6: %s (%s) ---\n", exportedMesh ? "Desktop mesh export" : "Real V-Worlds .x corpus", contentDir.string().c_str());
+    if (exportedMesh && !fs::is_regular_file(contentDir)) {
+        CHECK(false, "Expected a desktop .x export");
+        return;
+    }
     if (!fs::exists(contentDir)) {
         std::printf("  [SKIP] content directory not found at %s\n", contentDir.string().c_str());
         return;
     }
 
     std::vector<fs::path> xFiles;
-    for (const auto& entry : fs::recursive_directory_iterator(contentDir)) {
+    if (exportedMesh) {
+        xFiles.push_back(contentDir);
+    } else for (const auto& entry : fs::recursive_directory_iterator(contentDir)) {
         if (!entry.is_regular_file()) continue;
         std::string ext = entry.path().extension().string();
         if (ext == ".x" || ext == ".X") {
@@ -826,7 +832,7 @@ void TestRealXCorpus(const fs::path& contentDir) {
         }
     }
     std::sort(xFiles.begin(), xFiles.end());
-    std::printf("  Discovered %zu .x files in content/\n", xFiles.size());
+    std::printf("  Discovered %zu .x files\n", xFiles.size());
     CHECK(!xFiles.empty(), "Found .x files in content/");
 
     LPDIRECT3DRM rm = nullptr;
@@ -919,8 +925,7 @@ void TestRealXCorpus(const fs::path& contentDir) {
                 st.lastAnimSet->SetTime(10.0f);
             }
 
-            // Render one real model (ball.X) to verify real .x geometry draws cleanly!
-            if (p.filename().string() == "ball.X" && mb->GetVertexCount() > 0) {
+            if ((exportedMesh || p.filename().string() == "ball.X") && mb->GetVertexCount() > 0) {
                 D3DRMBOX box{};
                 mb->GetBox(&box);
                 float cx = 0.5f * (box.min.x + box.max.x);
@@ -970,12 +975,19 @@ void TestRealXCorpus(const fs::path& contentDir) {
                 xFiles.size(), textCount, binCount, loadOk, loadFail);
     std::printf("  Totals: topFrames=%zu topMeshes=%zu verts=%zu faces=%zu animSets=%zu anims=%zu\n",
                 totalFrames, totalMeshes, totalVerts, totalFaces, totalAnimSets, totalAnims);
-    std::printf("  Real .x sample render (ball.X): nonBgPixels=%zu\n", renderedSampleNonBg);
+    std::printf("  Real .x sample render (%s): nonBgPixels=%zu\n",
+                exportedMesh ? contentDir.filename().string().c_str() : "ball.X", renderedSampleNonBg);
     for (const auto& ff : failedFiles) {
         std::fprintf(stderr, "  [CORPUS FAIL] %s\n", ff.c_str());
     }
 
     CHECK(loadFail == 0, "100% of real content/*.x files loaded without error");
+    if (exportedMesh) {
+        CHECK(loadOk == 1 && totalVerts && totalFaces, "Loaded desktop mesh geometry");
+        CHECK(renderedSampleNonBg > 0, "Desktop mesh rendered visible pixels");
+        rm->Release();
+        return;
+    }
     CHECK(totalVerts == 65029, "Loaded all 65,029 vertices across 688 .x files");
     CHECK(totalFaces == 51299, "Loaded all 51,299 faces across 688 .x files");
     CHECK(totalAnimSets >= 3, "Loaded >= 3 AnimationSets (logogl.x, ball.X, treeanim04.x)");
@@ -1011,7 +1023,10 @@ int main(int argc, char** argv) {
     TestProgressiveMeshTextureAndUserVisual();
     TestColorKeyTransparency("classic");
     TestColorKeyTransparency("modern");
-    TestRealXCorpus(FindContentDir(argc, argv));
+    if (argc == 3 && std::string(argv[1]) == "--mesh")
+        TestRealXCorpus(argv[2], true);
+    else
+        TestRealXCorpus(FindContentDir(argc, argv));
 
     std::printf("\n=== d3drm_sdl3_tests: %d passed, %d failed ===\n", g_passed, g_failed);
     return (g_failed == 0) ? 0 : 1;

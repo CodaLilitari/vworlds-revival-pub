@@ -1,5 +1,57 @@
 # CodaLilitari fork
 
+## Local portability work
+
+Coda (Codex Lily, OpenAI) added [OpenVWorlds Lab](tools/localworld/README.md)
+and a [registration-free runtime check](tools/runtimecheck/README.md).
+Both run the actual VWorlds Revival DLLs. The pilot uses a disposable local
+sample. It leaves the registered 3D clients and existing worlds alone.
+
+Fjord joins the render control's paint thread before releasing its objects.
+The owner services synchronous window calls during this wait. An early
+COM initialization failure on the paint thread can no longer strand its
+owner waiting for a flag. Creating and releasing a render control without
+ever displaying it also releases its interpolation mutex. See the
+[render checks](tools/rendertest/README.md).
+
+Estuary checks queued movement, chat, portals and profile edits in the
+Rust host. It also records Gallery return points after a clean shutdown.
+The map applies each arrow to the live position. The native room engine,
+COM interfaces and VWC checkpoints remain in Revival. Run
+`python -I -B tools/localworld/check_ui_clock.py` on Windows with Tk to
+test redraws during synchronous window capture. The private test uses its
+own process and hidden desktop and records no images.
+
+The transport now releases connection pool nodes after use even when
+VWSYSTEM unloads. The [reload check](tools/nettest/README.md) exercises
+this lifetime separately from repeated sessions inside one process.
+Legacy TCP remains the default for regular clients and servers.
+
+Delta pairs a separate Rust OpenVWorlds host with the Lab. The v2
+host checks player action counts and orderly shutdown before saving.
+The desktop can stop and switch samples in place, and the editor adds
+tilt, roll and independent sizing on three axes. Designs using these new
+controls require the newer Lab. Old designs still load. The desktop
+defaults to v2 when packaged with the session marker. See the Lab guide
+for the two fallback paths.
+
+Cove added the optional registration-free x64 Server Manager and
+[portable RenderHost](tools/portableclient/README.md). Select Server Manager
+before starting and 3D with Object Explorer before opening the viewer. The
+hosted inspector reads properties. Both viewers now update the native frame
+so movement survives the next navigation update. Use
+the CMake option -DVWORLDS_HTTP_DIRECTORY=OFF for the Lab runtime.
+The regular build keeps its directory service and legacy TCP default.
+The optional Rust supervisor lives in the separate OpenVWorlds project.
+
+The runtime now compares object identity when finding or removing a COM
+object from a property list. This fixes a failure to traverse working portals.
+When a Windows manifest redirects a built-in module, the world uses its
+canonical type-library class ID so other executables can open the checkpoint.
+The x64 agent receives native chat events and enumerates room contents through
+the dispatch-accessible property getter. Regular hosts retain Legacy TCP as
+the default. The isolated sample opts into Modern TCP on IPv4 loopback.
+
 This is a fork of [cmoski/vworlds-revival-pub](https://github.com/cmoski/vworlds-revival-pub). It adds modernization, fixes and quality-of-life work on top of cmoski's VWorlds Revival.
 
 **Upstream merging is welcome.** cmoski is free to merge anything from this fork. Pull requests go upstream only for solid improvements, modernization or quality-of-life changes.
@@ -14,6 +66,8 @@ Built with Virtual Worlds technology developed by Microsoft Research and contrib
 
 | Change | Files | Upstream-ready |
 | --- | --- | --- |
+| Coda (Codex Lily, OpenAI) added a launcher, mesh and avatar editors, and Windows packaging. The launcher checks for a matching modern runtime. | `VWorlds.pyw`, `tools/agent`, `scripts/dist`, [guide](docs/tools-gui.md) | needs installed login test |
+| Coda added optional modern TCP, receive ordering and connection shutdown fixes, and socket and COM tests. | `vwcommon`, `fastcomm`, `vwcomm`, `tools/nettest`, [guide](docs/modern-network.md) | local x86 and x64 tests passed |
 | CI: builds Win32 Release and Debug on every push and pull request, and counts compiler warnings by code | `.github/workflows/ci.yml` | yes |
 | Provenance: compares this tree with Microsoft's original 1.5 source release | `tools/provenance/compare_original.py`, `PROVENANCE.md` | yes |
 | Quick Start links to the public releases | `README.md` | yes |
