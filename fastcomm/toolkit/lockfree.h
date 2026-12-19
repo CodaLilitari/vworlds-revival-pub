@@ -178,25 +178,21 @@ public:
 		
 		~CStackPoolNode() {}
 
+		// Module-level pools release their nodes during DLL unload. A global
+		// allocator in another translation unit can be destroyed first.
+		// The process heap outlives these pools.
 		void * operator new(size_t size)
 		{
-			return (void *)m_SystemAllocator.allocate(size);
+			return HeapAlloc(GetProcessHeap(), HEAP_GENERATE_EXCEPTIONS, size);
 		}
 
 		void operator delete(void *p)
 		{
-			m_SystemAllocator.free(p);
-		}	
-
-		static void GlobalCleanup()
-		{
-			m_SystemAllocator.~CSystemAllocator();
+			HeapFree(GetProcessHeap(), 0, p);
 		}
 	private:	
 		//32 bit ptr used by stack algorithm.
 		CStackPoolNode volatile * m_pStackNext;
-
-		static CSystemAllocator m_SystemAllocator;
 	};
 
 private:

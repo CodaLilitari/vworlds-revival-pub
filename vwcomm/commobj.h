@@ -126,6 +126,7 @@ public:
 protected:
 
 	BOOL WaitUntilDone(DWORD cmsecWait=cmsecWaitDefault);
+	void ResetStopped();
 
 	// Internal stuff
 	CCriticalSection m_lock;
@@ -279,6 +280,8 @@ protected:
 	// general stuff
 	BOOL	m_bOnWindows95;
 	SOCKET	m_sockBase;
+	bool m_modernTcp = false;
+	bool m_winsockStarted = false;
 
 	// accept thread
 	CWinThread *		m_pthreadAccept;
@@ -578,7 +581,7 @@ protected:
 	// comm stuff
 	CString		m_strServer;
 	int			m_iPort;
-	SOCKADDR_IN	m_sockaddr;
+	sockaddr_storage m_sockaddr = {};
 	HRESULT GetSockAddr(PSOCKADDR psa);
 
 	// buffer

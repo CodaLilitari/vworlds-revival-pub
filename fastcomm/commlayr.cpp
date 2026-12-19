@@ -88,10 +88,7 @@ void CDataExchanger::GlobalCleanup(void)
 		m_SystemAllocator.free(p);
 		b = m_AvailCDataExchangerPool.pop(p);
 	}
-
-	//explicitly control lifetime of static objects.
-	m_AvailCDataExchangerPool.~CLockFreeStackEx<CDataExchanger *>();
-	m_SystemAllocator.~CSystemAllocator();
+	m_iTotalObjectsAllocated = 0;
 }
 
 CDataExchanger::CDataExchanger()
@@ -368,36 +365,24 @@ void CConnection::GlobalCleanup(void)
 	//delete q.
 	ASSERT(m_pWorkQ);
 	delete m_pWorkQ;
+	m_pWorkQ = nullptr;
 
-	//Cleanup all connections.
+	// Drain both lists, freeing each allocation exactly once. The pools and
+	// heap allocators have DLL lifetime; destructing them here broke the next
+	// listener created after a shutdown in the same process.
 	ASSERT(m_AvailConnectionsPool.getSize() == m_AllConnectionsList.getSize());
 
-	//deallocate all p's.
+	while (m_AvailConnectionsPool.pop(p)) {}
 	b = m_AllConnectionsList.pop(p);
 	while(b)
 	{
 		ASSERT(p);
-		if(p->m_ConnectType!=ct_EMPTY)
-		{
-			TRACE(p->Dump());
-		}
 		m_SystemAllocator.free(p);
 		b = m_AllConnectionsList.pop(p);
 	}
 
-	//explicitly control lifetime of static objects.
-	m_AvailConnectionsPool.~CLockFreeStackEx<CConnection *>();
-	m_AllConnectionsList.~CLockFreeStackEx<CConnection *>();
-	m_SystemAllocator.~CSystemAllocator();
-
-	//Cleanup CDataExchanger.
-	CDataExchanger::GlobalCleanup();	
-
-	//Cleanup stackpool.
-	CLockFreeStackPool::CStackPoolNode::GlobalCleanup();		
-
-	//Cleanup framer.
-	CMessageFramer::GlobalCleanup();
+	CDataExchanger::GlobalCleanup();
+	WSACleanup();
 }
 
 void CConnection::_Trace(CString strDescr, DWORD dwError)
@@ -476,18 +461,8 @@ void CConnection::_ProcessData(CDataExchanger *pData)
 				//add a new acceptor.
 				_CreateAndAddAcceptor();				
 				
-				int iRet = pData->m_pAcceptorConnection->_ChangeToNormalModeAndInheritProperties(this);				
-				if(iRet)
-				{
-					ASSERT(iRet == WSAECONNRESET || iRet == WSAENOTSOCK || iRet == WSAENOTCONN 
-						|| iRet == WSAENOBUFS);
-					//do nothing. msg has already been posted.
-				}
-				else
-				{
-					pData->m_pAcceptorConnection->_FireOnAccept
-						(pData->m_pAcceptorConnection, SmartPtr<CConnection>(this));				
-				}
+				if (pData->m_pAcceptorConnection->_ChangeToNormalModeAndInheritProperties(this))
+					pData->m_pAcceptorConnection->Disconnect();
 			}	
 
 			delete pData;
@@ -755,15 +730,17 @@ CConnection::~CConnection()
 	Disconnect();	
 }
 
-int CConnection::_Initialize(HANDLE hIoPort, ICallback *pCallback, ReceiveMode rcvMode)
+int CConnection::_Initialize(HANDLE hIoPort, ICallback *pCallback, ReceiveMode rcvMode,
+	VWNet::SocketKind kind)
 {
 	m_hIOCompletionPort = hIoPort;
 	m_pCallback = pCallback;
 	m_RcvMode = rcvMode;
 
-	m_hSocket = socket( AF_INET, SOCK_STREAM, 0);	
-    if ((m_hSocket  == INVALID_SOCKET))
-		ASSERT(0);
+	m_socketKind = kind;
+	m_hSocket = VWNet::OpenSocket(m_socketKind);
+	if (m_hSocket == INVALID_SOCKET)
+		return WSAGetLastError();
 
 	//create request type.
 	m_RequestMsg.Initialize(this);	
@@ -781,7 +758,6 @@ int CConnection::_Initialize(HANDLE hIoPort, ICallback *pCallback, ReceiveMode r
 int CConnection::_InitAsListener(USHORT nPort)
 {
 	int iRet = 0;
-	SOCKADDR_IN SocketAddress;  
 
 	//set type to listen.
 	if((void *)ct_EMPTY != InterlockedCompareExchangePointer(
@@ -790,14 +766,8 @@ int CConnection::_InitAsListener(USHORT nPort)
 		(void *)ct_EMPTY))
 		ASSERT(0);
 
-	//   Retrieve the IP address and TCP Port number
-	_FillSocketAddress(nPort, &SocketAddress);
-
-	//   Associate an address with the socket
-	if (bind(m_hSocket, (struct sockaddr FAR *) &SocketAddress, sizeof(SOCKADDR_IN)) == SOCKET_ERROR) 
-	{			
+	if (VWNet::BindListener(m_hSocket, m_socketKind, nPort) == SOCKET_ERROR)
 		return WSAGetLastError();
-	}
 
 	//   And go into the listening state.       
 	if (listen(m_hSocket, SOMAXCONN) < 0) 
@@ -831,7 +801,7 @@ int CConnection::Connect(SOCKADDR_IN & SockAddr)
 	return _StartReceiving();
 }
 
-int CConnection::_StartReceiving(void)
+int CConnection::_SetLegacyBuffers(void)
 {
 	//set the send and receive buffers to zero
 	//to eliminate winsock buffer copies.
@@ -872,6 +842,23 @@ int CConnection::_StartReceiving(void)
 	if(iBuf!=0 || iBuflen!=sizeof(iBuf))
 		return 1;
 
+	return 0;
+}
+
+int CConnection::_StartReceiving(SmartPtr<CConnection> listener)
+{
+	if (m_socketKind == VWNet::SocketKind::Legacy)
+	{
+		int error = _SetLegacyBuffers();
+		if (error)
+			return error;
+	}
+	else
+	{
+		// Keep Windows' send/receive buffering on modern TCP sockets.
+		VWNet::TuneConnectedSocket(m_hSocket);
+	}
+
 	//place requests in queue to initialize receives.
 	for(DWORD i = 0; 
 		i < g_SystemInfo.dwNumberOfProcessors * NUMBER_OF_QUEUED_RECVS_PER_CONNECTION_PER_PROCESSOR; 
@@ -884,6 +871,14 @@ int CConnection::_StartReceiving(void)
 		m_RecvQ.push(pRecvData);
 	}
 
+	// A read can complete immediately, even before _ProcessReadQueue returns.
+	// Announce the accepted connection before posting any WSARecv requests.
+	// Otherwise FramedMessage discards the first packet as inactive.
+	if (listener)
+	{
+		SmartPtr<CConnection> accepted(this);
+		_FireOnAccept(accepted, listener);
+	}
 	return _ProcessReadQueue();
 }
 
@@ -897,18 +892,15 @@ int CConnection::_CreateAndAddAcceptor()
 
 	_FireOnPreAccept(pAcceptor, &pCallback, &RcvMode);
 
-	iRet = pAcceptor->_Initialize(m_hIOCompletionPort, pCallback, RcvMode);
-	if(iRet)
+	iRet = pAcceptor->_Initialize(m_hIOCompletionPort, pCallback, RcvMode, m_socketKind);
+	if (!iRet)
+		iRet = _InformThisOfNewAcceptor(*pAcceptor);
+	if (iRet)
 	{
-		return iRet;
+		// OnPreAccept already added the wrapper to the connection list.
+		pAcceptor->Disconnect();
+		pAcceptor->_FireOnDisconnect(pAcceptor);
 	}
-
-	iRet = _InformThisOfNewAcceptor(*pAcceptor);
-	if(iRet)
-	{
-		return iRet;
-	}
-	
 	return iRet;
 }
 
@@ -975,17 +967,17 @@ int CConnection::_InformThisOfNewAcceptor(CConnection & Acceptor)
 
 	pData->CheckIsValid();
 
-	if (AcceptEx(m_hSocket, Acceptor.m_hSocket, pData->m_buffer, 0, 
-		sizeof(SOCKADDR_IN)+16, sizeof(SOCKADDR_IN)+16,
+	const DWORD addressBytes = sizeof(sockaddr_storage) + 16;
+	if (AcceptEx(m_hSocket, Acceptor.m_hSocket, pData->m_buffer, 0,
+		addressBytes, addressBytes,
 		&dwBytes, &pData->m_Overlapped) == FALSE) 
 	{
-		int iRet = WSAGetLastError();
-		ASSERT(iRet == ERROR_IO_PENDING || iRet == WSAENOTSOCK);
-		if (iRet != ERROR_IO_PENDING)
+		const int error = WSAGetLastError();
+		if (error != ERROR_IO_PENDING)
 		{
-			//_Trace("CConnection::_InformThisOfNewAcceptor: AcceptEx error.", iRet);
-
-			Disconnect();
+			// No completion will release this request on synchronous failure.
+			delete pData;
+			return error;
 		}
 	}
 
@@ -1017,17 +1009,7 @@ int CConnection::_ChangeToNormalModeAndInheritProperties(SmartPtr<CConnection> p
 		return WSAGetLastError();
 	} 
 
-/*	int LocalSockaddrLength;
-	int RemoteSockaddrLength;
-
-	//parse data
-	GetAcceptExSockaddrs (pData->m_buffer, BUFFER_SIZE,  
-		sizeof(SOCKADDR_IN)+16, sizeof(SOCKADDR_IN)+16, 
-		&m_LocalSockAddr, &LocalSockaddrLength,  
-		&m_RemoteSockAddr, &RemoteSockaddrLength);
-*/
-
-	return _StartReceiving();
+	return _StartReceiving(pListener);
 }
 
 //not threadsafe. you need to sync access to this.
@@ -1248,20 +1230,6 @@ int CConnection::_PostRcv(void)
 	return iRet;
 }
 
-//fills the *pSocketAddress with the host computer's address with network
-//byte ordering.
-void CConnection::_FillSocketAddress(USHORT nPort, PSOCKADDR_IN pSocketAddress)
-{
-	memset(pSocketAddress, 0, sizeof(SOCKADDR_IN));
-
-	pSocketAddress->sin_family = AF_INET;
-
-	pSocketAddress->sin_addr.s_addr = INADDR_ANY;
-
-	// Convert to network ordering
-	pSocketAddress->sin_port = htons(nPort);        
-}
-
 CString CConnection::GlobalDump()
 {
 	CString out = "CConnection::GlobalDump::\r\n";
@@ -1352,15 +1320,16 @@ void CConnection::DisconnectAbortive(void)
 	}
 }
 
-void CConnection::GlobalInitialize(void)
+HRESULT CConnection::GlobalInitialize(void)
 {
 	WSADATA WsaData;
-	if(SOCKET_ERROR == WSAStartup (MAKEWORD( 2, 2 ), &WsaData))
-	{
-		ASSERT(0);
-	}	
-
-	VERIFY(SUCCEEDED(CWorkQueue::Create(&m_pWorkQ)));
+	int error = WSAStartup(MAKEWORD(2, 2), &WsaData);
+	if (error)
+		return HRESULT_FROM_WIN32(error);
+	HRESULT hr = CWorkQueue::Create(&m_pWorkQ);
+	if (FAILED(hr))
+		WSACleanup();
+	return hr;
 }
 
 BOOL CConnection::ResolveHostNameToSocketAddress(char * lpszHostAddress, USHORT nHostPort, SOCKADDR_IN &sockAddrOut)
@@ -1398,7 +1367,8 @@ int CConnection::CreateListener(USHORT nPort, ICallback *pCallback, ReceiveMode 
 
 	SmartPtr<CConnection> pListener = new CConnection;
 	
-	iRet = pListener->_Initialize(hIoPort, pCallback, rcvMode);
+	iRet = pListener->_Initialize(hIoPort, pCallback, rcvMode, VWNet::ModernEnabled()
+		? VWNet::SocketKind::ModernListener : VWNet::SocketKind::Legacy);
 	if(iRet)
 	{
 		ASSERT(0);
@@ -1417,7 +1387,11 @@ int CConnection::CreateListener(USHORT nPort, ICallback *pCallback, ReceiveMode 
 	for(long i = 0; i < NUMBER_OF_ACCEPTORS; i++)
 	{	
 		iRet = pListener->_CreateAndAddAcceptor();
-		ASSERT(0==iRet);
+		if (iRet)
+		{
+			pListener->Disconnect();
+			return iRet;
+		}
 	}
 
 	pOutListener = pListener;

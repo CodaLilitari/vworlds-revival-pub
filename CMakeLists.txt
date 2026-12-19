@@ -482,6 +482,7 @@ set(VWSYSTEM_SOURCES
     vwcommon/scripts.cpp
     vwcommon/syshelp.cpp
     vwcommon/urlhelp.cpp
+    vwcommon/vw_tcp.cpp
 
     # -- module/system (exemplar implementations) --
     module/system/artifact.cpp
@@ -537,11 +538,29 @@ add_library(vwsystem SHARED
     ${VWSYSTEM_SOURCES}
     ${VWSYSTEM_RESOURCES}
     ${VWSYSTEM_IID_SOURCES}
-    vwsystem/vwsystem.def
 )
 
 add_dependencies(vwsystem vworlds_midl)
 
+# Build a private test DLL instead of a distributable runtime. These probes
+# call internal worker routines which the public COM interfaces do not expose.
+option(VWORLDS_TEST_COMM_LIFETIME "Instrument vwsystem for worker lifetime tests only" OFF)
+if(VWORLDS_TEST_COMM_LIFETIME)
+    enable_testing()
+    set_target_properties(vwsystem PROPERTIES OUTPUT_NAME vwsystem_lifetime)
+    target_sources(vwsystem PRIVATE tools/nettest/lifetime_probe.cpp)
+    add_executable(comm_lifetime tools/nettest/lifetime_main.cpp)
+    target_link_libraries(comm_lifetime PRIVATE vwsystem)
+    add_test(NAME comm_lifetime COMMAND comm_lifetime)
+    set_tests_properties(comm_lifetime PROPERTIES TIMEOUT 20)
+else()
+    target_sources(vwsystem PRIVATE vwsystem/vwsystem.def)
+endif()
+
+if(NOT VWORLDS_HTTP_DIRECTORY)
+    # The private Lab knows its own world and can run several sessions on one PC.
+    set_property(SOURCE tools/dirserv/dserv.cpp APPEND PROPERTY COMPILE_DEFINITIONS VWORLDS_NO_HTTP_DIRECTORY)
+endif()
 target_include_directories(vwsystem PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/vwsystem
     ${VWORLDS_COMMON_DIR}
@@ -571,6 +590,9 @@ target_compile_definitions(vwsystem PRIVATE
     VWSYSTEM_BUILD
     _MERGE_PROXYSTUB
 )
+
+# Isolate Winsock 2 address APIs from the historical WINNT setting in stdafx.h.
+set_source_files_properties(vwcommon/vw_tcp.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 # Precompiled header (vwsystem uses stdafx.h)
 target_precompile_headers(vwsystem PRIVATE

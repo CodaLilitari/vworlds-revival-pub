@@ -26,21 +26,33 @@ CReadThreadInfo::CReadThreadInfo() :
 
 CReadThreadInfo::~CReadThreadInfo()
 {
-	// assert that we're stopped
 	ASSERT(m_pthread==NULL);
+	if (!m_pthread)
+		ResetStopped();
+}
 
+// Events belong to a reader lifetime, not the containing COM object.  Only
+// release them before a thread starts or after its actual exit.
+void CReadThreadInfo::ResetStopped()
+{
+	ASSERT(m_pthread==NULL);
 	if (m_heventStart)
 		CloseHandle(m_heventStart);
-
 	if (m_heventFinished)
 		CloseHandle(m_heventFinished);
-
+	m_heventStart = m_heventFinished = NULL;
+	m_iOperation = opUninitialized;
+	m_pcomm = NULL;
+	m_pconn = NULL;
+	m_bW95Thread = FALSE;
+	m_hrReturn = S_OK;
+	m_cConnection = 0;
 }
 
 HRESULT CReadThreadInfo::Initialize(CVWCommObject *pcomm)
 {
 	// state check
-	if (m_iOperation!=opUninitialized)
+	if (m_iOperation!=opUninitialized || m_pthread || m_heventStart || m_heventFinished)
 		return E_FAIL;
 
 	// NOTE: this is a weak reference
@@ -53,6 +65,7 @@ HRESULT CReadThreadInfo::Initialize(CVWCommObject *pcomm)
 	if (m_heventStart==NULL		||
 		m_heventFinished==NULL )
 	{
+		ResetStopped();
 		return E_OUTOFMEMORY;
 	}
 
@@ -91,7 +104,7 @@ HRESULT CReadThreadInfo::StartReadOnConnection(CVWCommConnection *pconn)
 	Lock();
 
 	// state check
-	if (m_iOperation!=opUninitialized)
+	if (m_iOperation!=opUninitialized || !m_pthread)
 	{
 		Unlock();
 		return E_FAIL;
@@ -222,61 +235,39 @@ HRESULT CReadThreadInfo::StopReadOnConnection(CVWCommConnection *pconn)
 
 HRESULT CReadThreadInfo::Terminate()
 {
-	HRESULT hr = S_OK;
+	CSingleLock guard(&m_lock, TRUE);
 
-	// serialize
-	Lock();
-
-	// state check
-	if (m_iOperation!=opUninitialized)
+	// Leave a timed-out stop pending. A second Terminate may join it, but
+	// no new operation can be assigned to a reader on its way out.
+	if (m_iOperation!=opUninitialized && m_iOperation!=opTerminate)
 		return E_FAIL;
-
-	// if no thread, nothing to do
-	if (m_pthread==NULL)
-		return S_OK;
-
-	// assert that we have no connections
-	// REVIEW: return error?
-	// ASSERT(m_cConnection==0);
-
-	if (m_bW95Thread)
+	if (m_pthread)
 	{
-		// nothing to do
-		ASSERT(m_pthread==NULL);
-	}
-	else
-	{
-		// set the operation code and conn pointer
-		m_iOperation = opTerminate;
-		m_pconn = NULL;
+		// Dedicated Win95 readers are stopped by StopReadOnConnection.
+		if (m_bW95Thread)
+			return E_FAIL;
 
-		// start the operation
-		SetEvent(m_heventStart);
+		if (m_iOperation!=opTerminate)
+		{
+			m_iOperation = opTerminate;
+			m_pconn = NULL;
+			if (!SetEvent(m_heventStart))
+			{
+				m_iOperation = opUninitialized;
+				return E_FAIL;
+			}
+		}
 
-		if (!WaitUntilDone())
-			hr = E_FAIL;
-		else
-			hr = m_hrReturn;
-
-		// pause, to give the thread a chance to 
-		// completely clean up
-		// REVIEW: this sucks
-		Sleep(100);
-
-		// zap the handle
+		// SignalDone precedes COM cleanup. Join the thread itself before
+		// releasing either event or allowing this slot to be used again.
+		if (!WaitForEvent(m_pthread->m_hThread))
+			return E_FAIL;
 		delete m_pthread;
 		m_pthread = NULL;
 	}
 
-	// check outgoing state
-	// ASSERT(m_cConnection==0);
-
-	// reset
-	m_iOperation = opUninitialized;
-
-	Unlock();
-
-	return hr;
+	ResetStopped();
+	return S_OK;
 }
 
 BOOL CReadThreadInfo::WaitForStart(DWORD cmsecWait)
