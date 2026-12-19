@@ -8,6 +8,7 @@
 #include "stdafx.h"
 #include <vwobject.h>
 #include "comobj.h"
+#include "moduleids.h"
 #include "worldobj.h"
 #include "cathelp.h"
 
@@ -403,7 +404,7 @@ STDMETHODIMP CCOMModuleObject::put_ModuleProgID(BSTR bstrProgID)
 	{
 		CLSID clsid;
 
-		hr = CLSIDFromProgID(bstrProgID, &clsid);
+		hr = vwmodule::resolve(bstrProgID, &clsid);
 		if (FAILED(hr))
 			goto ERROR_ENCOUNTERED;
 
@@ -971,7 +972,7 @@ STDMETHODIMP CCOMModuleObject::MarshallToScript(DWORD dwOptions, BSTR bstrContex
 	if (EXTRACTREF(dwOptions) == MARSHALL_BYVALUE)
 	{
 		// get the module progid
-		hr = ::ProgIDFromCLSID( m_ModuleCLSID, &bstrProgID);
+		hr = vwmodule::progID(m_ModuleCLSID, &bstrProgID);
 		if (FAILED(hr))
 			goto ERROR_ENCOUNTERED;
 

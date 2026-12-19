@@ -397,6 +397,29 @@ ERROR_ENCOUNTERED:
 	return hr;
 }
 
+// Room traversal removes an existing avatar from its old Contents list.
+// ATL compares VARIANTs via VarCmp, which cannot compare object identity.
+// The same object may arrive through different interfaces, so use IUnknown.
+static bool SameListValue(const CComVariant& left, const CComVariant& right)
+{
+	if ((left.vt != VT_DISPATCH && left.vt != VT_UNKNOWN) ||
+		(right.vt != VT_DISPATCH && right.vt != VT_UNKNOWN))
+		return left == right;
+
+	IUnknown* a = left.vt == VT_DISPATCH ? left.pdispVal : left.punkVal;
+	IUnknown* b = right.vt == VT_DISPATCH ? right.pdispVal : right.punkVal;
+	if (a == b)
+		return true;
+	if (!a || !b)
+		return false;
+
+	CComPtr<IUnknown> first;
+	CComPtr<IUnknown> second;
+	return SUCCEEDED(a->QueryInterface(IID_IUnknown, (void**)&first)) &&
+		SUCCEEDED(b->QueryInterface(IID_IUnknown, (void**)&second)) &&
+		first.p != NULL && first.p == second.p;
+}
+
 STDMETHODIMP CPropertyListObject::Remove(VARIANT var)
 {
 	HRESULT hr = S_OK;
@@ -468,7 +491,7 @@ STDMETHODIMP CPropertyListObject::Remove(VARIANT var)
 					goto ERROR_ENCOUNTERED;
 
 				// did we find it?
-				if (cvar == varTemp) 
+				if (SameListValue(cvar, varTemp))
 				{
 					// REVIEW: should check the slot for PS_WRITE
 
@@ -748,7 +771,7 @@ STDMETHODIMP CPropertyListObject::Find(VARIANT var, long* plval)
 				break;
 
 			// did we find it?
-			if (cvar == varTemp)
+			if (SameListValue(cvar, varTemp))
 			{
 				bFound = TRUE;
 				break;

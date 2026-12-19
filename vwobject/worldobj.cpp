@@ -21,6 +21,7 @@
 #include "thingobj.h"
 #include "methdobj.h"
 #include "comobj.h"
+#include "moduleids.h"
 #include "scrptobj.h"
 #include "reghelp.h"
 #include "syshelp.h"
@@ -5109,7 +5110,7 @@ STDMETHODIMP CWorldObject::CreateCOMModuleEx(BSTR bstrName, BSTR bstrProgID, lon
 		pcom->m_bstrModuleName = bstrName;
 		pcom->m_lFlags = lFlags;
 
-		hr = CLSIDFromProgID(bstrProgID, &clsid);
+		hr = vwmodule::resolve(bstrProgID, &clsid);
 		if (FAILED(hr))
 			goto ERROR_ENCOUNTERED_1;
 
