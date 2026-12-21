@@ -18,7 +18,7 @@ This project is a preservation effort. One of the earliest collaborative virtual
 
 The easiest way to try VWorlds is to download a pre-built release. No Visual Studio or build tools required.
 
-1. Download a pre-built release from upstream [Releases](https://github.com/cmoski/vworlds-revival-pub/releases), or grab the latest multi-arch CI portable zips (`win32-classic`, `win32-sdl3`, `x64-sdl3`) or Windows NSIS installer from this fork's [Actions](https://github.com/CodaLilitari/vworlds-revival-pub/actions)
+1. Download a release from this fork's [Releases](https://github.com/CodaLilitari/vworlds-revival-pub/releases) (a portable zip or an installer; `x64-sdl3` suits most computers), or cmoski's original from upstream's [Releases](https://github.com/cmoski/vworlds-revival-pub/releases)
 2. Extract the zip anywhere
 3. Run `install.bat` as Administrator — this registers the COM DLLs (auto-detecting 32-bit vs. 64-bit PE architecture, including `d2d.dll`), sets up registry paths, and checks the VC++ runtime
 4. Run `launch_webclient_wv2.bat` (modern Edge WebView2 client), `launch.bat` (`renderhost.exe`), or `launch_webclient.bat` (classic 1999 IE client) to enter the Gallery world
