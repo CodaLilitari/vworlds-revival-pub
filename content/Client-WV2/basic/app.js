@@ -45,6 +45,8 @@ const els = {
 };
 
 let activeTab = 'people';
+// The classic client's views, in the bridge's order.
+const CAMERA_VIEWS = ['through my eyes', 'over my shoulder', 'facing me'];
 let cameraMode = 0;
 let snapshot = null;
 let openDialogCount = 0;
@@ -347,9 +349,10 @@ els.btnDirectory.addEventListener('click', () => {
 els.btnDirRefresh.addEventListener('click', loadDirectory);
 
 els.btnCamera.addEventListener('click', async () => {
-  cameraMode = (cameraMode + 1) % 3;
-  await bridge.call('setCamera', { mode: cameraMode }).catch(() => {});
-  appendChat(`Camera mode set to #${cameraMode + 1}.`, 'system');
+  const next = (cameraMode + 1) % CAMERA_VIEWS.length;
+  const res = await bridge.call('setCamera', { mode: next }).catch(() => null);
+  if (res?.applied) cameraMode = next;
+  appendChat(res?.applied ? `Camera: ${CAMERA_VIEWS[next]}.` : 'There is no camera to move yet.', 'system');
 });
 
 els.btnDisconnect.addEventListener('click', async () => {
@@ -378,10 +381,6 @@ bridge.on('OnUIEvent', (ev) => {
   if (name === 'Say' || name === 'Tell') appendChat(`${who}: ${arg}`);
   else if (name === 'Emote') appendChat(`${who} ${arg}`, 'emote');
   else if (name === 'Whisper') appendChat(`${who} whispers: ${arg}`, 'whisper');
-  else if (name === 'Alert' || name === 'Confirm' || name === 'Prompt') {
-    appendChat(`[${name}] ${arg}`, 'system');
-    bridge.call('queryReturn', { result: 'OK' }).catch(() => {});
-  }
 });
 bridge.on('OnUserConnect', () => bridge.call('getRoomSnapshot').then(renderSnapshot).catch(() => {}));
 bridge.on('OnUserDisconnect', () => bridge.call('getRoomSnapshot').then(renderSnapshot).catch(() => {}));

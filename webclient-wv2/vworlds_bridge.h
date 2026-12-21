@@ -90,6 +90,7 @@ private:
     wv2json::Value CreateAvatar(const wv2json::Value& params, std::string* out_error);
     wv2json::Value EvalScript(const wv2json::Value& params, std::string* out_error);
 
+    bool PlaceCamera(int mode);
     CComPtr<IDispatch> ResolveTargetThing(const std::string& target);
     void AttachRendererAndSound();
     void DetachRendererAndSound();

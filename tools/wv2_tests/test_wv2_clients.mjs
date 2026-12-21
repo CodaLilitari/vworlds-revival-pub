@@ -82,6 +82,40 @@ test('C++ VWorldsBridge implements every declared BRIDGE_METHODS RPC and BRIDGE_
   }
 });
 
+test('C++ VWorldsBridge calls only methods that V-Worlds has, with the arguments they take', () => {
+  const read = (...parts) => fs.readFileSync(path.join(REPO_ROOT, ...parts), 'latin1');
+  const cpp = read('webclient-wv2', 'vworlds_bridge.cpp').replace(/\/\/.*$/gm, '');
+  const idl = fs.readdirSync(path.join(REPO_ROOT, 'vwcommon'))
+    .filter((f) => f.endsWith('.idl'))
+    .map((f) => read('vwcommon', f).replace(/\/\/.*$/gm, '')).join('\n');
+  const renderView = read('vwocx', 'vwrendvw', 'vwrnvwct.cpp');
+  const signatures = (name) =>
+    [...idl.matchAll(new RegExp(`HRESULT\\s+${name}\\s*\\(([^;]*)\\)\\s*;`, 'g'))].map((m) => m[1]);
+
+  const collection = new Set(['Thing', 'Property', 'Item']);     // tried in turn on lists of all kinds
+  const called = new Set([...cpp.matchAll(/DispCall\([^,]+,\s*L"(\w+)"/g)].map((m) => m[1]));
+  assert.ok(called.has('Say') && called.has('Transport') && called.has('SetPositionEx'));
+  for (const name of called) {
+    if (collection.has(name)) continue;
+    assert.ok(signatures(name).length || renderView.includes(`"${name}"`), `V-Worlds has no method ${name}`);
+  }
+  // The words of a whisper come before its target, and named gestures have a method of their own.
+  assert.match(signatures('Whisper')[0], /BSTR strText,.*VARIANT userOrList/);
+  assert.match(cpp, /AsString\(\)\)\.c_str\(\)\),\s*CComVariant\(static_cast<IDispatch\*>\(targetDisp\.p\)\)/);
+  assert.match(signatures('DoNamedGesture')[0], /BSTR/);
+  assert.ok(!called.has('DoGesture') && !called.has('Gesture'));
+});
+
+test('WebView2 host lets only the client pages reach the bridge', () => {
+  const host = fs.readFileSync(path.join(REPO_ROOT, 'webclient-wv2', 'main.cpp'), 'latin1');
+  const handler = host.slice(host.indexOf('get_Source('), host.indexOf('HandleMessageJson('));
+  assert.match(handler, /IsClientPage\(source\)/);
+  assert.match(handler, /if \(!ours\) return S_OK;/);
+  assert.match(host, /add_NavigationStarting/);
+  assert.match(host, /add_NewWindowRequested/);
+  assert.doesNotMatch(host, /ACCESS_KIND_ALLOW\b/);
+});
+
 test('VWorldsBridgeClient JSON-RPC correlation, events, and viewportRect messages', async () => {
   const sent = [];
   const client = new VWorldsBridgeClient((packet) => {

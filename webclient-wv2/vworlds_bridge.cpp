@@ -678,9 +678,10 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
         if (!targetDisp) { *out_error = "Whisper target not found"; return wv2json::Value(); }
         CComPtr<IDispatch> uDisp;
         m_pUser->QueryInterface(IID_IDispatch, reinterpret_cast<void**>(&uDisp));
+        // IThingExemplar::Whisper(strText, userOrList): the words come first.
         std::vector<CComVariant> args = {
-            CComVariant(static_cast<IDispatch*>(targetDisp.p)),
-            CComVariant(Utf8ToWide(params.Get("text").AsString()).c_str())
+            CComVariant(Utf8ToWide(params.Get("text").AsString()).c_str()),
+            CComVariant(static_cast<IDispatch*>(targetDisp.p))
         };
         HRESULT hr = DispCall(uDisp, L"Whisper", args);
         if (FAILED(hr)) { *out_error = "Whisper failed"; return wv2json::Value(); }
@@ -694,8 +695,8 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
         CComPtr<IDispatch> uDisp;
         m_pUser->QueryInterface(IID_IDispatch, reinterpret_cast<void**>(&uDisp));
         std::vector<CComVariant> args = { CComVariant(Utf8ToWide(params.Get("gesture").AsString()).c_str()) };
-        HRESULT hr = DispCall(uDisp, L"DoGesture", args);
-        if (FAILED(hr)) hr = DispCall(uDisp, L"Gesture", args);
+        // DoGesture takes a number, and IAvatarExemplar::Gesture was never implemented.
+        HRESULT hr = DispCall(uDisp, L"DoNamedGesture", args);
         if (FAILED(hr)) { *out_error = "Gesture failed"; return wv2json::Value(); }
         wv2json::Value r = wv2json::Value::MakeObject();
         r.Set("gesture", params.Get("gesture").AsString());
@@ -720,10 +721,12 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
         if (!m_pUser) { *out_error = "Not connected"; return wv2json::Value(); }
         CComPtr<IDispatch> portal = ResolveTargetThing(params.Get("name").AsString());
         if (!portal) { *out_error = "Portal not found"; return wv2json::Value(); }
+        if (!DispGetBool(portal, L"IsPortal", false)) { *out_error = "That is not a portal"; return wv2json::Value(); }
+        // IPortalExemplar::Transport(pThing) runs on the server, so wait for it before looking around.
         std::vector<CComVariant> uArg = { CComVariant(static_cast<IDispatch*>(m_pUser.p)) };
-        HRESULT hr = DispCall(portal, L"Use", uArg);
-        if (FAILED(hr)) hr = DispCall(portal, L"Activate", uArg);
-        if (FAILED(hr)) { *out_error = "Portal activation failed"; return wv2json::Value(); }
+        HRESULT hr = DispCall(portal, L"Transport", uArg);
+        if (FAILED(hr)) { *out_error = "The portal did not let you through"; return wv2json::Value(); }
+        if (m_pWorld) m_pWorld->Synchronize();
         return BuildRoomSnapshot();
     }
 
@@ -811,24 +814,26 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
     }
 
     if (method == "setCamera") {
+        bool applied = false;
         if (m_pRenderView) {
             if (params.Has("mode")) {
-                std::vector<CComVariant> a = { CComVariant(params.Get("mode").AsInt(0)) };
-                DispCall(m_pRenderView, L"SetCamera", a);
+                applied = PlaceCamera(params.Get("mode").AsInt(0));
             }
             if (params.Has("zoom")) {
-                DispPutProp(m_pRenderView, L"ZoomLevel", CComVariant(params.Get("zoom").AsNumber(1.0)));
+                applied = SUCCEEDED(DispPutProp(m_pRenderView, L"ZoomLevel",
+                                                CComVariant(params.Get("zoom").AsNumber(1.0))));
             }
         }
         wv2json::Value r = wv2json::Value::MakeObject();
-        r.Set("applied", m_pRenderView != nullptr);
+        r.Set("applied", applied);
         return r;
     }
 
     if (method == "setEditMode") {
         bool enabled = params.Get("enabled").AsBool(false);
         if (m_pRenderView) {
-            DispPutProp(m_pRenderView, L"EditMode", CComVariant(enabled ? VARIANT_TRUE : VARIANT_FALSE));
+            // A number, not a flag: EDIT_OFF, EDIT_ON or EDIT_BOUNDARIES (vwrnedit.h).
+            DispPutProp(m_pRenderView, L"EditMode", CComVariant(static_cast<long>(enabled ? 1 : 0)));
         }
         wv2json::Value r = wv2json::Value::MakeObject();
         r.Set("editMode", enabled);
@@ -839,20 +844,32 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
         return EvalScript(params, out_error);
     }
 
-    if (method == "queryReturn") {
-        if (m_pUser) {
-            CComPtr<IDispatch> uDisp;
-            m_pUser->QueryInterface(IID_IDispatch, reinterpret_cast<void**>(&uDisp));
-            std::vector<CComVariant> args = { CComVariant(Utf8ToWide(params.Get("result").AsString()).c_str()) };
-            DispCall(uDisp, L"QueryReturn", args);
-        }
-        wv2json::Value r = wv2json::Value::MakeObject();
-        r.Set("ok", true);
-        return r;
-    }
-
     *out_error = "Unknown VWorldsBridge RPC method: " + method;
     return wv2json::Value();
+}
+
+// The classic client's three views (content/Client/Basic/Scripts/Render.vbs, UpdateUserCamera and
+// SetCamera): 0 through my eyes, 1 over my shoulder, 2 facing me. The camera is attached to the avatar
+// and then placed relative to it.
+bool VWorldsBridge::PlaceCamera(int mode) {
+    if (!m_pRenderView || !m_pUser) return false;
+    static const double kPlaces[3][3] = { {0.0, 0.7, 0.0}, {0.5, 1.0, -3.0}, {0.0, 0.0, 3.0} };
+    if (mode < 0 || mode > 2) return false;
+
+    const CComVariant user(static_cast<IDispatch*>(m_pUser.p));
+    if (FAILED(DispCall(m_pRenderView, L"SetCamera", { user }))) return false;
+    CComPtr<IDispatch> camera = DispGetObj(DispGetObj(m_pRenderView, L"RenderRoot"), L"Camera");
+    CComPtr<IDispatch> frame = DispGetObj(static_cast<IDispatch*>(m_pUser.p), L"GetFrame");
+    if (!camera || !frame) return false;
+
+    const CComVariant around(static_cast<IDispatch*>(frame.p));
+    const double* at = kPlaces[mode];
+    if (FAILED(DispCall(camera, L"SetPositionEx",
+                        { around, CComVariant(at[0]), CComVariant(at[1]), CComVariant(at[2]) }))) return false;
+    const double look = mode == 2 ? -1.0 : 1.0;
+    return SUCCEEDED(DispCall(camera, L"SetOrientationEx",
+                              { around, CComVariant(0.0), CComVariant(0.0), CComVariant(look),
+                                CComVariant(0.0), CComVariant(1.0), CComVariant(0.0) }));
 }
 
 wv2json::Value VWorldsBridge::BuildConfigJson() const {

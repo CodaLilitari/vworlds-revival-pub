@@ -95,6 +95,20 @@ private:
     Fn m_fn;
 };
 
+// The pages that may talk to the bridge, which can act as the user and run scripts: the ones that came
+// with this program. The rest of vworlds.local is world content, and that comes from strangers.
+bool IsClientPage(const wchar_t* uri) {
+    static const wchar_t kClientPages[] = L"https://vworlds.local/Client-WV2/";
+    return uri && _wcsnicmp(uri, kClientPages, wcslen(kClientPages)) == 0;
+}
+
+void OpenInBrowser(const wchar_t* uri) {
+    if (uri && (_wcsnicmp(uri, L"https://", 8) == 0 || _wcsnicmp(uri, L"http://", 7) == 0) &&
+        _wcsnicmp(uri, L"https://vworlds.local", 21) != 0) {
+        ShellExecuteW(nullptr, L"open", uri, nullptr, nullptr, SW_SHOWNORMAL);
+    }
+}
+
 std::string ResolveContentPath(const std::string& explicit_path) {
     namespace fs = std::filesystem;
     if (!explicit_path.empty() && fs::exists(explicit_path)) {
@@ -272,14 +286,19 @@ protected:
             webView3->SetVirtualHostNameToFolderMapping(
                 L"vworlds.local",
                 wContent.c_str(),
-                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW);
+                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS);
         }
+        KeepToClientPages();
 
         // Receive JSON-RPC messages from JS
         auto* msgHandler = new ComCallback<
             ICoreWebView2WebMessageReceivedEventHandler,
             ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
             [this](ICoreWebView2* /*sender*/, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                LPWSTR source = nullptr;
+                const bool ours = SUCCEEDED(args->get_Source(&source)) && IsClientPage(source);
+                CoTaskMemFree(source);
+                if (!ours) return S_OK;
                 LPWSTR rawJson = nullptr;
                 if (SUCCEEDED(args->get_WebMessageAsJson(&rawJson)) && rawJson) {
                     std::string utf8 = WideToUtf8(rawJson);
@@ -296,6 +315,47 @@ protected:
         if (mode != "mud" && mode != "basic" && mode != "authoring") mode = "basic";
         std::wstring url = L"https://vworlds.local/Client-WV2/" + Utf8ToWide(mode) + L"/index.html";
         m_webView->Navigate(url.c_str());
+    }
+
+    // This window shows the client and nothing else. A link that the user follows opens in their browser.
+    void KeepToClientPages() {
+        CComPtr<ICoreWebView2Settings> settings;
+        if (SUCCEEDED(m_webView->get_Settings(&settings)) && settings) {
+            settings->put_AreHostObjectsAllowed(FALSE);
+        }
+        EventRegistrationToken token{};
+        auto* onNavigate = new ComCallback<
+            ICoreWebView2NavigationStartingEventHandler,
+            ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>(
+            [](ICoreWebView2* /*sender*/, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                LPWSTR uri = nullptr;
+                BOOL byUser = FALSE;
+                args->get_Uri(&uri);
+                args->get_IsUserInitiated(&byUser);
+                if (!IsClientPage(uri)) {
+                    args->put_Cancel(TRUE);
+                    if (byUser) OpenInBrowser(uri);
+                }
+                CoTaskMemFree(uri);
+                return S_OK;
+            });
+        m_webView->add_NavigationStarting(onNavigate, &token);
+        onNavigate->Release();
+        auto* onNewWindow = new ComCallback<
+            ICoreWebView2NewWindowRequestedEventHandler,
+            ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs*>(
+            [](ICoreWebView2* /*sender*/, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                LPWSTR uri = nullptr;
+                BOOL byUser = FALSE;
+                args->get_Uri(&uri);
+                args->get_IsUserInitiated(&byUser);
+                args->put_Handled(TRUE);
+                if (byUser) OpenInBrowser(uri);
+                CoTaskMemFree(uri);
+                return S_OK;
+            });
+        m_webView->add_NewWindowRequested(onNewWindow, &token);
+        onNewWindow->Release();
     }
 
     void QueuePostJsonToWebView(const std::string& json) {

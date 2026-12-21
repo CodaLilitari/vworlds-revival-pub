@@ -31,7 +31,6 @@ export const BRIDGE_METHODS = Object.freeze([
   'setEditMode',
   'viewportRect',
   'evalScript',
-  'queryReturn',
 ]);
 
 export const BRIDGE_EVENTS = Object.freeze([
