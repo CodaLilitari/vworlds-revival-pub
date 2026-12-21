@@ -64,6 +64,10 @@ class StageReleaseTests(unittest.TestCase):
         for name in (*stage_release.REQUIRED_COM_DLLS, *stage_release.REQUIRED_EXES, "wdbtest.exe"):
             (build_dir / name).write_bytes(make_fake_pe(machine, name.encode()))
         (build_dir / "d3drm.dll").write_bytes(make_fake_pe(machine, d3drm_tag))
+        for title, pattern, _only_with in stage_release.THIRD_PARTY:
+            text = build_dir.parent / pattern.replace("*", "1.0")
+            text.parent.mkdir(parents=True, exist_ok=True)
+            text.write_text(f"The license of {title}", encoding="utf-8")
 
     def test_win32_classic_stages_legacy_d3drm_and_excludes_dungeon(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -94,6 +98,9 @@ class StageReleaseTests(unittest.TestCase):
                 self.assertIn("content/Client-WV2/basic/index.html", names)
                 self.assertFalse(any("Dungeon_" in n or "AC_" in n for n in names))
                 self.assertIn(b"LEGACY_MS_D3DRM", zf.read("bin/d3drm.dll"))
+                notices = zf.read("THIRD-PARTY-NOTICES.txt").decode("utf-8")
+                self.assertIn("The license of QuickJS-ng", notices)
+                self.assertNotIn("SDL 3", notices)
 
     def test_win32_sdl3_rejects_accidental_legacy_d3drm(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -126,6 +133,16 @@ class StageReleaseTests(unittest.TestCase):
             )
             self.assertEqual(summary["binaries"], 16)
             self.assertTrue(zpath.is_file())
+            self.assertIn("The license of SDL 3", (out / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8"))
+
+            # A download without somebody's license does not get made
+            sdl_license = Path(td) / "_deps" / "sdl3-src" / "LICENSE.txt"
+            sdl_license.unlink()
+            with self.assertRaises(FileNotFoundError):
+                stage_release.stage_release(
+                    repo_root=root, build_dir=build, variant="x64-sdl3", out_dir=out
+                )
+            sdl_license.write_text("back", encoding="utf-8")
 
             # Corrupt one DLL to x86 and confirm PE check catches it
             (build / "d2d.dll").write_bytes(make_fake_pe(stage_release.PE_MACHINE_X86, b"WRONG"))

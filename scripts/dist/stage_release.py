@@ -73,6 +73,18 @@ REQUIRED_CONTENT_MARKERS: Tuple[str, ...] = (
     "content/Client-WV2/shared/bridge.js",
 )
 
+# Software inside our binaries whose license asks for its notice to travel along, and where the build
+# keeps that license. The last entry is the renderer it comes with, or None for every variant.
+THIRD_PARTY: Tuple[Tuple[str, str, Optional[str]], ...] = (
+    ("QuickJS-ng (in vwsystem.dll, sengine.exe and webclient-wv2.exe)", "_deps/quickjs_ng-src/LICENSE", None),
+    ("Microsoft Edge WebView2 SDK (in webclient-wv2.exe)", "webview2_sdk/*/LICENSE.txt", None),
+    ("The WebView2 SDK's own notices", "webview2_sdk/*/NOTICE.txt", None),
+    ("SDL 3 (in d3drm.dll)", "_deps/sdl3-src/LICENSE.txt", "sdl3"),
+    ("HIDAPI (in SDL 3)", "_deps/sdl3-src/src/hidapi/LICENSE-bsd.txt", "sdl3"),
+    ("yuv2rgb (in SDL 3)", "_deps/sdl3-src/src/video/yuv2rgb/LICENSE", "sdl3"),
+)
+NOTICES_NAME = "THIRD-PARTY-NOTICES.txt"
+
 VARIANT_SPECS: Dict[str, Dict[str, object]] = {
     "win32-classic": {
         "arch": "x86",
@@ -175,6 +187,23 @@ def build_portable_readme(variant: str, version: str) -> str:
         "  explicitly with VWORLDS_SCRIPT_ENGINE=quickjs.\n"
         "  Modern Python world-creation scripts are included in scripts\\py\\.\n"
     )
+
+
+def collect_notices(build_tree: Path, d3drm_kind: str) -> str:
+    parts = [
+        "Third-party notices for VWorlds Revival\n\n"
+        "V-Worlds itself is under license.txt. Its binaries also contain the software below,\n"
+        "each under its own license.\n"
+    ]
+    for title, pattern, only_with in THIRD_PARTY:
+        if only_with not in (None, d3drm_kind):
+            continue
+        found = sorted(build_tree.glob(pattern))
+        if not found:
+            raise FileNotFoundError(f"No license for {title}: expected {build_tree / pattern}")
+        text = found[-1].read_text(encoding="utf-8-sig", errors="replace").strip()
+        parts.append(f"{'=' * 78}\n{title}\n{'=' * 78}\n\n{text}\n")
+    return "\n".join(parts)
 
 
 def find_case_insensitive(directory: Path, filename: str) -> Optional[Path]:
@@ -342,6 +371,8 @@ def stage_release(
         if src_doc.is_file():
             shutil.copy2(src_doc, out_dir / doc_name)
 
+    (out_dir / NOTICES_NAME).write_text(collect_notices(build_dir.parent, d3drm_kind), encoding="utf-8")
+
     (out_dir / "README-PORTABLE.txt").write_text(
         build_portable_readme(variant, version), encoding="utf-8"
     )
@@ -366,9 +397,9 @@ def stage_release(
             for exe in REQUIRED_EXES:
                 if f"bin/{exe}" not in names:
                     raise RuntimeError(f"Zip verification failed: missing bin/{exe}")
-            for bat in REQUIRED_ROOT_BATS:
-                if bat not in names:
-                    raise RuntimeError(f"Zip verification failed: missing {bat}")
+            for name in (*REQUIRED_ROOT_BATS, NOTICES_NAME):
+                if name not in names:
+                    raise RuntimeError(f"Zip verification failed: missing {name}")
             if not skip_content:
                 for marker in REQUIRED_CONTENT_MARKERS:
                     if marker not in names:

@@ -110,12 +110,16 @@ jobs:
           path: release_assets
           merge-multiple: true
 
+      - name: Checksums
+        run: cd release_assets && sha256sum -- *.zip *.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           files: |
             release_assets/*.zip
             release_assets/*.exe
+            release_assets/SHA256SUMS.txt
           body: |
             ## VWorlds Revival ${{ github.ref_name }}
 

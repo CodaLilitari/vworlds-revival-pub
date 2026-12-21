@@ -154,10 +154,18 @@ Section "Uninstall"
   DeleteRegKey HKLM "${UNINST_REG_KEY}"
 
   ; Remove installed tree (preserving user worlds/ if user added custom .vwc files)
+  ; Only if the folder is really ours: others use names such as bin and scripts too.
+  IfFileExists "$INSTDIR\content\Client-WV2\shared\bridge.js" 0 +4
   RMDir /r "$INSTDIR\bin"
   RMDir /r "$INSTDIR\content"
   RMDir /r "$INSTDIR\scripts"
-  Delete "$INSTDIR\*.bat"
+  Delete "$INSTDIR\install.bat"
+  Delete "$INSTDIR\uninstall.bat"
+  Delete "$INSTDIR\launch.bat"
+  Delete "$INSTDIR\launch_multiuser.bat"
+  Delete "$INSTDIR\launch_webclient.bat"
+  Delete "$INSTDIR\launch_webclient_wv2.bat"
+  Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\license.txt"
   Delete "$INSTDIR\readme.txt"
   Delete "$INSTDIR\FORK.md"
