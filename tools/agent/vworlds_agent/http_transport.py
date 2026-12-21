@@ -9,8 +9,8 @@ Security defaults:
   - Non-loopback bind or --public-host requires a bearer token (--http-token or
     VWORLDS_HTTP_TOKEN).
   - Host and Origin headers are checked against localhost / loopback / public_host.
-  - --http-tools safe (default) exposes read-only & presence tools without local
-    filesystem authoring tools; --http-tools all exposes every tool.
+  - --http-tools safe (default) exposes read-only & presence tools; tools and arguments
+    that open or write files on this computer need --http-tools all.
 """
 from __future__ import annotations
 
@@ -31,14 +31,28 @@ DISK_WRITE_TOOLS = {
 }
 
 
+# Arguments that make an otherwise harmless tool open or write a file here.
+FILE_ARGUMENTS = {
+    "vworlds_map": {"save_to"},
+    "vworlds_connect": {"local_file", "bootstrap"},
+}
+
+
+def _without(tool, names):
+    schema = tool["inputSchema"]
+    kept = {k: v for k, v in schema["properties"].items() if k not in names}
+    return {**tool, "inputSchema": {**schema, "properties": kept}}
+
+
 def filter_tools(tools, mode: str = "safe"):
     m = str(mode).lower()
     if m == "all":
         return list(tools)
     if m == "read-only":
-        return [t for t in tools if (t.get("annotations") or {}).get("readOnlyHint")]
-    # "safe": presence + inspection tools, no direct local file authoring
-    return [t for t in tools if t["name"] not in DISK_WRITE_TOOLS]
+        kept = [t for t in tools if (t.get("annotations") or {}).get("readOnlyHint")]
+    else:   # "safe": presence + inspection
+        kept = [t for t in tools if t["name"] not in DISK_WRITE_TOOLS]
+    return [_without(t, FILE_ARGUMENTS.get(t["name"], ())) for t in kept]
 
 
 def _host_only(header_val: str) -> str:

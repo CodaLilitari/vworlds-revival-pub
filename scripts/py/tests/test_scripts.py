@@ -116,6 +116,32 @@ class TestStarlightObservatory(unittest.TestCase):
             for mp in res["maps"]:
                 self.assertTrue(os.path.isfile(mp))
 
+    def test_two_hosts_do_not_talk_forever(self) -> None:
+        said, queue, hosts = [], [], {}
+
+        class Room:
+            """Hears one host and passes it to the other, as a room would."""
+
+            def __init__(self, me, other):
+                self.me, self.other = me, other
+
+            def handle(self, request):
+                tool, args = request["params"]["name"], request["params"]["arguments"]
+                said.append((self.me, tool))
+                heard = {"vworlds_say": {"kind": "said", "text": args.get("text")},
+                         "vworlds_gesture": {"kind": "gesture", "gesture": args.get("name") or "Wave"}}.get(tool)
+                if heard and len(said) < 2000:
+                    queue.append((self.other, {"who": self.me, **heard}))
+                return {"result": {"content": [], "structuredContent": {}}}
+
+        for me, other in (("Ann", "Ben"), ("Ben", "Ann")):
+            hosts[me] = starlight_host_agent.StarlightHostAgent(Room(me, other), user=me)
+        queue.append(("Ann", {"kind": "appeared", "who": "Ben"}))
+        while queue:
+            to, event = queue.pop(0)
+            hosts[to].handle_events([event])
+        self.assertLess(len(said), 200)
+
     def test_starlight_host_agent_two_room_portal_tour(self) -> None:
         res = starlight_host_agent.run_fake_demo(verbose=False)
         actions = res["host_actions"]

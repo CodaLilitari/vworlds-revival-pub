@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -290,6 +291,27 @@ class AuthoringAndHttpTests(unittest.TestCase):
             p = srv.call("vworlds_portal", {"session": sid, "name": "NorthGate"})
             self.assertEqual(p["structuredContent"]["room"], "Terrace")
         srv.call("vworlds_leave", {"session": sid})
+
+    def test_safe_and_read_only_modes_touch_no_files(self):
+        from vworlds_agent.http_transport import filter_tools
+        with tempfile.TemporaryDirectory() as folder:
+            target = os.path.join(folder, "new", "map.png")
+            for mode in ("safe", "read-only"):
+                srv = Server("vworlds", "t", filter_tools(make_tools(Manager(force_fake=True)), mode))
+                if mode == "safe":
+                    opened = srv.call("vworlds_connect", {"world": "Gallery", "local_file": target})
+                    self.assertTrue(opened.get("isError"))
+                    self.assertFalse(srv.call("vworlds_connect", {"world": "Gallery"}).get("isError"))
+                    self.assertFalse(srv.call("vworlds_map", {}).get("isError"))
+                refused = srv.call("vworlds_map", {"save_to": target})
+                self.assertTrue(refused.get("isError"))
+                self.assertIn("save_to", refused["content"][0]["text"])
+                self.assertEqual(os.listdir(folder), [])
+            # With every tool, the caller may.
+            srv = Server("vworlds", "t", filter_tools(make_tools(Manager(force_fake=True)), "all"))
+            srv.call("vworlds_connect", {"world": "Gallery"})
+            self.assertFalse(srv.call("vworlds_map", {"save_to": target}).get("isError"))
+            self.assertTrue(os.path.isfile(target))
 
     def test_http_transport_auth_and_safe_filter(self):
         import threading

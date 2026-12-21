@@ -69,6 +69,12 @@ class Server:
             return {"content": [{"type": "text",
                                  "text": f"There is no tool named {name}."}],
                     "isError": True}
+        unknown = [k for k in arguments
+                   if k not in tool["inputSchema"].get("properties", {})]
+        if unknown:
+            return {"content": [{"type": "text",
+                                 "text": f"{name} takes no {', '.join(unknown)} here."}],
+                    "isError": True}
         missing = [k for k in tool["inputSchema"].get("required", [])
                    if k not in arguments]
         if missing:

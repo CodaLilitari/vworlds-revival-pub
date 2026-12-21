@@ -21,6 +21,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import collections
 import os
 import sys
 import tempfile
@@ -49,6 +50,11 @@ CONSTELLATIONS: list[tuple[str, str]] = [
     ("Aurora's Ribbon", "Emerald and violet friezes shimmer brightest when two travelers share the rotunda."),
     ("The Moonlit Terrace", "Open sky above slate stone clears the mind after long hours in the trenches."),
 ]
+
+# Two hosts in one room would greet, wave at and answer each other without end, so nobody gets more
+# than a few answers a minute.
+ANSWERS_EACH = 8
+ANSWERS_SECONDS = 60.0
 
 HELP_TEXT = (
     "Welcome to Starlight Observatory! Say 'tour' for a two-room portal walk, "
@@ -94,6 +100,7 @@ class StarlightHostAgent:
         self.avatar = avatar
         self.session: str | None = None
         self.greeted: set[str] = set()
+        self.answered: dict[str, collections.deque] = {}
         self.actions: list[dict] = []
         self.beacon_lit: bool = True
         self._log = on_log or (lambda msg: None)
@@ -302,12 +309,23 @@ class StarlightHostAgent:
 
         return None
 
+    def _enough_for(self, who: str) -> bool:
+        """Has this person had all the answers of this minute? Counts the one about to be given."""
+        times = self.answered.setdefault(who.lower(), collections.deque(maxlen=ANSWERS_EACH))
+        now = time.monotonic()
+        if len(times) == ANSWERS_EACH and now - times[0] < ANSWERS_SECONDS:
+            return True
+        times.append(now)
+        return False
+
     def handle_events(self, events: list[dict]) -> list[str]:
         handled: list[str] = []
         for ev in events:
             kind = ev.get("kind")
             who = ev.get("who") or ""
             if who.lower() == self.user.lower():
+                continue
+            if kind in ("appeared", "said", "whisper", "gesture") and self._enough_for(who):
                 continue
             if kind == "appeared" and who:
                 thing = ev.get("thing") or {}

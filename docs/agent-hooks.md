@@ -62,7 +62,7 @@ cd tools\agent
 python -m vworlds_agent --fake
 ```
 
-Streamable HTTP MCP mode (stateless `POST /mcp` + `GET /health`, loopback-only unless `--http-token` is set; `--http-tools safe` default excludes local disk authoring tools):
+Streamable HTTP MCP mode (stateless `POST /mcp` + `GET /health`, loopback-only unless `--http-token` is set; `--http-tools safe`, the default, leaves out every tool and argument that opens or writes a file on this computer):
 
 ```
 cd tools\agent
