@@ -37,7 +37,7 @@ HRESULT GetRegConnectionLimit(DWORD *pdwMax);
 
 #endif
 HRESULT	AddAvatarToRegistry(BSTR bstrAlias, BSTR bstrPath);
-HRESULT	RemoveAvatarFromRegistry(BSTR bstrAlias, BSTR bstrPath);
+HRESULT	RemoveAvatarFromRegistry(BSTR bstrAlias);
 HRESULT CanonDatabaseName(BSTR bstrIn, BSTR *pbstrOut);
 
 //world registration fcns.

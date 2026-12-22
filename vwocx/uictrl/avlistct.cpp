@@ -11,6 +11,7 @@
 #include "uictrl.h"
 #include "AvListCt.h"
 #include "reghelp.h"
+#include <vwtext.h>
 #include <afxtempl.h>
 
 #ifdef _DEBUG
@@ -42,11 +43,11 @@ BEGIN_DISPATCH_MAP(CAvatarListCtrl, CVWViewCtrl)
 	DISP_PROPERTY_EX(CAvatarListCtrl, "currentUser", GetCurrentUser, SetCurrentUser, VT_DISPATCH)
 	DISP_PROPERTY_EX(CAvatarListCtrl, "CostumeList", GetCostumeList, SetCostumeList, VT_VARIANT)
 	DISP_PROPERTY_EX(CAvatarListCtrl, "AvatarList", GetAvatarList, SetAvatarList, VT_VARIANT)
-	DISP_FUNCTION(CAvatarListCtrl, "CreateNewAvatar", CreateNewAvatar, VT_BOOL, VTS_BSTR VTS_BSTR)
-	DISP_FUNCTION(CAvatarListCtrl, "ConnectAvatar", ConnectAvatar, VT_BOOL, VTS_BSTR VTS_BSTR)
+	DISP_FUNCTION(CAvatarListCtrl, "CreateNewAvatar", CreateNewAvatar, VT_BOOL, VTS_WBSTR VTS_WBSTR)
+	DISP_FUNCTION(CAvatarListCtrl, "ConnectAvatar", ConnectAvatar, VT_BOOL, VTS_WBSTR VTS_WBSTR)
 	DISP_FUNCTION(CAvatarListCtrl, "DisconnectAvatar", DisconnectAvatar, VT_EMPTY, VTS_NONE)
 	DISP_FUNCTION(CAvatarListCtrl, "DeleteAvatar", DeleteAvatar, VT_BOOL, VTS_NONE)
-	DISP_FUNCTION(CAvatarListCtrl, "DeleteDeadAvatar", DeleteDeadAvatar, VT_BOOL, VTS_BSTR)
+	DISP_FUNCTION(CAvatarListCtrl, "DeleteDeadAvatar", DeleteDeadAvatar, VT_BOOL, VTS_WBSTR)
 	//}}AFX_DISPATCH_MAP
 END_DISPATCH_MAP()
 
@@ -242,7 +243,7 @@ extern CUictrlApp theApp;
 
 const long	kLenMinAvatarName	= 2;
 const long	kLenMaxAvatarName	= 24;
-const char	kstrAvatarNameIllegalChars[] = "& ";
+const WCHAR	kstrAvatarNameIllegalChars[] = L"& \\/:*?\"<>|";	// the avatar's file has its name
 
 
 //******************************************************
@@ -250,17 +251,17 @@ const char	kstrAvatarNameIllegalChars[] = "& ";
 // Returns TRUE if the name is a valid avatar name,
 // FALSE otherwise.
 
-BOOL _VerifyAvatarName(CString &strAvatarName)
+BOOL _VerifyAvatarName(LPCWSTR strAvatarName)
 {
 	BOOL	bResult = FALSE;
 
 	if (strAvatarName)
 	{
-		long	len = strlen(strAvatarName);
+		long	len = (long)wcslen(strAvatarName);
 
 		if ((len >= kLenMinAvatarName) && (len <= kLenMaxAvatarName))
 		{
-			if (strAvatarName.FindOneOf(kstrAvatarNameIllegalChars) == -1)
+			if (wcspbrk(strAvatarName, kstrAvatarNameIllegalChars) == NULL)
 			{
 				// more tests here
 				bResult = TRUE;
@@ -277,7 +278,7 @@ BOOL _VerifyAvatarName(CString &strAvatarName)
 // Attemps to create a new avatar.  Returns TRUE if
 // successful, false otherwise.
 
-BOOL CAvatarListCtrl::CreateNewAvatar(LPCTSTR strAvatarName, LPCTSTR strAvatarPassword) 
+BOOL CAvatarListCtrl::CreateNewAvatar(LPCWSTR strAvatarName, LPCWSTR strAvatarPassword) 
 {
 	ASSERT(m_pVWClient);
 	CComBSTR	bstrPswd	= strAvatarPassword;
@@ -286,7 +287,7 @@ BOOL CAvatarListCtrl::CreateNewAvatar(LPCTSTR strAvatarName, LPCTSTR strAvatarPa
 	HCURSOR		oldCursor;
 	HRESULT		hr;
 	
-	if (!_VerifyAvatarName((CString)strAvatarName))
+	if (!_VerifyAvatarName(strAvatarName))
 		return FALSE;
 
 	hr = FindAvatarInRegistry(bstrName, &bstrPath.m_str);
@@ -336,7 +337,9 @@ BOOL CAvatarListCtrl::CreateNewAvatar(LPCTSTR strAvatarName, LPCTSTR strAvatarPa
 		{
 			SAFERELEASE(pUser);
 			m_pLocalWorld->Disconnect();
-			return TRUE;
+
+			// That has saved it, unless the folder of the avatars is missing or can't be written to.
+			return SUCCEEDED(FindAvatarInRegistry(bstrName, &bstrPath.m_str));
 		}
 	}
 	SetCursor(oldCursor);
@@ -362,10 +365,9 @@ void CAvatarListCtrl::SetVWClient(LPDISPATCH newValue)
 // ConnectAvatar
 // Connects to a local world as a particular avatar...
 
-BOOL CAvatarListCtrl::ConnectAvatar(LPCTSTR newName, LPCTSTR strAvatarPassword) 
+BOOL CAvatarListCtrl::ConnectAvatar(LPCWSTR newName, LPCWSTR strAvatarPassword) 
 {
 	IThing		*pUser		= NULL;
-	CString		strNewName	= newName;
 	CComBSTR	bstrNewName	= newName;
 	CComBSTR	bstrPswd	= ""; //strAvatarPassword;
 	HRESULT		hr;
@@ -383,13 +385,8 @@ BOOL CAvatarListCtrl::ConnectAvatar(LPCTSTR newName, LPCTSTR strAvatarPassword)
 			hr = pUser->get_Name(&bstrUserName.m_str);
 			
 			SAFERELEASE(pUser);
-			if (SUCCEEDED(hr))
-			{
-				CString	strCurName = bstrUserName;
-
-				if (!strCurName.CompareNoCase(strNewName))
-					return TRUE;
-			}
+			if (SUCCEEDED(hr) && SameName(bstrUserName, bstrNewName))
+				return TRUE;
 		}
 		DisconnectAvatar();
 	}
@@ -584,7 +581,7 @@ VARIANT CAvatarListCtrl::GetAvatarList()
 	DWORD		dwStatus;
 	DWORD		dwAvCount=0;
 	CComBSTR	bstrName;
-	CList<CString, CString>		avNames;
+	CList<CStringW, LPCWSTR>	avNames;
 	
 	// First, get the avatar names
 	if (RegCreateKeyEx(HKEY_CURRENT_USER, gStrAvatarKey, 0, NULL, 
@@ -592,15 +589,15 @@ VARIANT CAvatarListCtrl::GetAvatarList()
 		== ERROR_SUCCESS)
 	{
 		LONG		lResult	= ERROR_SUCCESS;
-		char		strKeyName[64];
+		WCHAR		strKeyName[256];	// no key has a longer name
 		DWORD		dwNameLen;
 		FILETIME	ftKeyTime;
 	
 		// now, enumerate them...
 		while (lResult == ERROR_SUCCESS)
 		{
-			dwNameLen = 64;
-			lResult =  RegEnumKeyEx(keyAvatars, dwAvCount, strKeyName, &dwNameLen, NULL, NULL, NULL, &ftKeyTime);
+			dwNameLen = 256;
+			lResult =  RegEnumKeyExW(keyAvatars, dwAvCount, strKeyName, &dwNameLen, NULL, NULL, NULL, &ftKeyTime);
 			if (lResult == ERROR_SUCCESS)
 			{
 				avNames.AddTail(strKeyName);
@@ -621,7 +618,6 @@ VARIANT CAvatarListCtrl::GetAvatarList()
 	if (pAvatarList)
 	{
 		POSITION	pos;
-		CString		curName;
 		VARIANT		var;
 		
 		::VariantInit(&var);
@@ -630,8 +626,7 @@ VARIANT CAvatarListCtrl::GetAvatarList()
 		// we have an array - fill it in!
 		for (long i = 0; i < cAvatarNames; i++)
 		{
-			curName = avNames.GetNext(pos);
-			bstrName = curName;
+			bstrName = avNames.GetNext(pos);
 
 			// doesn't allocate data
 			var.vt = VT_BSTR;
@@ -688,63 +683,25 @@ void	ShowErrDialog(DWORD	dwErr)
 BOOL CAvatarListCtrl::DeleteAvatar() 
 {
 	CComBSTR	bstrAvName;
-	CComBSTR	bstrAvPath;
-	CString		tempStr;
 	IThing		*pUser = NULL;
-	HKEY		keyAvatars;
 	HRESULT		hr;
-	DWORD		dwStatus;
-	BOOL		bResult = FALSE;
 
 	ASSERT(m_pVWClient);
 
 	if (!m_bConnected)
-		goto CLEAN_UP;
+		return FALSE;
 	
 	hr = m_pLocalWorld->get_User(&pUser);
 	if (FAILED(hr) || (!pUser))
-		goto CLEAN_UP;
+		return FALSE;
 
 	hr = pUser->get_Name(&bstrAvName.m_str);
+	SAFERELEASE(pUser);
 	if (FAILED(hr))
-		goto CLEAN_UP;
+		return FALSE;
 	
 	DisconnectAvatar();
-	// 1.  Get the file name & delete it
-	hr = FindAvatarInRegistry(bstrAvName, &bstrAvPath.m_str);
-	if (FAILED(hr))
-		goto CLEAN_UP;
-
-	tempStr = bstrAvPath;
-
-	if (!DeleteFile(tempStr))
-	{
-		DWORD	dwErr = GetLastError();
-		ShowErrDialog(dwErr);
-		goto CLEAN_UP;
-	}
-
-	// 2.  Delete the key
-	if (RegCreateKeyEx(HKEY_CURRENT_USER, gStrAvatarKey, 0, NULL, 
-		REG_OPTION_NON_VOLATILE, KEY_READ, NULL, &keyAvatars, &dwStatus) == ERROR_SUCCESS)
-	{
-		// delete the appropriate sub-key
-		DWORD	dwErr;
-		
-		tempStr = bstrAvName;
-		dwErr = RegDeleteKey(keyAvatars, tempStr);
-
-		if (dwErr != ERROR_SUCCESS)
-			ShowErrDialog(dwErr);
-
-		// clean up
-		RegCloseKey(keyAvatars);
-		bResult = TRUE;
-	}
-
-CLEAN_UP:
-	SAFERELEASE(pUser);
-	return bResult;
+	return DeleteDeadAvatar(bstrAvName);
 }
 
 
@@ -753,51 +710,33 @@ CLEAN_UP:
 // Given the name of a bogus avatar, deletes it
 // from the disk and the registry
 
-BOOL CAvatarListCtrl::DeleteDeadAvatar(LPCTSTR strDeadName) 
+BOOL CAvatarListCtrl::DeleteDeadAvatar(LPCWSTR strDeadName) 
 {
-	CComBSTR	bstrAvName;
+	CComBSTR	bstrAvName = strDeadName;
 	CComBSTR	bstrAvPath;
-	CString		tempStr;
-	IThing		*pUser = NULL;
-	HKEY		keyAvatars;
 	HRESULT		hr;
-	DWORD		dwStatus;
-	BOOL		bResult = FALSE;
-
-	bstrAvName = strDeadName;
 
 	// 1.  Get the file name & delete it
 	hr = FindAvatarInRegistry(bstrAvName, &bstrAvPath.m_str);
 	if (FAILED(hr))
-		goto CLEAN_UP;
+		return FALSE;
 
-	tempStr = bstrAvPath;
-
-	if (!DeleteFile(tempStr))
+	if (!::DeleteFileW(bstrAvPath))
 	{
 		DWORD	dwErr = GetLastError();
-		ShowErrDialog(dwErr);
-		goto CLEAN_UP;
+
+		// an avatar whose file is gone already still has to go from the list
+		if (dwErr != ERROR_FILE_NOT_FOUND && dwErr != ERROR_PATH_NOT_FOUND)
+		{
+			ShowErrDialog(dwErr);
+			return FALSE;
+		}
 	}
 
 	// 2.  Delete the key
-	if (RegCreateKeyEx(HKEY_CURRENT_USER, gStrAvatarKey, 0, NULL, 
-		REG_OPTION_NON_VOLATILE, KEY_READ, NULL, &keyAvatars, &dwStatus) == ERROR_SUCCESS)
-	{
-		// delete the appropriate sub-key
-		DWORD	dwErr;
-		
-		tempStr = bstrAvName;
-		dwErr = RegDeleteKey(keyAvatars, tempStr);
+	hr = RemoveAvatarFromRegistry(bstrAvName);
+	if (FAILED(hr))
+		ShowErrDialog(hr);
 
-		if (dwErr != ERROR_SUCCESS)
-			ShowErrDialog(dwErr);
-
-		// clean up
-		RegCloseKey(keyAvatars);
-		bResult = TRUE;
-	}
-
-CLEAN_UP:
-	return bResult;
+	return TRUE;
 }

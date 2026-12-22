@@ -59,11 +59,11 @@ protected:
 	afx_msg void SetCostumeList(const VARIANT FAR& newValue);
 	afx_msg VARIANT GetAvatarList();
 	afx_msg void SetAvatarList(const VARIANT FAR& newValue);
-	afx_msg BOOL CreateNewAvatar(LPCTSTR bstrAvatarName, LPCTSTR bstrAvatarPassword);
-	afx_msg BOOL ConnectAvatar(LPCTSTR strAvatarName, LPCTSTR bstrAvatarPassword);
+	afx_msg BOOL CreateNewAvatar(LPCWSTR strAvatarName, LPCWSTR strAvatarPassword);
+	afx_msg BOOL ConnectAvatar(LPCWSTR newName, LPCWSTR strAvatarPassword);
 	afx_msg void DisconnectAvatar();
 	afx_msg BOOL DeleteAvatar();
-	afx_msg BOOL DeleteDeadAvatar(LPCTSTR strAvatarName);
+	afx_msg BOOL DeleteDeadAvatar(LPCWSTR strDeadName);
 	//}}AFX_DISPATCH
 	DECLARE_DISPATCH_MAP()
 

@@ -11,6 +11,8 @@
 #include "marshbuf.h"
 #include <io.h>
 #include <limits.h>
+#include <share.h>
+#include <stdio.h>
 #include <new>
 
 #define USE_ATOM_COMPRESSION
@@ -723,78 +725,43 @@ STDMETHODIMP CMarshallBufferObject::CopyFrom(unsigned char* pbytes, DWORD lval)
 	return S_OK;
 }
 
+// The names of these files stay wide, because they are the names of avatars, which can have any letters.
+// (CFile::Open takes names through Windows' own code page here.)
+
 STDMETHODIMP CUnMarshallBufferObject::ReadFromDisk(BSTR bstrFilename)
 {	
-	CString strFilename(bstrFilename);
+	CStringW strFilename(bstrFilename);
 	DWORD lSize = 0;
 	HRESULT hr = S_OK;
-	DWORD lReadSize;
 	unsigned char* pbuffer = NULL;
-	VARIANT_BOOL bExists;
-	CFile file;
-
-	// force lowercase
-	strFilename.MakeLower();
+	FILE *pFile = NULL;
 
 	// if it doesn't have file extension, add it
-	if (strFilename.Find(".vwc") == -1)
-		strFilename += ".vwc";
+	if (strFilename.Right(4).CompareNoCase(L".vwc") != 0)
+		strFilename += L".vwc";
 
-	bExists = (_access(strFilename, 0) == 0) ? VARIANT_TRUE : VARIANT_FALSE;
-
-	// if the file doesn't exist or overwrite is VARIANT_TRUE, create it and call OnCreateWorld
-	if (bExists == VARIANT_FALSE)
+	pFile = _wfsopen(strFilename, L"rb", _SH_DENYWR);
+	if (pFile == NULL)
 	{
-#ifdef _DEBUG
-		TRACE("CMarshallBufferObject::ReadFromDisk: file (%s) doesn't exist\n", CString(bstrFilename));
-#endif
+		TRACE("CMarshallBufferObject::ReadFromDisk: file (%ls) can't be opened\n", (LPCWSTR)strFilename);
 		hr = VWOBJECT_E_FILEREADERROR;
 		goto ERROR_ENCOUNTERED;
 	}
 
-	// file exists, open and process it
-
-	// open log file
-	if (!file.Open(	strFilename, 
-					CFile::modeCreate		|	
-					CFile::modeNoTruncate	|
-					CFile::modeReadWrite	|
-					CFile::shareExclusive	|
-					CFile::typeBinary ))
+	// read header (stop if eof)
+	if (fread(&lSize, sizeof(lSize), 1, pFile) != 1)
 	{
-#ifdef _DEBUG
-		TRACE("CMarshallBufferObject::ReadFromDisk: file (%s) doesn't exist\n", CString(bstrFilename));
-#endif
-		hr = VWOBJECT_E_FILEREADERROR;
-		goto ERROR_ENCOUNTERED;
-	}
-
-	// read header byte (stop if eof)
-	lReadSize = file.Read(&lSize, sizeof(lSize));
-	if (lReadSize == 0)
-	{
-#ifdef _DEBUG
 		TRACE("CMarshallBufferObject::ReadFromDisk: failed to read header\n");
-#endif
-		hr = VWOBJECT_E_FILEREADERROR;
-		goto ERROR_ENCOUNTERED;
-	}
-
-	if (lReadSize != sizeof(lSize))
-	{
-#ifdef _DEBUG
-		TRACE("CMarshallBufferObject::ReadFromDisk: incorrect header\n");
-#endif
 		hr = VWOBJECT_E_FILEREADERROR;
 		goto ERROR_ENCOUNTERED;
 	}
 
 	// Validate length prefix against cap and actual remaining file size
 	{
-		ULONGLONG ullFileLen = file.GetLength();
+		__int64 llFileLen = _filelengthi64(_fileno(pFile));
 		if (lSize > vwguard::kMarshBufMaxBytes ||
-		    ullFileLen < sizeof(lSize) ||
-		    (ULONGLONG)lSize > ullFileLen - sizeof(lSize))
+		    llFileLen < (__int64)sizeof(lSize) ||
+		    (__int64)lSize > llFileLen - (__int64)sizeof(lSize))
 		{
 			hr = VWOBJECT_E_FILEREADERROR;
 			goto ERROR_ENCOUNTERED;
@@ -816,12 +783,9 @@ STDMETHODIMP CUnMarshallBufferObject::ReadFromDisk(BSTR bstrFilename)
 	}
 
 	// read
-	lReadSize = file.Read(pbuffer, lSize);
-	if (lReadSize != lSize)
+	if (fread(pbuffer, lSize, 1, pFile) != 1)
 	{	
-#ifdef _DEBUG
 		TRACE("CMarshallBufferObject::ReadFromDisk: failed to read data\n");
-#endif
 		hr = VWOBJECT_E_FILEREADERROR;
 		goto ERROR_ENCOUNTERED;
 	}
@@ -832,6 +796,8 @@ STDMETHODIMP CUnMarshallBufferObject::ReadFromDisk(BSTR bstrFilename)
 ERROR_ENCOUNTERED:
 	if (pbuffer)
 		delete [] pbuffer;
+	if (pFile)
+		fclose(pFile);
 
 	return hr;
 }
@@ -839,43 +805,17 @@ ERROR_ENCOUNTERED:
 STDMETHODIMP CMarshallBufferObject::WriteToDisk(BSTR bstrFilename)
 {
 	HRESULT hr = S_OK;
-	CString strFilename(bstrFilename);
-	CString strBackup = strFilename + ".bak";
-	VARIANT_BOOL bExists = (_access(strBackup, 0) == 0) ? VARIANT_TRUE : VARIANT_FALSE;
+	CStringW strFilename(bstrFilename);
+	CStringW strBackup = strFilename + L".bak";
 	DWORD lSize = 0;
 	unsigned char* pbuffer = NULL;
-	CFile file;
+	FILE *pFile = NULL;
 
-	// kill off backup if it exists
-	if (bExists == VARIANT_TRUE)
-	{
-		TRY
-		{
-			CFile::Remove( strBackup );
-		}
-		CATCH( CFileException, e )
-		{
-			// no-op
-		}
-		END_CATCH
-	}
+	// rename current file to backup (there is none for a new avatar)
+	::MoveFileExW(strFilename, strBackup, MOVEFILE_REPLACE_EXISTING);
 
-	// rename current db to backup
-	TRY
-	{
-		CFile::Rename( strFilename, strBackup );
-	}
-	CATCH( CFileException, e )
-	{
-	}
-	END_CATCH
-
-	// create log file
-	if (!file.Open(	strFilename, 
-					CFile::modeCreate		|	
-					CFile::modeReadWrite	|
-					CFile::shareExclusive	|
-					CFile::typeBinary ))
+	pFile = _wfsopen(strFilename, L"wb", _SH_DENYRW);
+	if (pFile == NULL)
 	{
 		hr = VWOBJECT_E_FILEEXCEPTION;
 		goto ERROR_ENCOUNTERED;
@@ -907,13 +847,15 @@ STDMETHODIMP CMarshallBufferObject::WriteToDisk(BSTR bstrFilename)
 	}
 
 	// write out the length of the buffer and the buffer itself
-	file.Write(&lSize, sizeof(lSize));
-	if (lSize > 0)
-		file.Write(pbuffer, lSize);
+	if (fwrite(&lSize, sizeof(lSize), 1, pFile) != 1 ||
+		(lSize > 0 && fwrite(pbuffer, lSize, 1, pFile) != 1))
+		hr = VWOBJECT_E_FILEEXCEPTION;
 
 ERROR_ENCOUNTERED:
 	if (pbuffer)
 		delete [] pbuffer;
+	if (pFile && fclose(pFile) != 0 && SUCCEEDED(hr))
+		hr = VWOBJECT_E_FILEEXCEPTION;
 
 	return hr;
 }

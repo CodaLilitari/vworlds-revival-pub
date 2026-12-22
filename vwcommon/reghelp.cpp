@@ -72,15 +72,29 @@ const CString	kstrDefaultDSPage = "client\\html\\dservice.htm";
 
 
 //******************************************************
+// AvatarKey
+// The registry key of an avatar. Names and paths of avatars stay wide here, because they can have any letters.
+// An empty name, or one with a backslash in it, would lead to some other key.
+
+static BOOL AvatarKey(BSTR bstrAlias, CStringW &strKey)
+{
+	if (::SysStringLen(bstrAlias) == 0 || wcschr(bstrAlias, L'\\') != NULL)
+		return FALSE;
+
+	strKey = CStringW(gStrAvatarKey) + L"\\" + bstrAlias;
+	return TRUE;
+}
+
+
+//******************************************************
 // FindAvatarInRegistry
 // Given a BSTR of an avatar alias, returns the path
 
 HRESULT	FindAvatarInRegistry(BSTR bstrAvatarAlias, BSTR *pbstrPath)
 {
-	HRESULT	hr			= E_FAIL;
-	CString	strAlias	= bstrAvatarAlias;
-	HKEY	keyAvatars;
-	DWORD	dwStatus;
+	CStringW	strKey;
+	WCHAR		strPath[1024];
+	DWORD		cbPath = sizeof(strPath);
 
 	ASSERT(pbstrPath);
 	if (pbstrPath == NULL)
@@ -88,51 +102,12 @@ HRESULT	FindAvatarInRegistry(BSTR bstrAvatarAlias, BSTR *pbstrPath)
 
 	*pbstrPath = NULL;
 
-	// Open the AVATAR key
-	if (RegCreateKeyEx(HKEY_CURRENT_USER, gStrAvatarKey, 0, NULL, 
-		REG_OPTION_NON_VOLATILE, KEY_READ, NULL, &keyAvatars, &dwStatus) == ERROR_SUCCESS)
-	{
-		LONG		lResult	= ERROR_SUCCESS;
-		char		strKeyName[64];
-		DWORD		dwAvCount = 0;
-		DWORD		dwNameLen;
-		FILETIME	ftKeyTime;
+	if (!AvatarKey(bstrAvatarAlias, strKey) ||
+		RegGetValueW(HKEY_CURRENT_USER, strKey, NULL, RRF_RT_REG_SZ, NULL, strPath, &cbPath) != ERROR_SUCCESS)
+		return E_FAIL;
 
-		// now, enumerate them...
-		do
-		{
-			dwNameLen = 64;
-			lResult =  RegEnumKeyEx(keyAvatars, dwAvCount, strKeyName, &dwNameLen, 
-				NULL, NULL, NULL, &ftKeyTime);
-			
-			if (lResult == ERROR_SUCCESS)
-			{
-				dwAvCount++;
-				
-				if (!CString(strKeyName).CompareNoCase(strAlias))
-				{
-					char	strPath[256];
-					long	lPathLen = 255;
-
-					// fetch the value of that key
-					lResult = RegQueryValue(keyAvatars, strKeyName, strPath, &lPathLen); 
-					
-					if (lResult == ERROR_SUCCESS)
-					{
-						*pbstrPath = CComBSTR(strPath).Copy();
-						hr = S_OK;
-						break;
-					}
-				}
-			}
-		}
-		while (lResult == ERROR_SUCCESS);
-
-		// clean up
-		RegCloseKey(keyAvatars);
-	}
-
-	return hr;
+	*pbstrPath = ::SysAllocString(strPath);
+	return S_OK;
 }
 
 
@@ -620,29 +595,28 @@ ERROR_ENCOUNTERED:
 
 HRESULT	AddAvatarToRegistry(BSTR bstrAlias, BSTR bstrPath)
 {
-	HRESULT	hr			= E_FAIL;
-	CString	strAlias	= bstrAlias;
-	CString	strPath		= bstrPath;
-	HKEY	keyAvatars;
-	DWORD	dwStatus;
+	CStringW	strKey;
 
-	// Open the AVATAR key
-	if (RegCreateKeyEx(HKEY_CURRENT_USER, gStrAvatarKey, 0, NULL, 
-		REG_OPTION_NON_VOLATILE, KEY_READ, NULL, &keyAvatars, &dwStatus) == ERROR_SUCCESS)
-	{
-		LONG	lResult;
+	if (bstrPath == NULL || !AvatarKey(bstrAlias, strKey) ||
+		RegSetKeyValueW(HKEY_CURRENT_USER, strKey, NULL, REG_SZ, bstrPath,
+			::SysStringByteLen(bstrPath) + sizeof(WCHAR)) != ERROR_SUCCESS)
+		return E_FAIL;
 
-		// we have the key - add the value...
-		lResult = RegSetValue(keyAvatars, strAlias, REG_SZ, strPath, strPath.GetLength()+1);
-		
-		if (lResult == ERROR_SUCCESS)
-			hr = S_OK;
+	return S_OK;
+}
 
-		// clean up
-		RegCloseKey(keyAvatars);
-	}
+//******************************************************
+// RemoveAvatarFromRegistry
+// Removes the specified avatar from the registry, but not its file
 
-	return hr;
+HRESULT	RemoveAvatarFromRegistry(BSTR bstrAlias)
+{
+	CStringW	strKey;
+
+	if (!AvatarKey(bstrAlias, strKey))
+		return E_INVALIDARG;
+
+	return HRESULT_FROM_WIN32(RegDeleteKeyW(HKEY_CURRENT_USER, strKey));
 }
 
 HRESULT CanonDatabaseName(BSTR bstrIn, BSTR *pbstrOut)

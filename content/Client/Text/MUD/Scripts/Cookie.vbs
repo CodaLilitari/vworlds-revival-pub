@@ -37,7 +37,7 @@ Function LoadPrefs
 				Case "sblnShowSysMsgs"
 					sblnShowSysMsgs = CBool(arrCookie(1))
 				Case "sstrUser"
-					sstrUser = CStr(Trim(arrCookie(1)))
+					sstrUser = Unescape(Trim(arrCookie(1)))	'a cookie can't hold every letter
 				Case Else
 				End Select
 			End If

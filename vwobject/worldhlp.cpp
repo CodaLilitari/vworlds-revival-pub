@@ -6648,15 +6648,26 @@ HRESULT CWorldObject::SaveRoamingProfile(IThing *pUser)
 
 
 	hr = FindAvatarInRegistry(bstrName, &bstrPath.m_str);
+	if (SUCCEEDED(hr))
+		hr = pProfile->WriteToDisk(bstrPath);
+
+	// It is a new avatar, or it can't be saved any more where it was, because V-Worlds has moved or only
+	// administrators may write there.
 	if (FAILED(hr))
 	{
-		hr = FindAvatarPath(&bstrPath.m_str);
+		// the name becomes the name of a file
+		if (bstrName.Length() == 0 || wcspbrk(bstrName, L"\\/:*?\"<>|") != NULL)
+		{
+			hr = E_INVALIDARG;
+			goto ERROR_ENCOUNTERED;
+		}
+
+		hr = FindAvatarPath(&bstrFinalPath.m_str);
 		if (FAILED(hr))
 			goto ERROR_ENCOUNTERED;
 		
-		bstrFinalPath = bstrPath;
 		bstrFinalPath += bstrName;
-		bstrFinalPath += ".vwc";
+		bstrFinalPath += L".vwc";
 
 		hr = pProfile->WriteToDisk(bstrFinalPath);
 		if (FAILED(hr))
@@ -6665,12 +6676,6 @@ HRESULT CWorldObject::SaveRoamingProfile(IThing *pUser)
 		hr = AddAvatarToRegistry(bstrName, bstrFinalPath);
 		if (FAILED(hr))
 			goto ERROR_ENCOUNTERED;		
-	}
-	else
-	{
-		hr = pProfile->WriteToDisk(bstrPath);
-		if (FAILED(hr))
-			goto ERROR_ENCOUNTERED;
 	}
 
 ERROR_ENCOUNTERED:

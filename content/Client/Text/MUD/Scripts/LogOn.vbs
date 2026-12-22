@@ -229,7 +229,7 @@ Sub btnLogon_onclick
 		lstAvatars.focus
 	Else
 		sobjTop.sstrUser = lstAvatars.value
-		document.cookie = "sstrUser=" & lstAvatars.value & ";path=/;expires=Fri, 1 Jan 2038 00:00:00 GMT"
+		document.cookie = "sstrUser=" & Escape(lstAvatars.value) & ";path=/;expires=Fri, 1 Jan 2038 00:00:00 GMT"
 		'set return value indicating user didn't cancel dialog
 		window.returnValue = strWorldURL
 		window.close
@@ -271,7 +271,7 @@ Sub btnLogonNew_onclick
 		txtNewWorld.Focus
 	Else
 		sobjTop.sstrUser = lstAvatars.value
-		document.cookie = "sstrUser=" & lstAvatars.value & ";path=/;expires=Fri, 1 Jan 2038 00:00:00 GMT"
+		document.cookie = "sstrUser=" & Escape(lstAvatars.value) & ";path=/;expires=Fri, 1 Jan 2038 00:00:00 GMT"
 		'set return value indicating user didn't cancel dialog
 		window.returnValue = strWorldURL
 		window.close
