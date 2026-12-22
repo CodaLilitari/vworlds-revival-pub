@@ -79,7 +79,7 @@ class MockContents:
     def Count(self) -> int:
         return len(self._items)
 
-    def Thing(self, idx: int) -> "MockThing":
+    def Property(self, idx: int) -> "MockThing":
         return self._items[idx]
 
 

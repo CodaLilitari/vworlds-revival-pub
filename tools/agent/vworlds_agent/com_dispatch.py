@@ -3,12 +3,15 @@
 Supports both 64-bit (x64-sdl3) and 32-bit (win32-classic / win32-sdl3) Python
 interpreters on Windows without requiring pywin32 or comtypes. Mirrors the late-
 bound automation calls used across V-Worlds scripts (CreateObject, dynamic
-property get/put/putref, indexed getters, and method invocation).
+property get/put/putref, indexed getters, and method invocation), and hears
+what a client reports (ClientSite), which pywin32 can't: that isn't a
+dispinterface.
 """
 from __future__ import annotations
 
 import ctypes
 import sys
+import traceback
 from ctypes import POINTER, Structure, Union, byref, c_double, c_float, c_int16
 from ctypes import c_int32, c_int64, c_long, c_uint, c_ulong, c_ushort, c_void_p
 from ctypes import c_wchar_p
@@ -56,6 +59,7 @@ DISP_E_UNKNOWNNAME = -2147352570      # 0x80020006
 DISP_E_EXCEPTION = -2147352567        # 0x80020009
 DISP_E_BADPARAMCOUNT = -2147352562    # 0x8002000E
 DISP_E_PARAMNOTOPTIONAL = -2147352561 # 0x8002000F
+E_NOINTERFACE = -2147467262           # 0x80004002
 REGDB_E_CLASSNOTREG = -2147221164     # 0x80040154
 RPC_E_CHANGED_MODE = -2147417850      # 0x80010106
 
@@ -86,6 +90,18 @@ IID_NULL = GUID(0, 0, 0, (ctypes.c_ubyte * 8)(0, 0, 0, 0, 0, 0, 0, 0))
 IID_IDispatch = GUID(
     0x00020400, 0x0000, 0x0000,
     (ctypes.c_ubyte * 8)(0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46),
+)
+IID_IUnknown = GUID(
+    0x00000000, 0x0000, 0x0000,
+    (ctypes.c_ubyte * 8)(0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46),
+)
+IID_IConnectionPointContainer = GUID(
+    0xB196B284, 0xBAB4, 0x101A,
+    (ctypes.c_ubyte * 8)(0xB6, 0x9C, 0x00, 0xAA, 0x00, 0x34, 0x1D, 0x07),
+)
+IID_IVWClientSite = GUID(             # vwcommon/vwclient.idl
+    0x590D9822, 0xA417, 0x11CF,
+    (ctypes.c_ubyte * 8)(0x9B, 0xF0, 0x00, 0x80, 0xC7, 0xA5, 0x6A, 0x8A),
 )
 
 
@@ -178,6 +194,11 @@ if IS_WINDOWS:
         c_long, c_void_p, c_long, POINTER(GUID), c_ulong, c_ushort,
         POINTER(DISPPARAMS), POINTER(VARIANT), POINTER(EXCEPINFO), POINTER(c_uint)
     )
+
+    # IConnectionPointContainer::FindConnectionPoint, IConnectionPoint::Advise and Unadvise
+    _FIND_POINT_FN = _WINFUNCTYPE(c_long, c_void_p, POINTER(GUID), POINTER(c_void_p))
+    _ADVISE_FN = _WINFUNCTYPE(c_long, c_void_p, c_void_p, POINTER(c_ulong))
+    _UNADVISE_FN = _WINFUNCTYPE(c_long, c_void_p, c_ulong)
 
     class _MSG(Structure):
         _fields_ = [
@@ -456,6 +477,100 @@ class DispatchObject:
     def _call_method(self, name: str, *args):
         dispid = self._get_dispid(name)
         return self._invoke(dispid, DISPATCH_METHOD | DISPATCH_PROPERTYGET, args, member_name=name)
+
+
+# A VARIANT that is passed by value: 64-bit callers pass the address of a copy, 32-bit callers push its 16 bytes.
+_VARIANT_BY_VALUE = [POINTER(VARIANT)] if ctypes.sizeof(c_void_p) == 8 else [c_ulong] * 4
+
+
+def _by_value(raw) -> VARIANT:
+    return raw[0].contents if len(raw) == 1 else VARIANT.from_buffer_copy((c_ulong * 4)(*raw))
+
+
+def _borrowed(ptr):
+    """The object behind an interface pointer that belongs to the caller (every V-Worlds interface is dual)."""
+    return DispatchObject(ptr, own_ref=False) if ptr else None
+
+
+class ClientSite:
+    """Hears what a V-Worlds client reports (IVWClientSite in vwcommon/vwclient.idl).
+
+    handler(event, *arguments) gets each call, with objects as DispatchObject and strings as str. Calls come on the
+    client's own thread, while it is being used or messages are pumped.
+    """
+
+    # The interface's methods in the order of its vtable, after IUnknown's: name, number of objects, strings, longs,
+    # and whether a VARIANT comes last.
+    METHODS = (
+        ("OnConnect", 1, 0, 0, False),
+        ("OnDisconnect", 1, 0, 0, False),
+        ("OnUserConnect", 1, 0, 0, False),
+        ("OnUserDisconnect", 1, 0, 0, False),
+        ("OnUserReconnect", 3, 0, 0, False),
+        ("OnTrace", 0, 1, 0, False),
+        ("OnReport", 0, 1, 1, False),
+        ("OnUIEvent", 1, 1, 0, True),
+    )
+
+    def __init__(self, client: DispatchObject, handler):
+        self._handler = handler
+        self._point = 0
+        self._cookie = c_ulong(0)
+        self._entries = [
+            _WINFUNCTYPE(c_long, c_void_p, POINTER(GUID), POINTER(c_void_p))(self._query),
+            _WINFUNCTYPE(c_ulong, c_void_p)(lambda _this: 2),     # Python keeps this object, not COM
+            _WINFUNCTYPE(c_ulong, c_void_p)(lambda _this: 1),
+        ] + [self._entry(*method) for method in self.METHODS]
+        self._vtable = (c_void_p * len(self._entries))(
+            *(ctypes.cast(entry, c_void_p).value for entry in self._entries))
+        self._this = c_void_p(ctypes.addressof(self._vtable))
+
+        container, point = c_void_p(0), c_void_p(0)
+        hr = _QI_FN(_vtable_entry(client._ptr, 0))(
+            client._ptr, byref(IID_IConnectionPointContainer), byref(container))
+        if hr < 0:
+            raise ComDispatchError(f"the client reports no events ({_fmt_hr(hr)})", hr)
+        try:
+            hr = _FIND_POINT_FN(_vtable_entry(container.value, 4))(
+                container.value, byref(IID_IVWClientSite), byref(point))
+        finally:
+            _RELEASE_FN(_vtable_entry(container.value, 2))(container.value)
+        if hr < 0:
+            raise ComDispatchError(f"the client has no IVWClientSite events ({_fmt_hr(hr)})", hr)
+        self._point = point.value
+        hr = _ADVISE_FN(_vtable_entry(self._point, 5))(
+            self._point, ctypes.addressof(self._this), byref(self._cookie))
+        if hr < 0:
+            self.close()
+            raise ComDispatchError(f"Advise failed ({_fmt_hr(hr)})", hr)
+
+    def close(self) -> None:
+        point, self._point = self._point, 0
+        if point:
+            if self._cookie.value:
+                _UNADVISE_FN(_vtable_entry(point, 6))(point, self._cookie)
+            _RELEASE_FN(_vtable_entry(point, 2))(point)
+
+    def _query(self, this, iid, out) -> int:
+        ours = bytes(iid.contents) in (bytes(IID_IUnknown), bytes(IID_IVWClientSite))
+        out[0] = this if ours else None
+        return 0 if ours else E_NOINTERFACE
+
+    def _entry(self, name, objects, strings, longs, variant):
+        def call(_this, *raw):
+            try:
+                args = [_borrowed(p) for p in raw[:objects]]
+                args += [_bstr_to_str(p) for p in raw[objects:objects + strings]]
+                args += raw[objects + strings:objects + strings + longs]
+                if variant:
+                    args.append(_variant_to_py(_by_value(raw[objects + strings + longs:])))
+                self._handler(name, *args)
+            except Exception:
+                traceback.print_exc()
+            return 0
+
+        types = [c_void_p] * (objects + strings) + [c_long] * longs + (_VARIANT_BY_VALUE if variant else [])
+        return _WINFUNCTYPE(c_long, c_void_p, *types)(call)
 
 
 def dispatch(prog_id: str) -> DispatchObject:

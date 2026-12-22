@@ -25,7 +25,7 @@ class TestCreateWorld(unittest.TestCase):
         self.assertEqual(world.Global.DefaultSpriteFile, "default.spr")
         self.assertIsNotNone(world.Global.DefaultRoom)
         self.assertEqual(world.Global.DefaultRoom.Name, "MainRoom")
-        names = [world.Global.DefaultRoom.Contents.Thing(i).Name for i in range(world.Global.DefaultRoom.Contents.Count)]
+        names = [world.Global.DefaultRoom.Contents.Property(i).Name for i in range(world.Global.DefaultRoom.Contents.Count)]
         self.assertEqual(names, ["TestCube", "VendingMachine"])
         self.assertIsNotNone(world.Global.DefaultRoom.BoundaryList)
         self.assertEqual(world.Global.DefaultRoom.BoundaryList.Count, 1)

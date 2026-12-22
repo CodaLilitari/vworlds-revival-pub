@@ -62,7 +62,7 @@ def run_smoke(
     print(f"OK login as {avatar.Name} in room {avatar.Container.Name}")
 
     listing = avatar.Container.Contents
-    names = " ".join(listing.Thing(i).Name for i in range(listing.Count))
+    names = " ".join(listing.Property(i).Name for i in range(listing.Count))     # Thing(i) is restricted
     print(f"OK look: room contents ({listing.Count}): {names}")
 
     avatar.Say("agent smoke: hello")
@@ -105,6 +105,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("args", nargs="*", help="Mode-specific positional args")
     parser.add_argument("--dry-run", action="store_true", help="Run against the in-memory mock COM client")
     ns = parser.parse_args(argv)
+    sys.stdout.reconfigure(errors="backslashreplace")       # names can be in any alphabet, a pipe's code page isn't
 
     server: Optional[str] = None
     world_target: Optional[str] = None

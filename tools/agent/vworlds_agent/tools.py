@@ -4,13 +4,16 @@ Sessions live in this process: the session argument is optional while exactly
 one live session exists, a second walk on a walking session is refused, and a
 left session stays as a tombstone that says to connect again. Backend choice:
 fake=true per connect, VWORLDS_AGENT_FAKE=1, or the server's --fake flag;
-otherwise the real Windows COM backend (64-bit or 32-bit, pywin32 or ctypes).
+otherwise the real Windows COM backend (64-bit or 32-bit).
 """
 import base64
 import json
 import os
+import queue
 import threading
+import time
 import uuid
+from concurrent.futures import Future
 
 from . import spritegen, worldbuilder, xmesh
 from .server import ToolError
@@ -34,9 +37,45 @@ def _result(text, data=None, images=None):
     return out
 
 
-class _Move:
-    def __init__(self):
-        self.lock = threading.Lock()
+class _Live:
+    """A session and the thread that it lives on.
+
+    A COM client belongs to the thread that made it, and it only hears its world while that thread takes its
+    messages. So every call is made there, whichever thread the request came on, and it goes on listening in between.
+    """
+
+    def __init__(self, make_backend):
+        self.walking = threading.Lock()
+        self.session = None
+        self._calls = queue.Queue()
+        threading.Thread(target=self._run, daemon=True).start()
+        self.session = self.run(lambda: Session(make_backend()))
+
+    def _run(self):
+        while True:
+            try:
+                call = self._calls.get(timeout=0.05)
+            except queue.Empty:
+                if self.session is not None and self.session.connected:
+                    self.session.backend.pump()
+                continue
+            if call is None:
+                return
+            fn, answer = call
+            try:
+                answer.set_result(fn())
+            except BaseException as error:
+                answer.set_exception(error)
+
+    def run(self, fn):
+        answer = Future()
+        self._calls.put((fn, answer))
+        return answer.result()
+
+    def close(self):
+        if self.session is not None:
+            self.run(self.session.close)
+        self._calls.put(None)
 
 
 class Manager:
@@ -44,7 +83,7 @@ class Manager:
         self.force_fake = force_fake or \
             os.environ.get("VWORLDS_AGENT_FAKE") == "1"
         self.fake_state = fake_state      # shared by every fake session
-        self.sessions = {}                # id -> (Session, _Move)
+        self.sessions = {}                # id -> _Live
         self.lock = threading.Lock()
 
     def connect(self, fake=None, **kwargs):
@@ -54,15 +93,18 @@ class Manager:
             if self.fake_state is None:
                 self.fake_state = FakeWorldState(
                     name=kwargs.get("world") or "FakeWorld")
-            backend = FakeBackend(self.fake_state)
+            live = _Live(lambda: FakeBackend(self.fake_state))
         else:
             from .combackend import ComBackend
-            backend = ComBackend()
-        session = Session(backend)
-        status = session.connect(**kwargs)
+            live = _Live(ComBackend)
+        try:
+            status = live.run(lambda: live.session.connect(**kwargs))
+        except Exception:
+            live.close()
+            raise
         ident = uuid.uuid4().hex[:12]
         with self.lock:
-            self.sessions[ident] = (session, _Move())
+            self.sessions[ident] = live
         return ident, status
 
     def get(self, session_id=None):
@@ -73,11 +115,11 @@ class Manager:
                     raise ToolError(
                         f"no session {session_id}; live: "
                         f"{sorted(self.sessions) or 'none'}")
-                return session_id, found[0], found[1]
+                return found
             live = [(k, v) for k, v in self.sessions.items()
-                    if v[0].connected]
+                    if v.session.connected]
             if len(live) == 1:
-                return live[0][0], live[0][1][0], live[0][1][1]
+                return live[0][1]
             if not live:
                 raise ToolError("no live session: vworlds_connect first")
             raise ToolError("several sessions; say which: "
@@ -85,14 +127,14 @@ class Manager:
 
     def close_all(self):
         with self.lock:
-            sessions = [s for s, _ in self.sessions.values()]
+            sessions = list(self.sessions.values())
             self.sessions.clear()
-        for session in sessions:
-            session.close()
+        for live in sessions:
+            live.close()
 
     def count(self):
         with self.lock:
-            return sum(1 for s, _ in self.sessions.values() if s.connected)
+            return sum(1 for live in self.sessions.values() if live.session.connected)
 
 
 MANAGER = Manager()
@@ -145,15 +187,14 @@ def _connect(manager, world=None, user="agent", password="", server=None,
 
 
 def _one(manager, session, fn, move=False):
-    _, sess, mover = manager.get(session)
-    if move:
-        if not mover.lock.acquire(blocking=False):
-            raise ToolError("that session is already walking")
-        try:
-            return _guard(lambda: fn(sess))
-        finally:
-            mover.lock.release()
-    return _guard(lambda: fn(sess))
+    live = manager.get(session)
+    if move and not live.walking.acquire(blocking=False):
+        raise ToolError("that session is already walking")
+    try:
+        return _guard(lambda: live.run(lambda: fn(live.session)))
+    finally:
+        if move:
+            live.walking.release()
 
 
 def make_tools(manager=MANAGER):
@@ -187,9 +228,14 @@ def make_tools(manager=MANAGER):
                        meta, images=[png])
 
     def wait(session=None, seconds=10):
-        seconds = min(max(float(seconds), 0.0), 30.0)
-        events = _one(manager, session, lambda s: s.wait(seconds))
-        return _result(f"{len(events)} event(s).", {"events": events})
+        # In short looks, so that the session can do something else meanwhile.
+        deadline = time.monotonic() + min(max(float(seconds), 0.0), 30.0)
+        while True:
+            events = _one(manager, session, lambda s: s.wait(0))
+            left = deadline - time.monotonic()
+            if events or left <= 0:
+                return _result(f"{len(events)} event(s).", {"events": events})
+            time.sleep(min(0.2, left))
 
     def leave(session=None):
         data = _one(manager, session, lambda s: s.leave())
@@ -262,9 +308,8 @@ def make_tools(manager=MANAGER):
               "Connect(server/world), then World.Connect(user). "
               "fake=true (or --fake) uses the in-memory dry-run world. "
               "Real worlds support both 64-bit (x64-sdl3) and 32-bit "
-              "(win32-classic/win32-sdl3) Windows builds using pywin32 or "
-              "stdlib ctypes. Pass bootstrap=true when creating a brand-new "
-              "ConnectLocal world.",
+              "(win32-classic/win32-sdl3) Windows builds. Pass "
+              "bootstrap=true when creating a brand-new ConnectLocal world.",
               {"world": STR, "user": STR, "password": STR,
                "server": STR, "local_file": STR, "avatar": STR,
                "fake": BOOL, "bootstrap": BOOL},
@@ -300,7 +345,8 @@ def make_tools(manager=MANAGER):
                   _one(manager, session, lambda s: s.whisper(who, text))),
               required=("who", "text"), idempotent=False),
         _tool("vworlds_emote", "Emote",
-              "Avatar Emote(text).",
+              "What your avatar does, in your own words, after its name: "
+              "'waves 👋'. Avatar SayGesture(text).",
               {**S, "text": STR},
               lambda session=None, text="": _result(
                   "Emoted.", _one(manager, session, lambda s: s.emote(text))),
@@ -374,8 +420,10 @@ def make_tools(manager=MANAGER):
                   lambda s: s.invoke(thing, method, args))),
               required=("method",), idempotent=False),
         _tool("vworlds_wait", "Wait for events",
-              "Block up to seconds (0-30) for arrived/left/said/moved "
-              "events; quiet is an empty list, not an error.",
+              "Block up to seconds (0-30) for events: said, whisper, action "
+              "(an emote), shouted, thought, appeared, left, moved, report "
+              "(what a script prints), error. Quiet is an empty list, not an "
+              "error.",
               {**S, "seconds": NUM}, wait,
               read_only=True, idempotent=False),
         _tool("vworlds_make_xmesh", "Generate DX6 .x 3D mesh and BMP texture",

@@ -513,6 +513,7 @@ def main(argv=None) -> int:
     ap.add_argument("--avatar", default="vespera.spr", help="Sprite avatar filename (default: vespera.spr).")
     ap.add_argument("--wait-seconds", type=float, default=1.0, help="Event poll interval in seconds.")
     args = ap.parse_args(argv)
+    sys.stdout.reconfigure(errors="backslashreplace")   # people talk in any alphabet, a pipe's code page isn't that wide
 
     if args.demo:
         res = run_fake_demo(verbose=True)

@@ -117,6 +117,15 @@ def selftest():
     return 0
 
 
+def protocol_stdout():
+    """Keeps stdout for the protocol: whatever else prints in this process, such as the V-Worlds engine or a script
+    of the world, goes to stderr from now on."""
+    sys.stdout.flush()
+    out = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)
+    return out
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m vworlds_agent")
     parser.add_argument("--fake", action="store_true",
@@ -154,7 +163,7 @@ def main(argv=None):
             finally:
                 httpd.server_close()
         else:
-            Server("vworlds", __version__, tools, INSTRUCTIONS).serve()
+            Server("vworlds", __version__, tools, INSTRUCTIONS).serve(stdout=protocol_stdout())
     finally:
         manager.close_all()
     return 0

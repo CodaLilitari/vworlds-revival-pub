@@ -3,7 +3,7 @@
 FakeWorldState holds Things the way the real object model does: containers with
 Contents, named properties (Position/Direction are IVector-shaped [x, y, z]
 lists), room Boundaries, and the exemplar verbs the bridge calls
-(Say/Whisper/Emote/DoNamedGesture/MoveInto/Teleport/Transport) plus authoring
+(Say/Whisper/SayGesture/DoNamedGesture/MoveInto/Teleport/Transport) plus authoring
 methods (create_room/create_thing/create_portal/link_portal/save_world).
 """
 import itertools
@@ -130,6 +130,9 @@ class FakeBackend:
         self.state.default_sprite = str(sprite_file)
 
     def pump(self):
+        pass
+
+    def settle(self):
         pass
 
     def poll_events(self):
@@ -293,7 +296,7 @@ class FakeBackend:
         if method == "Whisper":
             self.state.tell(self, "whisper", args[0], target=args[1])
             return None
-        if method == "Emote":
+        if method == "SayGesture":
             self.state.tell(self, "action", args[0])
             return None
         if method == "DoNamedGesture":

@@ -12,7 +12,8 @@ Verb mapping (see docs/agent-hooks.md for the inspected sources):
            -> IWorld.Connect(user, password) -> Synchronize (best effort)
   say      avatar InvokeMethod("Say", text)        [IThingExemplar::Say]
   whisper  avatar InvokeMethod("Whisper", text, targetThing)
-  emote    InvokeMethod("Emote", name); gesture -> DoNamedGesture
+  emote    avatar InvokeMethod("SayGesture", text)    (Emote takes the name of
+           a gesture before the text); gesture -> DoNamedGesture
            (never IAvatarExemplar::Gesture, which is not implemented)
   walk     stepped Position IVector writes; NO renderer collision
   go_to    avatar InvokeMethod("Teleport", room) for rooms
@@ -88,7 +89,7 @@ class Session:
             now = {}
             for thing in self.backend.contents(room):
                 info = self.backend.thing_info(thing)
-                if info and info.get("name") != self.user_name:
+                if info and info.get("name") != self.user_name and info.get("connected", True):
                     now[info["id"]] = info
         except AgentError:
             return
@@ -197,7 +198,7 @@ class Session:
         if room is not None:
             for thing in self.backend.contents(room):
                 info = self.backend.thing_info(thing)
-                if not info or info.get("name") == self.user_name:
+                if not info or info.get("name") == self.user_name or not info.get("connected", True):
                     continue
                 pos = info.get("position")
                 if pos:
@@ -233,7 +234,7 @@ class Session:
 
     def emote(self, text):
         self._require()
-        self.backend.invoke(self.backend.user(), "Emote", str(text))
+        self.backend.invoke(self.backend.user(), "SayGesture", str(text))
         self._emit("action", who=self.user_name, text=str(text))
         return {"emoted": str(text)}
 
@@ -300,6 +301,7 @@ class Session:
         info = self.backend.thing_info(target) or {}
         if info.get("is_room"):
             self.backend.invoke(self.backend.user(), "Teleport", target)
+            self.backend.settle()
             self._known = {}
             self._poll()
             return {**self.status(), "via": "Teleport"}
@@ -325,6 +327,7 @@ class Session:
         portal = self._resolve(name)
         before = self.status().get("room")
         self.backend.invoke(portal, "Transport", self.backend.user())
+        self.backend.settle()
         self._known = {}
         self._poll()
         after = self.status()

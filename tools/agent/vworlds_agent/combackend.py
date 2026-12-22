@@ -1,19 +1,19 @@
 """The real backend: late-bound COM over VWSYSTEM.Client.1 (both x64 and Win32).
 
 Supports both 64-bit (`x64-sdl3`) and 32-bit (`win32-classic`/`win32-sdl3`)
-Python interpreters on Windows. Uses `pywin32` when installed and automatically
-falls back to the pure-stdlib `com_dispatch` ctypes IDispatch engine so agents
-work on stock Windows Python with zero third-party packages.
+Python interpreters on Windows, through the pure-stdlib `com_dispatch` ctypes
+engine, so agents work on stock Windows Python with zero third-party packages.
 
 Call shapes mirror the in-tree scripts: `create_world.vbs`, `create_allworlds.py`,
 `test_persistence.vbs`, and `portaledit.htm`.
 
-Events: `IVWClientSite::OnUIEvent("OnTell", IPropertyList)` delivers cross-client
-speech when hosted via a dispinterface-capable sink; room polling in `Session`
-always tracks `appeared`/`left`/`moved` regardless of COM sink attachment.
+Events: what others say and do comes from the client itself (`IVWClientSite`,
+see `com_dispatch.ClientSite`). Who comes, goes and moves is found by looking at
+the room, in `Session`.
 """
 from __future__ import annotations
 
+import re
 import struct
 import sys
 
@@ -28,43 +28,35 @@ HOW_TO = (
     "headless dry-run testing)"
 )
 
-
-def _select_com_driver():
-    if sys.platform != "win32":
-        raise AgentError(HOW_TO + f"; current platform is {sys.platform}")
-    try:
-        import pythoncom
-        import win32com.client
-        return ("pywin32", pythoncom, win32com.client)
-    except ImportError:
-        return ("ctypes", None, None)
+# What the engine calls talk (tcSay and so on in vwcommon/vwsysex.idl), as the session's kinds of event.
+TALK = {0: "said", 1: "action", 2: "thought", 3: "whisper", 4: "announced", 5: "action", 6: "shouted",
+        7: "report", 8: "report"}
+VWR_ERROR, VWR_PROMPT, VWR_PERFLOG, VWR_PAGE = -1, 3, 4, 5      # vwcommon/vwobject.idl
+# A whisper comes as a line of text, made in CRoomExemplarObject::TransmitWhisper (module/system/room.cpp).
+WHISPER = re.compile(r'(?P<who>.*?) whispers to (?P<to>.*?), "(?P<text>.*)"', re.DOTALL)
 
 
 class ComBackend:
     KIND = "com"
 
     def __init__(self):
-        self._driver, self.pythoncom, self.win32com = _select_com_driver()
+        if sys.platform != "win32":
+            raise AgentError(HOW_TO + f"; current platform is {sys.platform}")
         self.client = None
         self.world = None
         self.avatar = None
-        self._sink_events = []
+        self._site = None
+        self._events = []
         self._ids = {}
         self._room_boundaries = {}
         self._created = {}
 
     # -- lifecycle ---------------------------------------------------------
 
-    def _create_client(self):
-        if self._driver == "pywin32":
-            self.pythoncom.CoInitialize()
-            return self.win32com.Dispatch("VWSYSTEM.Client.1")
-        return com_dispatch.dispatch("VWSYSTEM.Client.1")
-
     def connect(self, world=None, user="agent", password="", server=None,
                 local_file=None, bootstrap=False, avatar=None):
         try:
-            self.client = self._create_client()
+            self.client = com_dispatch.dispatch("VWSYSTEM.Client.1")
         except Exception as error:
             raise AgentError(
                 f"CreateObject(VWSYSTEM.Client.1) failed: {error}; {HOW_TO}"
@@ -73,7 +65,7 @@ class ComBackend:
             self.client.Initialize()
         except Exception:
             pass
-        self._advise_sink()
+        self._site = com_dispatch.ClientSite(self.client, self._on_client)
         try:
             if local_file:
                 self.world = self.client.ConnectLocal(local_file)
@@ -121,7 +113,7 @@ class ComBackend:
             "user": user,
             "world": world or local_file,
             "room": room,
-            "com_driver": f"{self._driver}-{BITS}bit",
+            "bits": BITS,
         }
 
     def bootstrap_modules(self):
@@ -161,42 +153,28 @@ class ComBackend:
         except Exception:
             pass
 
-    def _advise_sink(self):
-        if self._driver != "pywin32":
+    def _on_client(self, event, *args):
+        """What the client reports: speech and whispers of others, errors, and what scripts print."""
+        if event == "OnUIEvent" and args[1] == "OnTell":
+            talk = [args[2].Property(i) for i in range(4)]          # who, to whom, the words, what kind of talk
+            heard = {"kind": TALK.get(talk[3], "said"), "who": _name(talk[0]), "text": talk[2]}
+        elif event == "OnReport" and args[1] not in (VWR_PROMPT, VWR_PERFLOG):
+            text = args[0].strip()
+            whisper = WHISPER.fullmatch(text) if args[1] == VWR_PAGE else None
+            heard = {"kind": "whisper", **whisper.groupdict()} if whisper else \
+                {"kind": "error" if args[1] == VWR_ERROR else "report", "text": text}
+        else:
             return
-        backend = self
-
-        class Sink:
-            def OnUserConnect(self, thing):
-                backend._sink_events.append(
-                    {"kind": "arrived", "who": _name(thing)})
-
-            def OnUserDisconnect(self, thing):
-                backend._sink_events.append(
-                    {"kind": "left", "who": _name(thing)})
-
-            def OnReport(self, text, kind=0):
-                backend._sink_events.append(
-                    {"kind": "report", "text": str(text)})
-
-            def OnUIEvent(self, thing, name, arg=None):
-                ev_name = str(name)
-                if ev_name.lower() == "ontell" and arg is not None:
-                    decoded = _decode_tell(arg)
-                    if decoded is not None:
-                        backend._sink_events.append(decoded)
-                        return
-                backend._sink_events.append(
-                    {"kind": "uievent", "who": _name(thing), "event": ev_name})
-
-        try:
-            self.win32com.WithEvents(self.client, Sink)
-        except Exception:
-            pass  # IUnknown sink; polling in Session still applies
+        # The client also reports what this agent says itself, which the session has noted already.
+        if heard["text"] and (heard.get("who") is None or heard["who"] != _name(self.avatar)):
+            self._events.append(heard)
 
     def disconnect(self):
         self._created.clear()
         self.avatar = None
+        if self._site is not None:
+            self._site.close()
+            self._site = None
         w, c = self.world, self.client
         self.world = self.client = None
         try:
@@ -215,13 +193,12 @@ class ComBackend:
                 del c
 
     def pump(self):
-        try:
-            if self._driver == "pywin32":
-                self.pythoncom.PumpWaitingMessages()
-            else:
-                com_dispatch.pump_messages()
-        except Exception:
-            pass
+        com_dispatch.pump_messages()
+
+    def settle(self):
+        """Waits until the server has done what it was asked, and this client knows of it."""
+        _safe(lambda: self.world.Synchronize())
+        self.pump()
 
     def login_avatar(self, user="agent", password=""):
         if self.world is None:
@@ -234,7 +211,7 @@ class ComBackend:
         return self.thing_info(self.avatar)
 
     def poll_events(self):
-        events, self._sink_events = self._sink_events, []
+        events, self._events = self._events, []
         return events
 
     # -- object model --------------------------------------------------------
@@ -252,17 +229,12 @@ class ComBackend:
 
     def contents(self, room):
         try:
-            listing = room.Contents
-            return [listing.Thing(i) for i in range(int(listing.Count))]
+            return _items(room.Contents)
         except Exception as error:
             raise AgentError(f"Contents failed: {error}") from error
 
     def portals(self, room):
-        try:
-            listing = self.get_property_raw(room, "Portals")
-            return [listing.Thing(i) for i in range(int(listing.Count))]
-        except Exception:
-            return []
+        return [thing for thing in self.contents(room) if _safe(lambda: thing.IsOfType("Portal"))]
 
     def room_boundaries(self, room):
         name = _name(room)
@@ -271,20 +243,18 @@ class ComBackend:
         return []
 
     def find(self, name):
+        """What has this name: in the room, with the avatar, a room of the world, or somebody anywhere in it."""
         if name in self._created:
             return self._created[name]
-        for attempt in ("world", "within"):
-            try:
-                if attempt == "world":
-                    thing = self.world.ObjectByName(name)
-                else:
-                    room = self.container(self.avatar) if self.avatar is not None else None
-                    thing = room.FindWithin(name, True) if room else None
+        if self.avatar is not None:
+            for place in (self.container(self.avatar), self.avatar):
+                thing = _safe(lambda: place.FindWithin(name, True))
                 if thing is not None:
                     return thing
-            except Exception:
-                continue
-        return None
+        for room in _safe(lambda: _items(self.world.Global.Rooms)) or []:
+            if (_name(room) or "").casefold() == str(name).casefold():
+                return room
+        return _safe(lambda: self.world.Global.Avatars.Property(name))
 
     def _stable_id(self, thing):
         try:
@@ -304,6 +274,8 @@ class ComBackend:
                 info[key] = bool(getattr(self.world, probe)(thing))
             except Exception:
                 info[key] = False
+        if info["is_avatar"]:           # somebody who has logged off stays in the room, without this property
+            info["connected"] = bool(_safe(lambda: thing.IsConnected))
         pos = self.get_vector(thing, "Position")
         if pos is not None:
             info["position"] = pos
@@ -527,26 +499,9 @@ class ComBackend:
             return str(result)
 
 
-def _decode_tell(prop_list):
-    """Extract source/target/message from an OnTell IPropertyList if present."""
-    try:
-        vals = {}
-        for key in ("source", "target", "message", "text", "type"):
-            try:
-                v = prop_list.Property(key)
-                vals[key] = _name(v) or str(v) if v is not None else None
-            except Exception:
-                pass
-        msg = vals.get("message") or vals.get("text")
-        if msg is None:
-            return None
-        kind = "whisper" if vals.get("target") else "said"
-        ev = {"kind": kind, "who": vals.get("source"), "text": str(msg)}
-        if vals.get("target"):
-            ev["to"] = vals["target"]
-        return ev
-    except Exception:
-        return None
+def _items(listing):
+    """What is in one of the engine's lists. (Its Thing(i) is restricted, which means not for automation.)"""
+    return [listing.Property(i) for i in range(int(listing.Count))]
 
 
 def _name(thing):

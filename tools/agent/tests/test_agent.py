@@ -2,7 +2,8 @@
 
 Run from tools/agent:  python -m unittest discover -s tests -v
 Everything here is the in-memory backend; the COM backend is only
-checked to refuse honestly off a 32-bit+pywin32 host.
+checked to refuse honestly off Windows, and to read what a client
+reports. tools/live/test_live.py tries it in a real world.
 """
 import json
 import os
@@ -163,6 +164,16 @@ class McpTools(unittest.TestCase):
         out = self.server.call("no_such_tool", {})
         self.assertTrue(out["isError"])
 
+    def test_prints_dont_reach_the_protocol(self):
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        code = ("import os, sys; from vworlds_agent import __main__ as m\n"
+                "out = m.protocol_stdout(); print('from Python', flush=True); os.write(1, b'from the engine')\n"
+                "m.Server('v', 't', []).serve(stdout=out)")
+        done = subprocess.run([sys.executable, "-c", code], cwd=here, capture_output=True, timeout=60,
+                              input=b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n')
+        self.assertEqual(json.loads(done.stdout), {"jsonrpc": "2.0", "id": 1, "result": {}})
+        self.assertIn(b"from the engine", done.stderr)
+
     def test_stdio_subprocess_fake(self):
         here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         proc = subprocess.run(
@@ -187,6 +198,60 @@ class McpTools(unittest.TestCase):
         self.assertEqual(looked["room"]["name"], "MainRoom")
 
 
+class SessionThreads(unittest.TestCase):
+    """A COM client belongs to one thread, which has to keep taking its messages."""
+
+    def test_one_thread_makes_every_call_and_keeps_pumping(self):
+        import threading
+        import time
+        from vworlds_agent import tools
+        seen, pumped = set(), []
+
+        class Backend(FakeBackend):
+            def __init__(self):
+                seen.add(threading.get_ident())
+                super().__init__()
+
+            def invoke(self, *args):
+                seen.add(threading.get_ident())
+                return super().invoke(*args)
+
+            def pump(self):
+                seen.add(threading.get_ident())
+                pumped.append(time.monotonic())
+
+        live = tools._Live(Backend)
+        live.run(lambda: live.session.connect(user="alpha"))
+        askers = [threading.Thread(target=lambda: live.run(lambda: live.session.say("hi"))) for _ in range(3)]
+        for t in askers:
+            t.start()
+        for t in askers:
+            t.join()
+        quiet = time.monotonic()
+        time.sleep(0.4)
+        self.assertGreater(sum(t > quiet for t in pumped), 2)       # nobody asked, but it listens
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn(threading.get_ident(), seen)
+        with self.assertRaises(AgentError):                         # errors come back to who asked
+            live.run(lambda: live.session.whisper("nobody", "?"))
+        live.close()
+        self.assertFalse(live.session.connected)
+
+    def test_waiting_doesnt_keep_the_session_from_speaking(self):
+        import threading
+        import time
+        server = Server("vworlds", "t", make_tools(Manager(force_fake=True)))
+        a = server.call("vworlds_connect", {"user": "alpha"})["structuredContent"]["session"]
+        while server.call("vworlds_wait", {"session": a, "seconds": 0})["structuredContent"]["events"]:
+            pass
+        waiting = threading.Thread(target=server.call, args=("vworlds_wait", {"session": a, "seconds": 3}))
+        waiting.start()
+        started = time.monotonic()
+        self.assertNotIn("isError", server.call("vworlds_say", {"session": a, "text": "still here"}))
+        self.assertLess(time.monotonic() - started, 1)
+        waiting.join()
+
+
 class ComBackendHonesty(unittest.TestCase):
     def test_refuses_off_windows(self):
         if sys.platform == "win32":
@@ -195,6 +260,36 @@ class ComBackendHonesty(unittest.TestCase):
         with self.assertRaises(AgentError) as caught:
             ComBackend()
         self.assertIn("Windows", str(caught.exception))
+
+    def test_reads_what_a_client_reports(self):
+        from types import SimpleNamespace as Thing
+        from vworlds_agent.combackend import ComBackend
+        backend = ComBackend.__new__(ComBackend)
+        backend.avatar, backend._events = Thing(Name="Лия"), []
+
+        def tell(who, text, kind):
+            parts = [Thing(Name=who), None, text, kind]
+            backend._on_client("OnUIEvent", Thing(Name="Комната 🖤"), "OnTell",
+                               Thing(Property=parts.__getitem__))
+
+        tell("Андрей", "Привет 🖤", 0)
+        tell("Андрей", "машет 👋", 1)
+        tell("Андрей", "ЭЙ", 6)
+        tell("Лия", "I said this myself", 0)
+        backend._on_client("OnReport", 'Андрей whispers to Лия, "он сказал "да" 🤫"\r\n', 5)
+        backend._on_client("OnReport", 'Лия whispers to Андрей, "тсс"', 5)
+        backend._on_client("OnReport", "no such property", -1)
+        backend._on_client("OnReport", "User Say,1234,Андрей", 4)
+        backend._on_client("OnUIEvent", None, "OnGeometryChanged", None)
+        backend._on_client("OnConnect", Thing(Name="World"))
+        self.assertEqual(backend.poll_events(), [
+            {"kind": "said", "who": "Андрей", "text": "Привет 🖤"},
+            {"kind": "action", "who": "Андрей", "text": "машет 👋"},
+            {"kind": "shouted", "who": "Андрей", "text": "ЭЙ"},
+            {"kind": "whisper", "who": "Андрей", "to": "Лия", "text": 'он сказал "да" 🤫'},
+            {"kind": "error", "text": "no such property"},
+        ])
+        self.assertEqual(backend.poll_events(), [])
 
 
 class AuthoringAndHttpTests(unittest.TestCase):
