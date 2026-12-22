@@ -155,12 +155,12 @@ def build_portable_readme(variant: str, version: str) -> str:
     d3drm_kind = spec["d3drm_kind"]
     title = spec["title"]
     renderer_note = (
-        "This package ships the clean-room SDL3-backed d3drm.dll facade.\n"
-        "Set VWORLDS_RENDER_MODE=modern for smooth textures, or leave it\n"
-        "unset / set to 'classic' for the original D3DRM look.\n"
+        "  This package ships the clean-room SDL3-backed d3drm.dll facade.\n"
+        "  Set VWORLDS_RENDER_MODE=modern for smooth textures, or leave it\n"
+        "  unset / set to 'classic' for the original D3DRM look.\n"
         if d3drm_kind == "sdl3"
-        else "This package ships Microsoft's legacy 32-bit d3drm.dll runtime\n"
-        "for classic compatibility alongside d2d.dll and all blank-view fixes.\n"
+        else "  This package ships Microsoft's legacy 32-bit d3drm.dll runtime\n"
+        "  for classic compatibility alongside d2d.dll and all blank-view fixes.\n"
     )
     return (
         f"VWorlds Revival — {title}\n"
@@ -183,7 +183,7 @@ def build_portable_readme(variant: str, version: str) -> str:
         "           Starts serverV2.exe and two renderhost clients (Alice & Bob).\n"
         "  4. Run uninstall.bat as Administrator before deleting or moving the folder.\n\n"
         "Renderer:\n"
-        f"  {renderer_note}\n"
+        f"{renderer_note}\n"
         "In-World Scripting:\n"
         "  QuickJS-ng (with automatic VBScript->JavaScript transpilation) is built\n"
         "  into vwsystem.dll, sengine.exe, and webclient-wv2.exe. It activates\n"
