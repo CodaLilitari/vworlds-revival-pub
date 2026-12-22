@@ -262,6 +262,54 @@ jobs:
             build-sdl3/Release/*.exe
             dist/VWorlds-win32-sdl3.zip
 
+  # What the other jobs can't see: whether people and agents can really meet in a world, on each of the downloads.
+  live:
+    name: Live world (${{ matrix.variant }})
+    needs: [build, vworlds-sdl3-win32]
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: x64-sdl3, artifact: vworlds-x64-release, python: x64 }
+          - { variant: win32-sdl3, artifact: vworlds-sdl3-win32-release, python: x86 }
+          - { variant: win32-classic, artifact: vworlds-win32-release, python: x86 }
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          architecture: ${{ matrix.python }}
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: release
+
+      - name: Unpack the download
+        shell: pwsh
+        run: Expand-Archive release/dist/VWorlds-${{ matrix.variant }}.zip C:\VWorlds
+
+      - name: Install it
+        shell: cmd
+        working-directory: C:\VWorlds
+        run: echo.| call install.bat
+
+      - name: Meet in it
+        run: |
+          pip install --quiet playwright pillow
+          python tools/live/test_live.py C:\VWorlds --out live-out
+
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: live-${{ matrix.variant }}
+          path: live-out
+          if-no-files-found: ignore
+
   fuzz-regression:
     name: Fuzz Regression (Linux Clang ASan+UBSan)
     runs-on: ubuntu-latest
@@ -291,7 +339,7 @@ jobs:
           cmake --build build-vwscript -j$(nproc)
           ./build-vwscript/vwscript_js_tests content
 
-      - name: Run tools/agent/tests (9/9)
+      - name: Run tools/agent/tests
         run: python3 -m unittest discover -s tools/agent/tests -v
 
       - name: Run scripts/py/tests (Python WSH replacements)
