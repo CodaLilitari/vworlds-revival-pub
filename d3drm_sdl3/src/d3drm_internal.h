@@ -17,6 +17,23 @@
 namespace d3drm {
 
 // =============================================================================
+// The scene's lock
+// =============================================================================
+// V-Worlds draws the scene on one thread and changes it on another, and leaves it to this library to keep the two apart
+// (Microsoft's had a lock, too: see the comments in d2d/d2drm.cpp). All parts of a scene hang together, so there is one
+// lock for everything. A method takes it first, unless it only reads or writes a few numbers. Render keeps it for the
+// whole picture, and the last Release while the object is taken apart, so nothing goes away while it is drawn.
+// It is recursive, because methods use each other, and so do the program's callbacks.
+class SceneLock {
+public:
+    SceneLock() : lock_(Mutex()) {}
+    void Unlock() { lock_.unlock(); }
+private:
+    static std::recursive_mutex& Mutex(); // in d3drm_com.cpp
+    std::unique_lock<std::recursive_mutex> lock_;
+};
+
+// =============================================================================
 // 4x4 row-vector matrix helpers (left-handed D3DRM conventions)
 // =============================================================================
 struct Mat4 {
@@ -211,7 +228,7 @@ public:
         STDMETHODIMP_(ULONG) AddRef() override { return self->BaseAddRef(); }
         STDMETHODIMP_(ULONG) Release() override { return self->BaseRelease(); }
         STDMETHODIMP AddDestroyCallback(D3DRMOBJECTCALLBACK f, LPVOID a) override { return self->ObjAddDestroyCallback(f, a); }
-        STDMETHODIMP Clone(LPUNKNOWN o, REFIID r, LPVOID* p) override { return self->BaseClone(o, r, p); }
+        STDMETHODIMP Clone(LPUNKNOWN o, REFIID r, LPVOID* p) override { SceneLock lock; return self->BaseClone(o, r, p); }
         STDMETHODIMP DeleteDestroyCallback(D3DRMOBJECTCALLBACK f, LPVOID a) override { return self->ObjDeleteDestroyCallback(f, a); }
         STDMETHODIMP GetClientData(DWORD id, LPVOID* out) override { return self->ObjGetClientData(id, out); }
         STDMETHODIMP GetDirect3DRM(LPDIRECT3DRM* out) override { return self->ObjGetDirect3DRM(out); }
@@ -238,7 +255,6 @@ protected:
     std::vector<DestroyEntry> destroyCallbacks_;
     struct ClientDataEntry { LPVOID data; DWORD flags; };
     std::map<DWORD, ClientDataEntry> clientData_;
-    mutable std::mutex objMutex_;
 };
 
 // Convenience macro to forward IUnknown + IDirect3DRMObject methods to ObjectBase
@@ -246,7 +262,7 @@ protected:
     STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override { return (SELF_EXPR)->BaseQueryInterface(riid, ppv); } \
     STDMETHODIMP_(ULONG) AddRef() override { return (SELF_EXPR)->BaseAddRef(); } \
     STDMETHODIMP_(ULONG) Release() override { return (SELF_EXPR)->BaseRelease(); } \
-    STDMETHODIMP Clone(LPUNKNOWN pUnkOuter, REFIID riid, LPVOID* ppv) override { return (SELF_EXPR)->BaseClone(pUnkOuter, riid, ppv); } \
+    STDMETHODIMP Clone(LPUNKNOWN pUnkOuter, REFIID riid, LPVOID* ppv) override { SceneLock lock; return (SELF_EXPR)->BaseClone(pUnkOuter, riid, ppv); } \
     STDMETHODIMP AddDestroyCallback(D3DRMOBJECTCALLBACK cb, LPVOID arg) override { return (SELF_EXPR)->ObjAddDestroyCallback(cb, arg); } \
     STDMETHODIMP DeleteDestroyCallback(D3DRMOBJECTCALLBACK cb, LPVOID arg) override { return (SELF_EXPR)->ObjDeleteDestroyCallback(cb, arg); } \
     STDMETHODIMP SetAppData(DWORD_PTR data) override { return (SELF_EXPR)->ObjSetAppData(data); } \
@@ -603,7 +619,7 @@ public:
     STDMETHODIMP GetNormal(D3DVECTOR* n) override;
     STDMETHODIMP GetTexture(LPDIRECT3DRMTEXTURE* out) override;
     STDMETHODIMP GetMaterial(LPDIRECT3DRMMATERIAL* out) override;
-    STDMETHODIMP_(int) GetVertexCount() override { return static_cast<int>(vIndices_.size()); }
+    STDMETHODIMP_(int) GetVertexCount() override { SceneLock lock; return static_cast<int>(vIndices_.size()); }
     STDMETHODIMP_(int) GetVertexIndex(DWORD which) override;
     STDMETHODIMP_(int) GetTextureCoordinateIndex(DWORD which) override;
     STDMETHODIMP_(D3DCOLOR) GetColor() override { return color_; }
@@ -685,7 +701,7 @@ public:
     STDMETHODIMP SetGroupQuality(D3DRMGROUPINDEX id, D3DRMRENDERQUALITY value) override;
     STDMETHODIMP SetGroupMaterial(D3DRMGROUPINDEX id, LPDIRECT3DRMMATERIAL value) override;
     STDMETHODIMP SetGroupTexture(D3DRMGROUPINDEX id, LPDIRECT3DRMTEXTURE value) override;
-    STDMETHODIMP_(unsigned) GetGroupCount() override { return static_cast<unsigned>(groups_.size()); }
+    STDMETHODIMP_(unsigned) GetGroupCount() override { SceneLock lock; return static_cast<unsigned>(groups_.size()); }
     STDMETHODIMP GetGroup(D3DRMGROUPINDEX id, unsigned* vCount, unsigned* fCount, unsigned* vPerFace, DWORD* fDataSize, unsigned* fData) override;
     STDMETHODIMP GetVertices(D3DRMGROUPINDEX id, DWORD index, DWORD count, D3DRMVERTEX* returnPtr) override;
     STDMETHODIMP_(D3DCOLOR) GetGroupColor(D3DRMGROUPINDEX id) override;
@@ -744,8 +760,8 @@ public:
     STDMETHODIMP CreateFace(LPDIRECT3DRMFACE* out) override;
     STDMETHODIMP_(D3DRMRENDERQUALITY) GetQuality() override { return quality_; }
     STDMETHODIMP_(BOOL) GetPerspective() override { return perspective_; }
-    STDMETHODIMP_(int) GetFaceCount() override { return static_cast<int>(faces_.size()); }
-    STDMETHODIMP_(int) GetVertexCount() override { return static_cast<int>(vertices_.size()); }
+    STDMETHODIMP_(int) GetFaceCount() override { SceneLock lock; return static_cast<int>(faces_.size()); }
+    STDMETHODIMP_(int) GetVertexCount() override { SceneLock lock; return static_cast<int>(vertices_.size()); }
     STDMETHODIMP_(D3DCOLOR) GetVertexColor(DWORD index) override;
     STDMETHODIMP CreateMesh(LPDIRECT3DRMMESH* out) override;
     STDMETHODIMP GenerateNormals2(D3DVALUE crease, DWORD dwFlags) override;
@@ -1415,7 +1431,7 @@ public:
     D3DRMTEXTUREQUALITY texQuality_ = D3DRMTEXTURE_NEAREST;
     DWORD renderMode_ = 0;
     DWORD trianglesDrawn_ = 0;
-    std::mutex fbMutex_;
+    std::mutex fbMutex_; // guards the finished picture; where both are needed, the scene's lock comes first
 };
 
 class ViewportImpl final : public ObjectBase, public IDirect3DRMViewport {
@@ -1682,7 +1698,6 @@ public:
     } rm3_{ this };
 
     std::atomic<ULONG> ref_{ 1 };
-    std::mutex regMutex_;
     std::vector<ObjectBase*> objects_;
     std::vector<DeviceImpl*> devices_;
     std::string searchPath_;

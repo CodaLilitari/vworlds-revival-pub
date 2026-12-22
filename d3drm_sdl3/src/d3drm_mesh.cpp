@@ -217,6 +217,7 @@ void TextureImpl::SetPixelsRGBA(uint32_t w, uint32_t h, const uint32_t* rgba) {
 }
 
 STDMETHODIMP TextureImpl::InitFromFile(const char* filename) {
+    SceneLock lock;
     if (!filename) return D3DRMERR_BADVALUE;
 #ifndef D3DRM_SDL3_NO_SDL
     // Try SDL_LoadBMP first (built into SDL3 with zero external deps)
@@ -247,6 +248,7 @@ STDMETHODIMP TextureImpl::InitFromFile(const char* filename) {
 }
 
 STDMETHODIMP TextureImpl::InitFromImage(LPD3DRMIMAGE img) {
+    SceneLock lock;
     if (!img || img->width <= 0 || img->height <= 0 || !img->buffer1) {
         return D3DRMERR_BADVALUE;
     }
@@ -301,6 +303,7 @@ STDMETHODIMP TextureImpl::InitFromImage(LPD3DRMIMAGE img) {
 }
 
 STDMETHODIMP TextureImpl::InitFromSurface(LPDIRECTDRAWSURFACE lpDDS) {
+    SceneLock lock;
     if (!lpDDS) return D3DRMERR_BADVALUE;
 #if defined(_WIN32)
     if (sourceSurface_ != lpDDS) {
@@ -404,6 +407,7 @@ STDMETHODIMP TextureImpl::InitFromResource2(HMODULE, LPCTSTR, LPCTSTR) {
 }
 
 STDMETHODIMP TextureImpl::Changed(BOOL pixels, BOOL) {
+    SceneLock lock;
     if (pixels && sourceSurface_) {
         InitFromSurface(sourceSurface_);
     } else {
@@ -538,6 +542,7 @@ HRESULT FaceImpl::BaseClone(LPUNKNOWN, REFIID riid, void** ppv) {
 }
 
 STDMETHODIMP FaceImpl::AddVertex(D3DVALUE x, D3DVALUE y, D3DVALUE z) {
+    SceneLock lock;
     if (builder_) {
         int vi = builder_->AddVertex(x, y, z);
         vIndices_.push_back(static_cast<DWORD>(vi));
@@ -555,24 +560,28 @@ STDMETHODIMP FaceImpl::AddVertex(D3DVALUE x, D3DVALUE y, D3DVALUE z) {
 }
 
 STDMETHODIMP FaceImpl::AddVertexAndNormalIndexed(DWORD vertex, DWORD normal) {
+    SceneLock lock;
     vIndices_.push_back(vertex);
     nIndices_.push_back(normal);
     return D3DRM_OK;
 }
 
 STDMETHODIMP FaceImpl::SetColorRGB(D3DVALUE r, D3DVALUE g, D3DVALUE b) {
+    SceneLock lock;
     color_ = D3DRMCreateColorRGB(r, g, b);
     colorSet_ = true;
     return D3DRM_OK;
 }
 
 STDMETHODIMP FaceImpl::SetColor(D3DCOLOR c) {
+    SceneLock lock;
     color_ = c;
     colorSet_ = true;
     return D3DRM_OK;
 }
 
 STDMETHODIMP FaceImpl::SetTexture(LPDIRECT3DRMTEXTURE t) {
+    SceneLock lock;
     auto* tex = UnwrapAs<TextureImpl>(t, ObjKind::Texture);
     if (texture_) texture_->BaseRelease();
     texture_ = tex;
@@ -581,6 +590,7 @@ STDMETHODIMP FaceImpl::SetTexture(LPDIRECT3DRMTEXTURE t) {
 }
 
 STDMETHODIMP FaceImpl::SetTextureCoordinates(DWORD vertex, D3DVALUE u, D3DVALUE v) {
+    SceneLock lock;
     if (vertex >= vIndices_.size()) return D3DRMERR_BADVALUE;
     if (builder_) {
         return builder_->SetTextureCoordinates(vIndices_[vertex], u, v);
@@ -593,6 +603,7 @@ STDMETHODIMP FaceImpl::SetTextureCoordinates(DWORD vertex, D3DVALUE u, D3DVALUE 
 }
 
 STDMETHODIMP FaceImpl::SetMaterial(LPDIRECT3DRMMATERIAL m) {
+    SceneLock lock;
     auto* mat = UnwrapAs<MaterialImpl>(m, ObjKind::Material);
     if (material_) material_->BaseRelease();
     material_ = mat;
@@ -601,12 +612,14 @@ STDMETHODIMP FaceImpl::SetMaterial(LPDIRECT3DRMMATERIAL m) {
 }
 
 STDMETHODIMP FaceImpl::SetTextureTopology(BOOL wu, BOOL wv) {
+    SceneLock lock;
     wrapU_ = wu;
     wrapV_ = wv;
     return D3DRM_OK;
 }
 
 STDMETHODIMP FaceImpl::GetVertex(DWORD index, D3DVECTOR* vertex, D3DVECTOR* normal) {
+    SceneLock lock;
     if (index >= vIndices_.size()) return D3DRMERR_BADVALUE;
     DWORD vi = vIndices_[index];
     DWORD ni = index < nIndices_.size() ? nIndices_[index] : UINT32_MAX;
@@ -632,6 +645,7 @@ STDMETHODIMP FaceImpl::GetVertex(DWORD index, D3DVECTOR* vertex, D3DVECTOR* norm
 }
 
 STDMETHODIMP FaceImpl::GetVertices(DWORD* vertex_count, D3DVECTOR* coords, D3DVECTOR* normals) {
+    SceneLock lock;
     if (!vertex_count) return E_POINTER;
     *vertex_count = static_cast<DWORD>(vIndices_.size());
     for (DWORD i = 0; i < vIndices_.size(); ++i) {
@@ -644,6 +658,7 @@ STDMETHODIMP FaceImpl::GetVertices(DWORD* vertex_count, D3DVECTOR* coords, D3DVE
 }
 
 STDMETHODIMP FaceImpl::GetTextureCoordinates(DWORD vertex, D3DVALUE* u, D3DVALUE* v) {
+    SceneLock lock;
     if (vertex >= vIndices_.size()) return D3DRMERR_BADVALUE;
     if (builder_) {
         return builder_->GetTextureCoordinates(vIndices_[vertex], u, v);
@@ -659,12 +674,14 @@ STDMETHODIMP FaceImpl::GetTextureCoordinates(DWORD vertex, D3DVALUE* u, D3DVALUE
 }
 
 STDMETHODIMP FaceImpl::GetTextureTopology(BOOL* wu, BOOL* wv) {
+    SceneLock lock;
     if (wu) *wu = wrapU_;
     if (wv) *wv = wrapV_;
     return D3DRM_OK;
 }
 
 STDMETHODIMP FaceImpl::GetNormal(D3DVECTOR* n) {
+    SceneLock lock;
     if (!n) return E_POINTER;
     if (vIndices_.size() < 3) {
         *n = { 0.0f, 1.0f, 0.0f };
@@ -686,6 +703,7 @@ STDMETHODIMP FaceImpl::GetNormal(D3DVECTOR* n) {
 }
 
 STDMETHODIMP FaceImpl::GetTexture(LPDIRECT3DRMTEXTURE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (texture_) {
         *out = texture_->AsTexture1();
@@ -697,6 +715,7 @@ STDMETHODIMP FaceImpl::GetTexture(LPDIRECT3DRMTEXTURE* out) {
 }
 
 STDMETHODIMP FaceImpl::GetMaterial(LPDIRECT3DRMMATERIAL* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (material_) {
         *out = material_->AsMaterial1();
@@ -708,26 +727,31 @@ STDMETHODIMP FaceImpl::GetMaterial(LPDIRECT3DRMMATERIAL* out) {
 }
 
 STDMETHODIMP_(int) FaceImpl::GetVertexIndex(DWORD which) {
+    SceneLock lock;
     if (which >= vIndices_.size()) return -1;
     return static_cast<int>(vIndices_[which]);
 }
 
 STDMETHODIMP_(int) FaceImpl::GetTextureCoordinateIndex(DWORD which) {
+    SceneLock lock;
     if (which >= vIndices_.size()) return -1;
     return static_cast<int>(vIndices_[which]);
 }
 
 STDMETHODIMP FaceImpl::Face2Shim::SetTexture(LPDIRECT3DRMTEXTURE3 t) {
+    SceneLock lock;
     auto* tex = UnwrapAs<TextureImpl>(t, ObjKind::Texture);
     return self->SetTexture(tex ? tex->AsTexture1() : nullptr);
 }
 
 STDMETHODIMP FaceImpl::Face2Shim::SetMaterial(LPDIRECT3DRMMATERIAL2 m) {
+    SceneLock lock;
     auto* mat = UnwrapAs<MaterialImpl>(m, ObjKind::Material);
     return self->SetMaterial(mat ? mat->AsMaterial1() : nullptr);
 }
 
 STDMETHODIMP FaceImpl::Face2Shim::GetTexture(LPDIRECT3DRMTEXTURE3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (self->texture_) {
         *out = self->texture_->AsTexture3();
@@ -739,6 +763,7 @@ STDMETHODIMP FaceImpl::Face2Shim::GetTexture(LPDIRECT3DRMTEXTURE3* out) {
 }
 
 STDMETHODIMP FaceImpl::Face2Shim::GetMaterial(LPDIRECT3DRMMATERIAL2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (self->material_) {
         *out = static_cast<LPDIRECT3DRMMATERIAL2>(self->material_);
@@ -798,6 +823,7 @@ HRESULT MeshImpl::BaseClone(LPUNKNOWN, REFIID riid, void** ppv) {
 }
 
 STDMETHODIMP MeshImpl::Scale(D3DVALUE sx, D3DVALUE sy, D3DVALUE sz) {
+    SceneLock lock;
     for (auto& g : groups_) {
         for (auto& v : g.vertices) {
             v.position.x *= sx;
@@ -809,6 +835,7 @@ STDMETHODIMP MeshImpl::Scale(D3DVALUE sx, D3DVALUE sy, D3DVALUE sz) {
 }
 
 STDMETHODIMP MeshImpl::Translate(D3DVALUE tx, D3DVALUE ty, D3DVALUE tz) {
+    SceneLock lock;
     for (auto& g : groups_) {
         for (auto& v : g.vertices) {
             v.position.x += tx;
@@ -820,6 +847,7 @@ STDMETHODIMP MeshImpl::Translate(D3DVALUE tx, D3DVALUE ty, D3DVALUE tz) {
 }
 
 STDMETHODIMP MeshImpl::GetBox(D3DRMBOX* box) {
+    SceneLock lock;
     if (!box) return E_POINTER;
     bool any = false;
     D3DVECTOR mn{ std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max() };
@@ -842,6 +870,7 @@ STDMETHODIMP MeshImpl::GetBox(D3DRMBOX* box) {
 }
 
 STDMETHODIMP MeshImpl::AddGroup(unsigned vCount, unsigned fCount, unsigned vPerFace, unsigned* fData, D3DRMGROUPINDEX* returnId) {
+    SceneLock lock;
     MeshGroup g;
     g.vertices.resize(vCount);
     for (auto& v : g.vertices) {
@@ -873,6 +902,7 @@ STDMETHODIMP MeshImpl::AddGroup(unsigned vCount, unsigned fCount, unsigned vPerF
 }
 
 STDMETHODIMP MeshImpl::SetVertices(D3DRMGROUPINDEX id, unsigned index, unsigned count, D3DRMVERTEX* values) {
+    SceneLock lock;
     if (id < 0 || static_cast<size_t>(id) >= groups_.size() || !values) return D3DRMERR_BADVALUE;
     auto& g = groups_[id];
     const size_t end = static_cast<size_t>(index) + static_cast<size_t>(count);
@@ -883,6 +913,7 @@ STDMETHODIMP MeshImpl::SetVertices(D3DRMGROUPINDEX id, unsigned index, unsigned 
 }
 
 STDMETHODIMP MeshImpl::SetGroupColor(D3DRMGROUPINDEX id, D3DCOLOR value) {
+    SceneLock lock;
     if (id == D3DRMGROUP_ALLGROUPS) {
         for (auto& g : groups_) g.color = value;
         return D3DRM_OK;
@@ -893,10 +924,12 @@ STDMETHODIMP MeshImpl::SetGroupColor(D3DRMGROUPINDEX id, D3DCOLOR value) {
 }
 
 STDMETHODIMP MeshImpl::SetGroupColorRGB(D3DRMGROUPINDEX id, D3DVALUE r, D3DVALUE g, D3DVALUE b) {
+    SceneLock lock;
     return SetGroupColor(id, D3DRMCreateColorRGB(r, g, b));
 }
 
 STDMETHODIMP MeshImpl::SetGroupMapping(D3DRMGROUPINDEX id, D3DRMMAPPING value) {
+    SceneLock lock;
     if (id == D3DRMGROUP_ALLGROUPS) {
         for (auto& g : groups_) g.mapping = value;
         return D3DRM_OK;
@@ -907,6 +940,7 @@ STDMETHODIMP MeshImpl::SetGroupMapping(D3DRMGROUPINDEX id, D3DRMMAPPING value) {
 }
 
 STDMETHODIMP MeshImpl::SetGroupQuality(D3DRMGROUPINDEX id, D3DRMRENDERQUALITY value) {
+    SceneLock lock;
     if (id == D3DRMGROUP_ALLGROUPS) {
         for (auto& g : groups_) g.quality = value;
         return D3DRM_OK;
@@ -917,6 +951,7 @@ STDMETHODIMP MeshImpl::SetGroupQuality(D3DRMGROUPINDEX id, D3DRMRENDERQUALITY va
 }
 
 STDMETHODIMP MeshImpl::SetGroupMaterial(D3DRMGROUPINDEX id, LPDIRECT3DRMMATERIAL value) {
+    SceneLock lock;
     auto* mat = UnwrapAs<MaterialImpl>(value, ObjKind::Material);
     auto setOne = [&](MeshGroup& g) {
         if (g.material) g.material->BaseRelease();
@@ -933,6 +968,7 @@ STDMETHODIMP MeshImpl::SetGroupMaterial(D3DRMGROUPINDEX id, LPDIRECT3DRMMATERIAL
 }
 
 STDMETHODIMP MeshImpl::SetGroupTexture(D3DRMGROUPINDEX id, LPDIRECT3DRMTEXTURE value) {
+    SceneLock lock;
     auto* tex = UnwrapAs<TextureImpl>(value, ObjKind::Texture);
     auto setOne = [&](MeshGroup& g) {
         if (g.texture) g.texture->BaseRelease();
@@ -949,6 +985,7 @@ STDMETHODIMP MeshImpl::SetGroupTexture(D3DRMGROUPINDEX id, LPDIRECT3DRMTEXTURE v
 }
 
 STDMETHODIMP MeshImpl::GetGroup(D3DRMGROUPINDEX id, unsigned* vCount, unsigned* fCount, unsigned* vPerFace, DWORD* fDataSize, unsigned* fData) {
+    SceneLock lock;
     if (id < 0 || static_cast<size_t>(id) >= groups_.size()) return D3DRMERR_BADVALUE;
     const auto& g = groups_[id];
     if (vCount) *vCount = static_cast<unsigned>(g.vertices.size());
@@ -964,6 +1001,7 @@ STDMETHODIMP MeshImpl::GetGroup(D3DRMGROUPINDEX id, unsigned* vCount, unsigned* 
 }
 
 STDMETHODIMP MeshImpl::GetVertices(D3DRMGROUPINDEX id, DWORD index, DWORD count, D3DRMVERTEX* returnPtr) {
+    SceneLock lock;
     if (id < 0 || static_cast<size_t>(id) >= groups_.size() || !returnPtr) return D3DRMERR_BADVALUE;
     const auto& g = groups_[id];
     if (index > g.vertices.size() || count > g.vertices.size() - index) return D3DRMERR_BADVALUE;
@@ -972,21 +1010,25 @@ STDMETHODIMP MeshImpl::GetVertices(D3DRMGROUPINDEX id, DWORD index, DWORD count,
 }
 
 STDMETHODIMP_(D3DCOLOR) MeshImpl::GetGroupColor(D3DRMGROUPINDEX id) {
+    SceneLock lock;
     if (id < 0 || static_cast<size_t>(id) >= groups_.size()) return 0xFFFFFFFFu;
     return groups_[id].color;
 }
 
 STDMETHODIMP_(D3DRMMAPPING) MeshImpl::GetGroupMapping(D3DRMGROUPINDEX id) {
+    SceneLock lock;
     if (id < 0 || static_cast<size_t>(id) >= groups_.size()) return 0;
     return groups_[id].mapping;
 }
 
 STDMETHODIMP_(D3DRMRENDERQUALITY) MeshImpl::GetGroupQuality(D3DRMGROUPINDEX id) {
+    SceneLock lock;
     if (id < 0 || static_cast<size_t>(id) >= groups_.size()) return D3DRMRENDER_GOURAUD;
     return groups_[id].quality;
 }
 
 STDMETHODIMP MeshImpl::GetGroupMaterial(D3DRMGROUPINDEX id, LPDIRECT3DRMMATERIAL* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (id < 0 || static_cast<size_t>(id) >= groups_.size()) { *out = nullptr; return D3DRMERR_BADVALUE; }
     if (groups_[id].material) {
@@ -999,6 +1041,7 @@ STDMETHODIMP MeshImpl::GetGroupMaterial(D3DRMGROUPINDEX id, LPDIRECT3DRMMATERIAL
 }
 
 STDMETHODIMP MeshImpl::GetGroupTexture(D3DRMGROUPINDEX id, LPDIRECT3DRMTEXTURE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (id < 0 || static_cast<size_t>(id) >= groups_.size()) { *out = nullptr; return D3DRMERR_BADVALUE; }
     if (groups_[id].texture) {
@@ -1164,6 +1207,7 @@ STDMETHODIMP MeshBuilderImpl::Save(const char*, D3DRMXOFFORMAT, D3DRMSAVEOPTIONS
 }
 
 STDMETHODIMP MeshBuilderImpl::Scale(D3DVALUE sx, D3DVALUE sy, D3DVALUE sz) {
+    SceneLock lock;
     for (auto& v : vertices_) {
         v.x *= sx; v.y *= sy; v.z *= sz;
     }
@@ -1173,6 +1217,7 @@ STDMETHODIMP MeshBuilderImpl::Scale(D3DVALUE sx, D3DVALUE sy, D3DVALUE sz) {
 }
 
 STDMETHODIMP MeshBuilderImpl::Translate(D3DVALUE tx, D3DVALUE ty, D3DVALUE tz) {
+    SceneLock lock;
     for (auto& v : vertices_) {
         v.x += tx; v.y += ty; v.z += tz;
     }
@@ -1182,6 +1227,7 @@ STDMETHODIMP MeshBuilderImpl::Translate(D3DVALUE tx, D3DVALUE ty, D3DVALUE tz) {
 }
 
 STDMETHODIMP MeshBuilderImpl::GetBox(D3DRMBOX* box) {
+    SceneLock lock;
     if (!box) return E_POINTER;
     bool any = false;
     D3DVECTOR mn{ std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max() };
@@ -1210,6 +1256,7 @@ STDMETHODIMP MeshBuilderImpl::GetBox(D3DRMBOX* box) {
 }
 
 STDMETHODIMP MeshBuilderImpl::AddMesh(LPDIRECT3DRMMESH mesh) {
+    SceneLock lock;
     auto* m = UnwrapAs<MeshImpl>(mesh, ObjKind::Mesh);
     if (!m) return D3DRMERR_BADOBJECT;
     for (const auto& g : m->groups_) {
@@ -1252,6 +1299,7 @@ STDMETHODIMP MeshBuilderImpl::AddMesh(LPDIRECT3DRMMESH mesh) {
 }
 
 STDMETHODIMP MeshBuilderImpl::AddMeshBuilder(LPDIRECT3DRMMESHBUILDER mb) {
+    SceneLock lock;
     auto* src = UnwrapAs<MeshBuilderImpl>(mb, ObjKind::MeshBuilder);
     if (!src) return D3DRMERR_BADOBJECT;
     DWORD vBase = static_cast<DWORD>(vertices_.size());
@@ -1276,6 +1324,7 @@ STDMETHODIMP MeshBuilderImpl::AddMeshBuilder(LPDIRECT3DRMMESHBUILDER mb) {
 }
 
 STDMETHODIMP MeshBuilderImpl::AddFrame(LPDIRECT3DRMFRAME frame) {
+    SceneLock lock;
     auto* f = UnwrapAs<FrameImpl>(frame, ObjKind::Frame);
     if (!f) return D3DRMERR_BADOBJECT;
     for (auto* vis : f->visuals_) {
@@ -1289,6 +1338,7 @@ STDMETHODIMP MeshBuilderImpl::AddFrame(LPDIRECT3DRMFRAME frame) {
 }
 
 STDMETHODIMP MeshBuilderImpl::AddFace(LPDIRECT3DRMFACE face) {
+    SceneLock lock;
     auto* f = UnwrapAs<FaceImpl>(face, ObjKind::Face);
     if (!f) return D3DRMERR_BADOBJECT;
     if (f->builder_ == this) return D3DRM_OK;
@@ -1327,6 +1377,7 @@ STDMETHODIMP MeshBuilderImpl::AddFace(LPDIRECT3DRMFACE face) {
 }
 
 STDMETHODIMP MeshBuilderImpl::AddFaces(DWORD vcount, D3DVECTOR* vertices, DWORD ncount, D3DVECTOR* normals, DWORD* data, LPDIRECT3DRMFACEARRAY* outFaces) {
+    SceneLock lock;
     DWORD vBase = static_cast<DWORD>(vertices_.size());
     DWORD nBase = static_cast<DWORD>(normals_.size());
     if (vertices && vcount > 0) {
@@ -1368,6 +1419,7 @@ STDMETHODIMP MeshBuilderImpl::AddFaces(DWORD vcount, D3DVECTOR* vertices, DWORD 
 }
 
 STDMETHODIMP MeshBuilderImpl::ReserveSpace(DWORD vc, DWORD nc, DWORD fc) {
+    SceneLock lock;
     vertices_.reserve(vc);
     uvs_.reserve(vc);
     vertexColors_.reserve(vc);
@@ -1377,10 +1429,12 @@ STDMETHODIMP MeshBuilderImpl::ReserveSpace(DWORD vc, DWORD nc, DWORD fc) {
 }
 
 STDMETHODIMP MeshBuilderImpl::SetColorRGB(D3DVALUE r, D3DVALUE g, D3DVALUE b) {
+    SceneLock lock;
     return SetColor(D3DRMCreateColorRGB(r, g, b));
 }
 
 STDMETHODIMP MeshBuilderImpl::SetColor(D3DCOLOR c) {
+    SceneLock lock;
     defaultColor_ = c;
     for (auto* f : faces_) f->SetColor(c);
     for (auto* sm : subMeshes_) sm->SetColor(c);
@@ -1388,6 +1442,7 @@ STDMETHODIMP MeshBuilderImpl::SetColor(D3DCOLOR c) {
 }
 
 STDMETHODIMP MeshBuilderImpl::SetTexture(LPDIRECT3DRMTEXTURE t) {
+    SceneLock lock;
     auto* tex = UnwrapAs<TextureImpl>(t, ObjKind::Texture);
     if (defaultTexture_) defaultTexture_->BaseRelease();
     defaultTexture_ = tex;
@@ -1398,6 +1453,7 @@ STDMETHODIMP MeshBuilderImpl::SetTexture(LPDIRECT3DRMTEXTURE t) {
 }
 
 STDMETHODIMP MeshBuilderImpl::SetMaterial(LPDIRECT3DRMMATERIAL m) {
+    SceneLock lock;
     auto* mat = UnwrapAs<MaterialImpl>(m, ObjKind::Material);
     if (defaultMaterial_) defaultMaterial_->BaseRelease();
     defaultMaterial_ = mat;
@@ -1408,6 +1464,7 @@ STDMETHODIMP MeshBuilderImpl::SetMaterial(LPDIRECT3DRMMATERIAL m) {
 }
 
 STDMETHODIMP MeshBuilderImpl::SetTextureTopology(BOOL wu, BOOL wv) {
+    SceneLock lock;
     wrapU_ = wu;
     wrapV_ = wv;
     for (auto* f : faces_) f->SetTextureTopology(wu, wv);
@@ -1415,6 +1472,7 @@ STDMETHODIMP MeshBuilderImpl::SetTextureTopology(BOOL wu, BOOL wv) {
 }
 
 STDMETHODIMP MeshBuilderImpl::SetVertex(DWORD index, D3DVALUE x, D3DVALUE y, D3DVALUE z) {
+    SceneLock lock;
     if (index >= vertices_.size()) return D3DRMERR_BADVALUE;
     vertices_[index] = { x, y, z };
     BumpAge();
@@ -1422,12 +1480,14 @@ STDMETHODIMP MeshBuilderImpl::SetVertex(DWORD index, D3DVALUE x, D3DVALUE y, D3D
 }
 
 STDMETHODIMP MeshBuilderImpl::SetNormal(DWORD index, D3DVALUE x, D3DVALUE y, D3DVALUE z) {
+    SceneLock lock;
     if (index >= normals_.size()) return D3DRMERR_BADVALUE;
     normals_[index] = { x, y, z };
     return D3DRM_OK;
 }
 
 STDMETHODIMP MeshBuilderImpl::SetTextureCoordinates(DWORD index, D3DVALUE u, D3DVALUE v) {
+    SceneLock lock;
     if (index >= uvs_.size()) {
         if (index < vertices_.size()) uvs_.resize(vertices_.size(), { 0.0f, 0.0f });
         else return D3DRMERR_BADVALUE;
@@ -1437,16 +1497,19 @@ STDMETHODIMP MeshBuilderImpl::SetTextureCoordinates(DWORD index, D3DVALUE u, D3D
 }
 
 STDMETHODIMP MeshBuilderImpl::SetVertexColor(DWORD index, D3DCOLOR c) {
+    SceneLock lock;
     if (index >= vertexColors_.size()) return D3DRMERR_BADVALUE;
     vertexColors_[index] = c;
     return D3DRM_OK;
 }
 
 STDMETHODIMP MeshBuilderImpl::SetVertexColorRGB(DWORD index, D3DVALUE r, D3DVALUE g, D3DVALUE b) {
+    SceneLock lock;
     return SetVertexColor(index, D3DRMCreateColorRGB(r, g, b));
 }
 
 STDMETHODIMP MeshBuilderImpl::GetFaces(LPDIRECT3DRMFACEARRAY* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* arr = new ArrayImpl<IDirect3DRMFaceArray, LPDIRECT3DRMFACE, D3DRM_IID_IDirect3DRMFaceArray>();
     for (auto* f : faces_) arr->PushAddRef(static_cast<LPDIRECT3DRMFACE>(f));
@@ -1455,6 +1518,7 @@ STDMETHODIMP MeshBuilderImpl::GetFaces(LPDIRECT3DRMFACEARRAY* out) {
 }
 
 STDMETHODIMP MeshBuilderImpl::GetVertices(DWORD* vcount, D3DVECTOR* vertices, DWORD* ncount, D3DVECTOR* normals, DWORD* face_data_size, DWORD* face_data) {
+    SceneLock lock;
     if (vcount) {
         if (vertices && *vcount >= vertices_.size() && !vertices_.empty()) {
             std::memcpy(vertices, vertices_.data(), vertices_.size() * sizeof(D3DVECTOR));
@@ -1490,6 +1554,7 @@ STDMETHODIMP MeshBuilderImpl::GetVertices(DWORD* vcount, D3DVECTOR* vertices, DW
 }
 
 STDMETHODIMP MeshBuilderImpl::GetTextureCoordinates(DWORD index, D3DVALUE* u, D3DVALUE* v) {
+    SceneLock lock;
     if (index >= uvs_.size()) {
         if (u) *u = 0.0f;
         if (v) *v = 0.0f;
@@ -1501,6 +1566,7 @@ STDMETHODIMP MeshBuilderImpl::GetTextureCoordinates(DWORD index, D3DVALUE* u, D3
 }
 
 STDMETHODIMP_(int) MeshBuilderImpl::AddVertex(D3DVALUE x, D3DVALUE y, D3DVALUE z) {
+    SceneLock lock;
     int idx = static_cast<int>(vertices_.size());
     vertices_.push_back({ x, y, z });
     uvs_.push_back({ 0.0f, 0.0f });
@@ -1509,12 +1575,14 @@ STDMETHODIMP_(int) MeshBuilderImpl::AddVertex(D3DVALUE x, D3DVALUE y, D3DVALUE z
 }
 
 STDMETHODIMP_(int) MeshBuilderImpl::AddNormal(D3DVALUE x, D3DVALUE y, D3DVALUE z) {
+    SceneLock lock;
     int idx = static_cast<int>(normals_.size());
     normals_.push_back({ x, y, z });
     return idx;
 }
 
 STDMETHODIMP MeshBuilderImpl::CreateFace(LPDIRECT3DRMFACE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* f = new FaceImpl(owner_, this);
     faces_.push_back(f);
@@ -1524,11 +1592,13 @@ STDMETHODIMP MeshBuilderImpl::CreateFace(LPDIRECT3DRMFACE* out) {
 }
 
 STDMETHODIMP_(D3DCOLOR) MeshBuilderImpl::GetVertexColor(DWORD index) {
+    SceneLock lock;
     if (index >= vertexColors_.size()) return 0xFFFFFFFFu;
     return vertexColors_[index];
 }
 
 STDMETHODIMP MeshBuilderImpl::CreateMesh(LPDIRECT3DRMMESH* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* mesh = new MeshImpl(owner_);
     std::vector<RenderBatch> batches;
@@ -1559,6 +1629,7 @@ STDMETHODIMP MeshBuilderImpl::CreateMesh(LPDIRECT3DRMMESH* out) {
 }
 
 STDMETHODIMP MeshBuilderImpl::GenerateNormals2(D3DVALUE, DWORD) {
+    SceneLock lock;
     // Compute smooth per-vertex normals by averaging adjacent face normals
     normals_.assign(vertices_.size(), { 0.0f, 0.0f, 0.0f });
     for (auto* f : faces_) {
@@ -1582,6 +1653,7 @@ STDMETHODIMP MeshBuilderImpl::GenerateNormals2(D3DVALUE, DWORD) {
 }
 
 STDMETHODIMP MeshBuilderImpl::GetFace(DWORD index, LPDIRECT3DRMFACE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (index >= faces_.size()) { *out = nullptr; return D3DRMERR_BADVALUE; }
     *out = static_cast<LPDIRECT3DRMFACE>(faces_[index]);
@@ -1685,31 +1757,37 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::Load(LPVOID fn, LPVOID name, D3DRMLOADOPT
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::AddMeshBuilder(LPDIRECT3DRMMESHBUILDER3 mb3, DWORD) {
+    SceneLock lock;
     auto* m = UnwrapAs<MeshBuilderImpl>(mb3, ObjKind::MeshBuilder);
     return m ? self->AddMeshBuilder(m->AsMB1()) : D3DRMERR_BADOBJECT;
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::AddFrame(LPDIRECT3DRMFRAME3 fr3) {
+    SceneLock lock;
     auto* f = UnwrapAs<FrameImpl>(fr3, ObjKind::Frame);
     return f ? self->AddFrame(f->AsFrame1()) : D3DRMERR_BADOBJECT;
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::AddFace(LPDIRECT3DRMFACE2 f2) {
+    SceneLock lock;
     auto* f = UnwrapAs<FaceImpl>(f2, ObjKind::Face);
     return f ? self->AddFace(static_cast<LPDIRECT3DRMFACE>(f)) : D3DRMERR_BADOBJECT;
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::SetTexture(LPDIRECT3DRMTEXTURE3 t3) {
+    SceneLock lock;
     auto* t = UnwrapAs<TextureImpl>(t3, ObjKind::Texture);
     return self->SetTexture(t ? t->AsTexture1() : nullptr);
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::SetMaterial(LPDIRECT3DRMMATERIAL2 m2) {
+    SceneLock lock;
     auto* m = UnwrapAs<MaterialImpl>(m2, ObjKind::Material);
     return self->SetMaterial(m ? m->AsMaterial1() : nullptr);
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::CreateFace(LPDIRECT3DRMFACE2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     LPDIRECT3DRMFACE f1 = nullptr;
     HRESULT hr = self->CreateFace(&f1);
@@ -1722,6 +1800,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::CreateFace(LPDIRECT3DRMFACE2* out) {
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::GetFace(DWORD i, LPDIRECT3DRMFACE2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (i >= self->faces_.size()) { *out = nullptr; return D3DRMERR_BADVALUE; }
     *out = self->faces_[i]->AsFace2();
@@ -1730,6 +1809,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::GetFace(DWORD i, LPDIRECT3DRMFACE2* out) 
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::GetVertex(DWORD i, LPD3DVECTOR out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (i >= self->vertices_.size()) return D3DRMERR_BADVALUE;
     *out = self->vertices_[i];
@@ -1737,6 +1817,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::GetVertex(DWORD i, LPD3DVECTOR out) {
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::GetNormal(DWORD i, LPD3DVECTOR out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (i >= self->normals_.size()) return D3DRMERR_BADVALUE;
     *out = self->normals_[i];
@@ -1744,6 +1825,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::GetNormal(DWORD i, LPD3DVECTOR out) {
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::DeleteVertices(DWORD first, DWORD count) {
+    SceneLock lock;
     if (first > self->vertices_.size() || count > self->vertices_.size() - first) return D3DRMERR_BADVALUE;
     self->vertices_.erase(self->vertices_.begin() + first, self->vertices_.begin() + first + count);
     self->uvs_.erase(self->uvs_.begin() + first, self->uvs_.begin() + first + count);
@@ -1752,12 +1834,14 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::DeleteVertices(DWORD first, DWORD count) 
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::DeleteNormals(DWORD first, DWORD count) {
+    SceneLock lock;
     if (first > self->normals_.size() || count > self->normals_.size() - first) return D3DRMERR_BADVALUE;
     self->normals_.erase(self->normals_.begin() + first, self->normals_.begin() + first + count);
     return D3DRM_OK;
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::DeleteFace(LPDIRECT3DRMFACE2 face) {
+    SceneLock lock;
     auto* fi = UnwrapAs<FaceImpl>(face, ObjKind::Face);
     if (!fi) return D3DRMERR_BADOBJECT;
     auto it = std::find(self->faces_.begin(), self->faces_.end(), fi);
@@ -1769,6 +1853,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::DeleteFace(LPDIRECT3DRMFACE2 face) {
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::Empty(DWORD) {
+    SceneLock lock;
     for (auto* f : self->faces_) { f->builder_ = nullptr; f->BaseRelease(); }
     self->faces_.clear();
     self->vertices_.clear();
@@ -1779,6 +1864,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::Empty(DWORD) {
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::AddFacesIndexed(DWORD flags, DWORD* indices, DWORD* first, DWORD* count) {
+    SceneLock lock;
     if (!indices || !count) return E_POINTER;
     DWORD startIdx = static_cast<DWORD>(self->faces_.size());
     bool vertsOnly = (flags & 1) != 0;
@@ -1802,6 +1888,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::AddFacesIndexed(DWORD flags, DWORD* indic
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::CreateSubMesh(LPUNKNOWN* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* sm = new MeshBuilderImpl(self->owner_);
     sm->parentMesh_ = self;
@@ -1812,6 +1899,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::CreateSubMesh(LPUNKNOWN* out) {
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::GetParentMesh(DWORD flags, LPUNKNOWN* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     MeshBuilderImpl* p = self->parentMesh_;
     if (flags == 2) {
@@ -1824,6 +1912,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::GetParentMesh(DWORD flags, LPUNKNOWN* out
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::GetSubMeshes(LPDWORD count, LPUNKNOWN* out) {
+    SceneLock lock;
     if (!count) return E_POINTER;
     if (!out) {
         *count = static_cast<DWORD>(self->subMeshes_.size());
@@ -1839,6 +1928,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::GetSubMeshes(LPDWORD count, LPUNKNOWN* ou
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::DeleteSubMesh(LPUNKNOWN sub) {
+    SceneLock lock;
     auto* sm = UnwrapAs<MeshBuilderImpl>(sub, ObjKind::MeshBuilder);
     if (!sm) return D3DRMERR_BADOBJECT;
     auto it = std::find(self->subMeshes_.begin(), self->subMeshes_.end(), sm);
@@ -1850,6 +1940,7 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::DeleteSubMesh(LPUNKNOWN sub) {
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::AddTriangles(DWORD, DWORD, DWORD vcount, LPVOID data) {
+    SceneLock lock;
     if (!data || vcount < 3) return D3DRMERR_BADVALUE;
     const auto* verts = static_cast<const D3DRMVERTEX*>(data);
     DWORD vBase = static_cast<DWORD>(self->vertices_.size());
@@ -1872,12 +1963,14 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::AddTriangles(DWORD, DWORD, DWORD vcount, 
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::SetVertices(DWORD first, DWORD count, LPD3DVECTOR v) {
+    SceneLock lock;
     if (!v || first > self->vertices_.size() || count > self->vertices_.size() - first) return D3DRMERR_BADVALUE;
     for (DWORD i = 0; i < count; ++i) self->vertices_[first + i] = v[i];
     return D3DRM_OK;
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::GetVertices(DWORD first, LPDWORD count, LPD3DVECTOR v) {
+    SceneLock lock;
     if (!count) return E_POINTER;
     if (first > self->vertices_.size()) return D3DRMERR_BADVALUE;
     DWORD avail = static_cast<DWORD>(self->vertices_.size()) - first;
@@ -1889,12 +1982,14 @@ STDMETHODIMP MeshBuilderImpl::MB3Shim::GetVertices(DWORD first, LPDWORD count, L
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::SetNormals(DWORD first, DWORD count, LPD3DVECTOR n) {
+    SceneLock lock;
     if (!n || first > self->normals_.size() || count > self->normals_.size() - first) return D3DRMERR_BADVALUE;
     for (DWORD i = 0; i < count; ++i) self->normals_[first + i] = n[i];
     return D3DRM_OK;
 }
 
 STDMETHODIMP MeshBuilderImpl::MB3Shim::GetNormals(DWORD first, LPDWORD count, LPD3DVECTOR n) {
+    SceneLock lock;
     if (!count) return E_POINTER;
     if (first > self->normals_.size()) return D3DRMERR_BADVALUE;
     DWORD avail = static_cast<DWORD>(self->normals_.size()) - first;
@@ -1964,6 +2059,7 @@ STDMETHODIMP ProgressiveMeshImpl::Load(LPVOID lpObjLocation, LPVOID lpObjId, D3D
 }
 
 STDMETHODIMP ProgressiveMeshImpl::GetLoadStatus(LPD3DRMPMESHLOADSTATUS lpStatus) {
+    SceneLock lock;
     if (!lpStatus) return E_POINTER;
     lpStatus->dwSize = sizeof(D3DRMPMESHLOADSTATUS);
     lpStatus->dwPMeshSize = 0;
@@ -1978,18 +2074,21 @@ STDMETHODIMP ProgressiveMeshImpl::GetLoadStatus(LPD3DRMPMESHLOADSTATUS lpStatus)
 }
 
 STDMETHODIMP ProgressiveMeshImpl::GetFaceDetail(LPDWORD out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = faceDetail_ ? faceDetail_ : static_cast<DWORD>(backing_->GetFaceCount());
     return D3DRM_OK;
 }
 
 STDMETHODIMP ProgressiveMeshImpl::GetVertexDetail(LPDWORD out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = vertexDetail_ ? vertexDetail_ : static_cast<DWORD>(backing_->GetVertexCount());
     return D3DRM_OK;
 }
 
 STDMETHODIMP ProgressiveMeshImpl::GetFaceDetailRange(LPDWORD mn, LPDWORD mx) {
+    SceneLock lock;
     DWORD fc = static_cast<DWORD>(backing_->GetFaceCount());
     if (mn) *mn = fc > 0 ? 1 : 0;
     if (mx) *mx = fc;
@@ -1997,6 +2096,7 @@ STDMETHODIMP ProgressiveMeshImpl::GetFaceDetailRange(LPDWORD mn, LPDWORD mx) {
 }
 
 STDMETHODIMP ProgressiveMeshImpl::GetVertexDetailRange(LPDWORD mn, LPDWORD mx) {
+    SceneLock lock;
     DWORD vc = static_cast<DWORD>(backing_->GetVertexCount());
     if (mn) *mn = vc > 0 ? 1 : 0;
     if (mx) *mx = vc;
@@ -2004,23 +2104,28 @@ STDMETHODIMP ProgressiveMeshImpl::GetVertexDetailRange(LPDWORD mn, LPDWORD mx) {
 }
 
 STDMETHODIMP ProgressiveMeshImpl::CreateMesh(LPDIRECT3DRMMESH* out) {
+    SceneLock lock;
     return backing_->CreateMesh(out);
 }
 
 STDMETHODIMP ProgressiveMeshImpl::Duplicate(LPDIRECT3DRMPROGRESSIVEMESH* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     return BaseClone(nullptr, D3DRM_IID_IDirect3DRMProgressiveMesh, reinterpret_cast<void**>(out));
 }
 
 STDMETHODIMP ProgressiveMeshImpl::GetBox(LPD3DRMBOX lpBBox) {
+    SceneLock lock;
     return backing_->GetBox(lpBBox);
 }
 
 STDMETHODIMP ProgressiveMeshImpl::SetQuality(D3DRMRENDERQUALITY q) {
+    SceneLock lock;
     return backing_->SetQuality(q);
 }
 
 STDMETHODIMP ProgressiveMeshImpl::GetQuality(LPD3DRMRENDERQUALITY out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = backing_->GetQuality();
     return D3DRM_OK;

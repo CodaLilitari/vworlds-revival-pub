@@ -2,6 +2,11 @@
 
 namespace d3drm {
 
+std::recursive_mutex& SceneLock::Mutex() {
+    static auto* mutex = new std::recursive_mutex; // never deleted, as other threads may still draw when the program ends
+    return *mutex;
+}
+
 ObjectBase::ObjectBase(Direct3DRMImpl* owner, ObjKind kind, const char* className)
     : owner_(owner), kind_(kind), className_(className ? className : "") {
     if (owner_) {
@@ -20,15 +25,17 @@ ULONG ObjectBase::BaseAddRef() {
 }
 
 ULONG ObjectBase::BaseRelease() {
-    ULONG c = --refCount_;
+    ULONG c = refCount_.load();
+    while (c > 1) {
+        if (refCount_.compare_exchange_weak(c, c - 1)) return c - 1;
+    }
+    SceneLock lock;
+    c = --refCount_; // more than 0, if somebody has taken a reference while we were waiting
     if (c == 0) {
         // Guard against re-entrancy inside destroy callbacks by keeping refCount >= 1
         refCount_.store(1);
         std::vector<DestroyEntry> cbs;
-        {
-            std::lock_guard<std::mutex> lock(objMutex_);
-            cbs.swap(destroyCallbacks_);
-        }
+        cbs.swap(destroyCallbacks_);
         LPDIRECT3DRMOBJECT selfObj = AsObject();
         for (const auto& entry : cbs) {
             if (entry.cb) {
@@ -55,13 +62,13 @@ HRESULT ObjectBase::BaseClone(LPUNKNOWN, REFIID, void** ppv) {
 
 HRESULT ObjectBase::ObjAddDestroyCallback(D3DRMOBJECTCALLBACK cb, LPVOID arg) {
     if (!cb) return D3DRMERR_BADVALUE;
-    std::lock_guard<std::mutex> lock(objMutex_);
+    SceneLock lock;
     destroyCallbacks_.push_back({ cb, arg });
     return D3DRM_OK;
 }
 
 HRESULT ObjectBase::ObjDeleteDestroyCallback(D3DRMOBJECTCALLBACK cb, LPVOID arg) {
-    std::lock_guard<std::mutex> lock(objMutex_);
+    SceneLock lock;
     for (auto it = destroyCallbacks_.begin(); it != destroyCallbacks_.end(); ++it) {
         if (it->cb == cb && it->arg == arg) {
             destroyCallbacks_.erase(it);
@@ -77,7 +84,7 @@ HRESULT ObjectBase::ObjSetAppData(DWORD_PTR data) {
 }
 
 HRESULT ObjectBase::ObjSetName(LPCSTR name) {
-    std::lock_guard<std::mutex> lock(objMutex_);
+    SceneLock lock;
     if (!name) {
         name_.clear();
     } else {
@@ -88,7 +95,7 @@ HRESULT ObjectBase::ObjSetName(LPCSTR name) {
 
 HRESULT ObjectBase::ObjGetName(LPDWORD lpdwSize, LPSTR lpName) const {
     if (!lpdwSize) return E_POINTER;
-    std::lock_guard<std::mutex> lock(objMutex_);
+    SceneLock lock;
     if (name_.empty()) {
         if (!lpName) {
             *lpdwSize = 0;
@@ -138,7 +145,7 @@ HRESULT ObjectBase::ObjGetClassName(LPDWORD lpdwSize, LPSTR lpName) const {
 
 HRESULT ObjectBase::ObjGetClientData(DWORD id, LPVOID* out) const {
     if (!out) return E_POINTER;
-    std::lock_guard<std::mutex> lock(objMutex_);
+    SceneLock lock;
     auto it = clientData_.find(id);
     if (it == clientData_.end()) {
         *out = nullptr;
@@ -152,7 +159,7 @@ HRESULT ObjectBase::ObjGetClientData(DWORD id, LPVOID* out) const {
 }
 
 HRESULT ObjectBase::ObjSetClientData(DWORD id, LPVOID data, DWORD flags) {
-    std::lock_guard<std::mutex> lock(objMutex_);
+    SceneLock lock;
     auto it = clientData_.find(id);
     if (it != clientData_.end()) {
         if ((it->second.flags & 0x04) && it->second.data) {
@@ -226,6 +233,7 @@ STDMETHODIMP PickedArrayImpl::QueryInterface(REFIID riid, void** ppv) {
 }
 
 STDMETHODIMP PickedArrayImpl::GetPick(DWORD index, LPDIRECT3DRMVISUAL* vis, LPDIRECT3DRMFRAMEARRAY* frames, LPD3DRMPICKDESC desc) {
+    SceneLock lock;
     if (index >= entries_.size()) return D3DRMERR_BADVALUE;
     const auto& e = entries_[index];
     if (vis) {
@@ -278,6 +286,7 @@ STDMETHODIMP Picked2ArrayImpl::QueryInterface(REFIID riid, void** ppv) {
 }
 
 STDMETHODIMP Picked2ArrayImpl::GetPick(DWORD index, LPDIRECT3DRMVISUAL* vis, LPDIRECT3DRMFRAMEARRAY* frames, LPD3DRMPICKDESC2 desc) {
+    SceneLock lock;
     if (index >= entries_.size()) return D3DRMERR_BADVALUE;
     const auto& e = entries_[index];
     if (vis) {

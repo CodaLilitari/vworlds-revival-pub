@@ -337,21 +337,25 @@ void DeviceImpl::ResizeFramebuffer(uint32_t w, uint32_t h) {
 }
 
 STDMETHODIMP DeviceImpl::Init(ULONG width, ULONG height) {
+    SceneLock lock;
     ResizeFramebuffer(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
     return D3DRM_OK;
 }
 
 STDMETHODIMP DeviceImpl::InitFromD3D(LPDIRECT3D, LPDIRECT3DDEVICE) {
+    SceneLock lock;
     if (width_ == 0 || height_ == 0) ResizeFramebuffer(640, 480);
     return D3DRM_OK;
 }
 
 STDMETHODIMP DeviceImpl::InitFromD3D2(LPDIRECT3D2, LPDIRECT3DDEVICE2) {
+    SceneLock lock;
     if (width_ == 0 || height_ == 0) ResizeFramebuffer(640, 480);
     return D3DRM_OK;
 }
 
 STDMETHODIMP DeviceImpl::InitFromClipper(LPDIRECTDRAWCLIPPER lpDDClipper, LPGUID, int width, int height) {
+    SceneLock lock;
 #if defined(_WIN32)
     if (clipper_) { clipper_->Release(); clipper_ = nullptr; }
     clipper_ = lpDDClipper;
@@ -379,6 +383,7 @@ STDMETHODIMP DeviceImpl::InitFromClipper(LPDIRECTDRAWCLIPPER lpDDClipper, LPGUID
 }
 
 STDMETHODIMP DeviceImpl::InitFromSurface(LPGUID, LPDIRECTDRAW, LPDIRECTDRAWSURFACE lpDDSBack) {
+    SceneLock lock;
     uint32_t w = 640, h = 480;
 #if defined(_WIN32)
     if (surface_) { surface_->Release(); surface_ = nullptr; }
@@ -515,6 +520,7 @@ STDMETHODIMP DeviceImpl::Update() {
         }
     }
 #endif
+    SceneLock lock;
     if (!updateCBs_.empty()) {
         D3DRECT rect{ 0, 0, static_cast<LONG>(width_), static_cast<LONG>(height_) };
         auto cbs = updateCBs_;
@@ -526,12 +532,14 @@ STDMETHODIMP DeviceImpl::Update() {
 }
 
 STDMETHODIMP DeviceImpl::AddUpdateCallback(D3DRMUPDATECALLBACK cb, LPVOID arg) {
+    SceneLock lock;
     if (!cb) return D3DRMERR_BADVALUE;
     updateCBs_.push_back({ cb, arg });
     return D3DRM_OK;
 }
 
 STDMETHODIMP DeviceImpl::DeleteUpdateCallback(D3DRMUPDATECALLBACK cb, LPVOID arg) {
+    SceneLock lock;
     for (auto it = updateCBs_.begin(); it != updateCBs_.end(); ++it) {
         if (it->cb == cb && it->arg == arg) { updateCBs_.erase(it); return D3DRM_OK; }
     }
@@ -539,6 +547,7 @@ STDMETHODIMP DeviceImpl::DeleteUpdateCallback(D3DRMUPDATECALLBACK cb, LPVOID arg
 }
 
 STDMETHODIMP DeviceImpl::GetViewports(LPDIRECT3DRMVIEWPORTARRAY* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* arr = new ArrayImpl<IDirect3DRMViewportArray, LPDIRECT3DRMVIEWPORT, D3DRM_IID_IDirect3DRMViewportArray>();
     for (auto* vp : viewports_) arr->PushAddRef(vp->AsVP1());
@@ -558,6 +567,7 @@ STDMETHODIMP DeviceImpl::WinDeviceShim::HandleActivate(WORD) {
 }
 
 STDMETHODIMP DeviceImpl::Dev3Shim::FindPreferredTextureFormat(DWORD, DWORD, LPDDPIXELFORMAT pf) {
+    SceneLock lock;
     if (!pf) return E_POINTER;
 #if defined(_WIN32)
     std::memset(pf, 0, sizeof(DDPIXELFORMAT));
@@ -621,6 +631,7 @@ HRESULT ViewportImpl::BaseQueryInterface(REFIID riid, void** ppv) {
 }
 
 STDMETHODIMP ViewportImpl::Init(LPDIRECT3DRMDEVICE dev, LPDIRECT3DRMFRAME camera, DWORD xpos, DWORD ypos, DWORD width, DWORD height) {
+    SceneLock lock;
     auto* d = UnwrapAs<DeviceImpl>(dev, ObjKind::Device);
     if (!d) return D3DRMERR_BADOBJECT;
     if (device_) device_->DetachViewport(this);
@@ -640,6 +651,7 @@ STDMETHODIMP ViewportImpl::Init(LPDIRECT3DRMDEVICE dev, LPDIRECT3DRMFRAME camera
 }
 
 STDMETHODIMP ViewportImpl::Configure(LONG x, LONG y, DWORD width, DWORD height) {
+    SceneLock lock;
     x_ = x;
     y_ = y;
     width_ = width;
@@ -648,6 +660,7 @@ STDMETHODIMP ViewportImpl::Configure(LONG x, LONG y, DWORD width, DWORD height) 
 }
 
 STDMETHODIMP ViewportImpl::SetCamera(LPDIRECT3DRMFRAME cam) {
+    SceneLock lock;
     auto* c = UnwrapAs<FrameImpl>(cam, ObjKind::Frame);
     if (camera_) camera_->BaseRelease();
     camera_ = c;
@@ -656,6 +669,7 @@ STDMETHODIMP ViewportImpl::SetCamera(LPDIRECT3DRMFRAME cam) {
 }
 
 STDMETHODIMP ViewportImpl::GetCamera(LPDIRECT3DRMFRAME* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (camera_) { *out = camera_->AsFrame1(); camera_->BaseAddRef(); }
     else *out = nullptr;
@@ -663,6 +677,7 @@ STDMETHODIMP ViewportImpl::GetCamera(LPDIRECT3DRMFRAME* out) {
 }
 
 STDMETHODIMP ViewportImpl::GetDevice(LPDIRECT3DRMDEVICE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (device_) { *out = device_->AsDevice1(); device_->BaseAddRef(); }
     else *out = nullptr;
@@ -792,6 +807,7 @@ HRESULT ViewportImpl::ClearInternal(DWORD flags) {
 }
 
 STDMETHODIMP ViewportImpl::Render(LPDIRECT3DRMFRAME scene) {
+    SceneLock sceneLock;
     if (!device_ || !device_->backend_) return D3DRMERR_BADDEVICE;
     auto* sceneFrame = UnwrapAs<FrameImpl>(scene, ObjKind::Frame);
     if (!sceneFrame) return D3DRMERR_BADOBJECT;
@@ -827,14 +843,17 @@ STDMETHODIMP ViewportImpl::Render(LPDIRECT3DRMFRAME scene) {
         if (f->zbufMode_ == D3DRMZBUFFER_ENABLE) zbuf = true;
         else if (f->zbufMode_ == D3DRMZBUFFER_DISABLE) zbuf = false;
 
-        for (auto* vis : f->visuals_) {
-            ObjectBase* ob = UnwrapObject(vis);
+        // By index, because a user visual's callback may change the frame, and even take the user visual out of it.
+        for (size_t i = 0; i < f->visuals_.size(); ++i) {
+            ObjectBase* ob = UnwrapObject(f->visuals_[i]);
             if (!ob) continue;
 
             if (ob->Kind() == ObjKind::UserVisual) {
                 auto* uv = static_cast<UserVisualImpl*>(ob);
                 if (uv->fn_) {
+                    uv->BaseAddRef();
                     uv->fn_(uv, uv->arg_, D3DRMUSERVISUAL_RENDER, nullptr, AsVP1());
+                    uv->BaseRelease();
                 }
                 continue;
             }
@@ -873,8 +892,8 @@ STDMETHODIMP ViewportImpl::Render(LPDIRECT3DRMFRAME scene) {
             }
         }
 
-        for (auto* ch : f->children_) {
-            self(self, ch, world, zbuf);
+        for (size_t i = 0; i < f->children_.size(); ++i) {
+            self(self, f->children_[i], world, zbuf);
         }
     };
 
@@ -917,6 +936,7 @@ STDMETHODIMP ViewportImpl::Render(LPDIRECT3DRMFRAME scene) {
 
     device_->trianglesDrawn_ = device_->backend_->Render(params, drawCalls, lights);
     lk.unlock();
+    sceneLock.Unlock();
 
     // A device on a surface draws right into it. V-Worlds then draws its own things on top and copies the surface to the
     // window, all without calling Update().
@@ -925,6 +945,7 @@ STDMETHODIMP ViewportImpl::Render(LPDIRECT3DRMFRAME scene) {
 }
 
 STDMETHODIMP ViewportImpl::Transform(D3DRMVECTOR4D* d, D3DVECTOR* s) {
+    SceneLock lock;
     if (!d || !s) return E_POINTER;
     Mat4 vp = Mat4::Mul(BuildViewMatrix(), BuildProjMatrix());
     float cx = s->x * vp.m[0][0] + s->y * vp.m[1][0] + s->z * vp.m[2][0] + vp.m[3][0];
@@ -940,6 +961,7 @@ STDMETHODIMP ViewportImpl::Transform(D3DRMVECTOR4D* d, D3DVECTOR* s) {
 }
 
 STDMETHODIMP ViewportImpl::InverseTransform(D3DVECTOR* d, D3DRMVECTOR4D* s) {
+    SceneLock lock;
     if (!d || !s) return E_POINTER;
     float w = std::fabs(s->w) > 1e-8f ? s->w : 1.0f;
     float sx = s->x / w;
@@ -956,6 +978,7 @@ STDMETHODIMP ViewportImpl::InverseTransform(D3DVECTOR* d, D3DRMVECTOR4D* s) {
 }
 
 STDMETHODIMP ViewportImpl::Pick(LONG x, LONG y, LPDIRECT3DRMPICKEDARRAY* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = nullptr;
 
@@ -992,25 +1015,30 @@ STDMETHODIMP ViewportImpl::Pick(LONG x, LONG y, LPDIRECT3DRMPICKEDARRAY* out) {
 
 // VP2Shim forwarding
 STDMETHODIMP ViewportImpl::VP2Shim::Init(LPDIRECT3DRMDEVICE3 dev, LPDIRECT3DRMFRAME3 cam, DWORD x, DWORD y, DWORD w, DWORD h) {
+    SceneLock lock;
     auto* d = UnwrapAs<DeviceImpl>(dev, ObjKind::Device);
     auto* c = UnwrapAs<FrameImpl>(cam, ObjKind::Frame);
     return self->Init(d ? d->AsDevice1() : nullptr, c ? c->AsFrame1() : nullptr, x, y, w, h);
 }
 STDMETHODIMP ViewportImpl::VP2Shim::Render(LPDIRECT3DRMFRAME3 scene) {
+    SceneLock lock;
     auto* s = UnwrapAs<FrameImpl>(scene, ObjKind::Frame);
     return self->Render(s ? s->AsFrame1() : nullptr);
 }
 STDMETHODIMP ViewportImpl::VP2Shim::SetCamera(LPDIRECT3DRMFRAME3 cam) {
+    SceneLock lock;
     auto* c = UnwrapAs<FrameImpl>(cam, ObjKind::Frame);
     return self->SetCamera(c ? c->AsFrame1() : nullptr);
 }
 STDMETHODIMP ViewportImpl::VP2Shim::GetCamera(LPDIRECT3DRMFRAME3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (self->camera_) { *out = self->camera_->AsFrame3(); self->camera_->BaseAddRef(); }
     else *out = nullptr;
     return D3DRM_OK;
 }
 STDMETHODIMP ViewportImpl::VP2Shim::GetDevice(LPDIRECT3DRMDEVICE3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (self->device_) { *out = self->device_->AsDevice3(); self->device_->BaseAddRef(); }
     else *out = nullptr;

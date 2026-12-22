@@ -1262,6 +1262,7 @@ HRESULT LoadXFile(
     if (!TokenizeXData(bytes, ctx.ts)) {
         return D3DRMERR_BADFILE;
     }
+    SceneLock lock; // reading the file didn't need it
     ctx.ParseTopLevel(parentFrame);
 
     // Attach top-level frames to parentFrame if given
@@ -1355,6 +1356,7 @@ HRESULT LoadXIntoFrame(
     if (!TokenizeXData(bytes, ctx.ts)) {
         return D3DRMERR_BADFILE;
     }
+    SceneLock lock; // reading the file didn't need it
     ctx.ParseTopLevel(targetFrame);
 
     bool stopFirst = (flags & D3DRMLOAD_FIRST) != 0;
@@ -1396,6 +1398,7 @@ HRESULT LoadXIntoMeshBuilder(
     if (!TokenizeXData(bytes, ctx.ts)) {
         return D3DRMERR_BADFILE;
     }
+    SceneLock lock; // reading the file didn't need it
     ctx.ParseTopLevel(nullptr);
 
     bool stopFirst = (flags & D3DRMLOAD_FIRST) != 0;
@@ -1445,6 +1448,7 @@ HRESULT LoadXIntoAnimationSet(
     if (!TokenizeXData(bytes, ctx.ts)) {
         return D3DRMERR_BADFILE;
     }
+    SceneLock lock; // reading the file didn't need it
     ctx.ParseTopLevel(parentFrame);
 
     for (auto* aset : ctx.topAnimSets) {

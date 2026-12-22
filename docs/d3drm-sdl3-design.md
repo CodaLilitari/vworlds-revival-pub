@@ -123,6 +123,13 @@ Measured across all **688** `.x` files in `content/`:
 - **No direction**: `SetOrientation` with a direction of (0, 0, 0) means (1, 0, 0), as in Microsoft's library. V-Worlds' sample worlds have such things, among them the ground of Landscape and Spuck.
 - **Modern mode (`VWORLDS_RENDER_MODE=modern`)**: bilinear texture filtering. It is meant to draw on the graphics card, but doesn't do that yet (see below).
 
+### Threads
+V-Worlds draws on a thread of its own (`PaintThread` in `vwocx/vwrendvw/vwrnvwct.cpp`) and changes the scene on the window's thread, without a lock of its own: it leaves that to this library. Microsoft's had a lock, as the comments in `d2d/d2drm.cpp` say ("inside D3D CS"). Until 22 December 2026 this one had none, and people who came and went crashed the client.
+- **One lock guards the whole scene** (`SceneLock` in `d3drm_internal.h`). Every method that does more than read or write a few numbers takes it first, `Render` keeps it for the whole picture, and the last `Release` keeps it while the object is taken apart. It is recursive, and held during callbacks.
+- **For programs that use user visuals**: when `DeleteVisual` returns, nobody is in the callback any more. `CVWGeometrySprite::CHold` relies on this. A callback may also take its own user visual out of the scene.
+- **Copying the finished picture** to the window or the DirectDraw surface only takes the framebuffer's own lock, which comes after the scene's where both are needed.
+- `TestTwoThreads` in `d3drm_sdl3/tests` changes the scene while it is drawn. It is also clean under ThreadSanitizer (checked by hand on Linux, 22 December 2026).
+
 ### Device & Window Integration
 - **RGBA Framebuffer + Depth Buffer**: Owned by each `DeviceImpl` (`width x height`), cleanly resized on `Init*` / viewport `Configure`.
 - **SDL3 GPU Acceleration (`renderer_sdl3.cpp`)**:

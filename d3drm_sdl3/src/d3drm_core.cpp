@@ -160,11 +160,13 @@ HRESULT LightImpl::BaseClone(LPUNKNOWN, REFIID riid, void** ppv) {
 }
 
 STDMETHODIMP LightImpl::SetEnableFrame(LPDIRECT3DRMFRAME f) {
+    SceneLock lock;
     enableFrame_ = UnwrapAs<FrameImpl>(f, ObjKind::Frame);
     return D3DRM_OK;
 }
 
 STDMETHODIMP LightImpl::GetEnableFrame(LPDIRECT3DRMFRAME* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (enableFrame_) {
         *out = enableFrame_->AsFrame1();
@@ -328,6 +330,7 @@ void FrameImpl::CombineTransform(D3DRMCOMBINETYPE type, const Mat4& t) {
 }
 
 STDMETHODIMP FrameImpl::AddChild(LPDIRECT3DRMFRAME child) {
+    SceneLock lock;
     auto* cf = UnwrapAs<FrameImpl>(child, ObjKind::Frame);
     if (!cf || cf == this) return D3DRMERR_BADOBJECT;
     if (cf->parent_ == this) return D3DRM_OK;
@@ -350,6 +353,7 @@ STDMETHODIMP FrameImpl::AddChild(LPDIRECT3DRMFRAME child) {
 }
 
 STDMETHODIMP FrameImpl::DeleteChild(LPDIRECT3DRMFRAME child) {
+    SceneLock lock;
     auto* cf = UnwrapAs<FrameImpl>(child, ObjKind::Frame);
     if (!cf) return D3DRMERR_BADOBJECT;
     auto it = std::find(children_.begin(), children_.end(), cf);
@@ -361,6 +365,7 @@ STDMETHODIMP FrameImpl::DeleteChild(LPDIRECT3DRMFRAME child) {
 }
 
 STDMETHODIMP FrameImpl::AddLight(LPDIRECT3DRMLIGHT light) {
+    SceneLock lock;
     auto* li = UnwrapAs<LightImpl>(light, ObjKind::Light);
     if (!li) return D3DRMERR_BADOBJECT;
     if (std::find(lights_.begin(), lights_.end(), li) == lights_.end()) {
@@ -371,6 +376,7 @@ STDMETHODIMP FrameImpl::AddLight(LPDIRECT3DRMLIGHT light) {
 }
 
 STDMETHODIMP FrameImpl::DeleteLight(LPDIRECT3DRMLIGHT light) {
+    SceneLock lock;
     auto* li = UnwrapAs<LightImpl>(light, ObjKind::Light);
     if (!li) return D3DRMERR_BADOBJECT;
     auto it = std::find(lights_.begin(), lights_.end(), li);
@@ -381,16 +387,19 @@ STDMETHODIMP FrameImpl::DeleteLight(LPDIRECT3DRMLIGHT light) {
 }
 
 STDMETHODIMP FrameImpl::AddMoveCallback(D3DRMFRAMEMOVECALLBACK cb, VOID* arg) {
+    SceneLock lock;
     return AddMoveCallback2(cb, arg, 0);
 }
 
 STDMETHODIMP FrameImpl::AddMoveCallback2(D3DRMFRAMEMOVECALLBACK cb, VOID* arg, DWORD flags) {
+    SceneLock lock;
     if (!cb) return D3DRMERR_BADVALUE;
     moveCB1_.push_back({ cb, arg, flags });
     return D3DRM_OK;
 }
 
 STDMETHODIMP FrameImpl::DeleteMoveCallback(D3DRMFRAMEMOVECALLBACK cb, VOID* arg) {
+    SceneLock lock;
     for (auto it = moveCB1_.begin(); it != moveCB1_.end(); ++it) {
         if (it->cb == cb && it->arg == arg) {
             moveCB1_.erase(it);
@@ -401,26 +410,31 @@ STDMETHODIMP FrameImpl::DeleteMoveCallback(D3DRMFRAMEMOVECALLBACK cb, VOID* arg)
 }
 
 STDMETHODIMP FrameImpl::AddTransform(D3DRMCOMBINETYPE type, D3DRMMATRIX4D mat) {
+    SceneLock lock;
     CombineTransform(type, Mat4::FromD3DRM(mat));
     return D3DRM_OK;
 }
 
 STDMETHODIMP FrameImpl::AddTranslation(D3DRMCOMBINETYPE type, D3DVALUE x, D3DVALUE y, D3DVALUE z) {
+    SceneLock lock;
     CombineTransform(type, Mat4::Translation(x, y, z));
     return D3DRM_OK;
 }
 
 STDMETHODIMP FrameImpl::AddScale(D3DRMCOMBINETYPE type, D3DVALUE sx, D3DVALUE sy, D3DVALUE sz) {
+    SceneLock lock;
     CombineTransform(type, Mat4::Scale(sx, sy, sz));
     return D3DRM_OK;
 }
 
 STDMETHODIMP FrameImpl::AddRotation(D3DRMCOMBINETYPE type, D3DVALUE x, D3DVALUE y, D3DVALUE z, D3DVALUE theta) {
+    SceneLock lock;
     CombineTransform(type, Mat4::Rotation(x, y, z, theta));
     return D3DRM_OK;
 }
 
 STDMETHODIMP FrameImpl::AddVisual(LPDIRECT3DRMVISUAL vis) {
+    SceneLock lock;
     if (!vis) return D3DRMERR_BADOBJECT;
     if (std::find(visuals_.begin(), visuals_.end(), vis) == visuals_.end()) {
         vis->AddRef();
@@ -430,6 +444,7 @@ STDMETHODIMP FrameImpl::AddVisual(LPDIRECT3DRMVISUAL vis) {
 }
 
 STDMETHODIMP FrameImpl::DeleteVisual(LPDIRECT3DRMVISUAL vis) {
+    SceneLock lock;
     if (!vis) return D3DRMERR_BADOBJECT;
     ObjectBase* targetObj = UnwrapObject(vis);
     for (auto it = visuals_.begin(); it != visuals_.end(); ++it) {
@@ -444,6 +459,7 @@ STDMETHODIMP FrameImpl::DeleteVisual(LPDIRECT3DRMVISUAL vis) {
 }
 
 STDMETHODIMP FrameImpl::GetChildren(LPDIRECT3DRMFRAMEARRAY* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* arr = new ArrayImpl<IDirect3DRMFrameArray, LPDIRECT3DRMFRAME, D3DRM_IID_IDirect3DRMFrameArray>();
     for (auto* ch : children_) arr->PushAddRef(ch->AsFrame1());
@@ -452,6 +468,7 @@ STDMETHODIMP FrameImpl::GetChildren(LPDIRECT3DRMFRAMEARRAY* out) {
 }
 
 STDMETHODIMP FrameImpl::GetLights(LPDIRECT3DRMLIGHTARRAY* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* arr = new ArrayImpl<IDirect3DRMLightArray, LPDIRECT3DRMLIGHT, D3DRM_IID_IDirect3DRMLightArray>();
     for (auto* l : lights_) arr->PushAddRef(l);
@@ -460,6 +477,7 @@ STDMETHODIMP FrameImpl::GetLights(LPDIRECT3DRMLIGHTARRAY* out) {
 }
 
 STDMETHODIMP FrameImpl::GetVisuals(LPDIRECT3DRMVISUALARRAY* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* arr = new ArrayImpl<IDirect3DRMVisualArray, LPDIRECT3DRMVISUAL, D3DRM_IID_IDirect3DRMVisualArray>();
     for (auto* v : visuals_) arr->PushAddRef(v);
@@ -468,6 +486,7 @@ STDMETHODIMP FrameImpl::GetVisuals(LPDIRECT3DRMVISUALARRAY* out) {
 }
 
 STDMETHODIMP FrameImpl::GetParent(LPDIRECT3DRMFRAME* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (parent_) {
         *out = parent_->AsFrame1();
@@ -479,6 +498,7 @@ STDMETHODIMP FrameImpl::GetParent(LPDIRECT3DRMFRAME* out) {
 }
 
 STDMETHODIMP FrameImpl::GetScene(LPDIRECT3DRMFRAME* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     FrameImpl* root = GetRootScene();
     *out = root->AsFrame1();
@@ -487,6 +507,7 @@ STDMETHODIMP FrameImpl::GetScene(LPDIRECT3DRMFRAME* out) {
 }
 
 STDMETHODIMP FrameImpl::GetTexture(LPDIRECT3DRMTEXTURE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (texture_) {
         *out = texture_->AsTexture1();
@@ -498,6 +519,7 @@ STDMETHODIMP FrameImpl::GetTexture(LPDIRECT3DRMTEXTURE* out) {
 }
 
 STDMETHODIMP FrameImpl::SetTexture(LPDIRECT3DRMTEXTURE t) {
+    SceneLock lock;
     auto* tex = UnwrapAs<TextureImpl>(t, ObjKind::Texture);
     if (texture_) texture_->BaseRelease();
     texture_ = tex;
@@ -506,6 +528,7 @@ STDMETHODIMP FrameImpl::SetTexture(LPDIRECT3DRMTEXTURE t) {
 }
 
 STDMETHODIMP FrameImpl::SetSceneBackgroundImage(LPDIRECT3DRMTEXTURE t) {
+    SceneLock lock;
     auto* tex = UnwrapAs<TextureImpl>(t, ObjKind::Texture);
     if (sceneBgImg_) sceneBgImg_->BaseRelease();
     sceneBgImg_ = tex;
@@ -514,6 +537,7 @@ STDMETHODIMP FrameImpl::SetSceneBackgroundImage(LPDIRECT3DRMTEXTURE t) {
 }
 
 STDMETHODIMP FrameImpl::GetMaterial(LPDIRECT3DRMMATERIAL* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (material_) {
         *out = material_->AsMaterial1();
@@ -525,6 +549,7 @@ STDMETHODIMP FrameImpl::GetMaterial(LPDIRECT3DRMMATERIAL* out) {
 }
 
 STDMETHODIMP FrameImpl::SetMaterial(LPDIRECT3DRMMATERIAL m) {
+    SceneLock lock;
     auto* mat = UnwrapAs<MaterialImpl>(m, ObjKind::Material);
     if (material_) material_->BaseRelease();
     material_ = mat;
@@ -533,11 +558,13 @@ STDMETHODIMP FrameImpl::SetMaterial(LPDIRECT3DRMMATERIAL m) {
 }
 
 STDMETHODIMP FrameImpl::GetTransform(D3DRMMATRIX4D out) {
+    SceneLock lock;
     local_.ToD3DRM(out);
     return D3DRM_OK;
 }
 
 STDMETHODIMP FrameImpl::GetPosition(LPDIRECT3DRMFRAME ref, LPD3DVECTOR out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     const FrameImpl* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     Mat4 m = GetMatrixRelativeTo(rf);
@@ -546,6 +573,7 @@ STDMETHODIMP FrameImpl::GetPosition(LPDIRECT3DRMFRAME ref, LPD3DVECTOR out) {
 }
 
 STDMETHODIMP FrameImpl::SetPosition(LPDIRECT3DRMFRAME ref, D3DVALUE x, D3DVALUE y, D3DVALUE z) {
+    SceneLock lock;
     const FrameImpl* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     D3DVECTOR pos{ x, y, z };
     if (rf && rf != parent_) {
@@ -568,6 +596,7 @@ STDMETHODIMP FrameImpl::SetPosition(LPDIRECT3DRMFRAME ref, D3DVALUE x, D3DVALUE 
 }
 
 STDMETHODIMP FrameImpl::GetOrientation(LPDIRECT3DRMFRAME ref, LPD3DVECTOR dir, LPD3DVECTOR up) {
+    SceneLock lock;
     const FrameImpl* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     Mat4 m = GetMatrixRelativeTo(rf);
     D3DVECTOR d{ m.m[2][0], m.m[2][1], m.m[2][2] };
@@ -580,6 +609,7 @@ STDMETHODIMP FrameImpl::GetOrientation(LPDIRECT3DRMFRAME ref, LPD3DVECTOR dir, L
 }
 
 STDMETHODIMP FrameImpl::SetOrientation(LPDIRECT3DRMFRAME ref, D3DVALUE dx, D3DVALUE dy, D3DVALUE dz, D3DVALUE ux, D3DVALUE uy, D3DVALUE uz) {
+    SceneLock lock;
     const FrameImpl* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     D3DVECTOR dir{ dx, dy, dz };
     D3DVECTOR up{ ux, uy, uz };
@@ -611,6 +641,7 @@ STDMETHODIMP FrameImpl::SetOrientation(LPDIRECT3DRMFRAME ref, D3DVALUE dx, D3DVA
 }
 
 STDMETHODIMP FrameImpl::SetQuaternion(LPDIRECT3DRMFRAME ref, D3DRMQUATERNION* q) {
+    SceneLock lock;
     if (!q) return E_POINTER;
     D3DRMMATRIX4D raw;
     D3DRMMatrixFromQuaternion(raw, q);
@@ -620,12 +651,14 @@ STDMETHODIMP FrameImpl::SetQuaternion(LPDIRECT3DRMFRAME ref, D3DRMQUATERNION* q)
 }
 
 STDMETHODIMP FrameImpl::GetRotation(LPDIRECT3DRMFRAME, LPD3DVECTOR axis, LPD3DVALUE theta) {
+    SceneLock lock;
     if (axis) *axis = rotAxis_;
     if (theta) *theta = rotTheta_;
     return D3DRM_OK;
 }
 
 STDMETHODIMP FrameImpl::SetRotation(LPDIRECT3DRMFRAME ref, D3DVALUE x, D3DVALUE y, D3DVALUE z, D3DVALUE theta) {
+    SceneLock lock;
     D3DVECTOR ax{ x, y, z };
     const FrameImpl* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     if (rf && rf != parent_) {
@@ -643,12 +676,14 @@ STDMETHODIMP FrameImpl::SetRotation(LPDIRECT3DRMFRAME ref, D3DVALUE x, D3DVALUE 
 }
 
 STDMETHODIMP FrameImpl::GetVelocity(LPDIRECT3DRMFRAME, LPD3DVECTOR out, BOOL with_rot) {
+    SceneLock lock;
     (void)with_rot;
     if (out) *out = vel_;
     return D3DRM_OK;
 }
 
 STDMETHODIMP FrameImpl::SetVelocity(LPDIRECT3DRMFRAME ref, D3DVALUE x, D3DVALUE y, D3DVALUE z, BOOL with_rot) {
+    SceneLock lock;
     D3DVECTOR v{ x, y, z };
     const FrameImpl* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     if (rf && rf != parent_) {
@@ -665,12 +700,14 @@ STDMETHODIMP FrameImpl::SetVelocity(LPDIRECT3DRMFRAME ref, D3DVALUE x, D3DVALUE 
 }
 
 STDMETHODIMP FrameImpl::Transform(D3DVECTOR* d, D3DVECTOR* s) {
+    SceneLock lock;
     if (!d || !s) return E_POINTER;
     *d = GetWorldMatrix().TransformPoint(*s);
     return D3DRM_OK;
 }
 
 STDMETHODIMP FrameImpl::InverseTransform(D3DVECTOR* d, D3DVECTOR* s) {
+    SceneLock lock;
     if (!d || !s) return E_POINTER;
     Mat4 inv;
     GetWorldMatrix().Invert(inv);
@@ -679,6 +716,7 @@ STDMETHODIMP FrameImpl::InverseTransform(D3DVECTOR* d, D3DVECTOR* s) {
 }
 
 STDMETHODIMP FrameImpl::LookAt(LPDIRECT3DRMFRAME target, LPDIRECT3DRMFRAME ref, D3DRMFRAMECONSTRAINT constraint) {
+    SceneLock lock;
     const FrameImpl* tf = UnwrapAs<FrameImpl>(target, ObjKind::Frame);
     if (!tf) return D3DRMERR_BADOBJECT;
     const FrameImpl* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
@@ -705,6 +743,7 @@ STDMETHODIMP FrameImpl::LookAt(LPDIRECT3DRMFRAME target, LPDIRECT3DRMFRAME ref, 
 }
 
 STDMETHODIMP FrameImpl::Move(D3DVALUE delta) {
+    SceneLock lock;
     // Apply angular velocity
     if (std::fabs(rotTheta_) > 1e-8f) {
         AddRotation(D3DRMCOMBINE_BEFORE, rotAxis_.x, rotAxis_.y, rotAxis_.z, rotTheta_ * delta);
@@ -737,6 +776,7 @@ STDMETHODIMP FrameImpl::Load(LPVOID filename, LPVOID name, D3DRMLOADOPTIONS flag
 }
 
 STDMETHODIMP FrameImpl::GetBox(LPD3DRMBOX b) {
+    SceneLock lock;
     if (!b) return E_POINTER;
     if (hasBox_) {
         *b = box_;
@@ -767,6 +807,7 @@ STDMETHODIMP FrameImpl::GetBox(LPD3DRMBOX b) {
 }
 
 STDMETHODIMP FrameImpl::GetHierarchyBox(LPD3DRMBOX b) {
+    SceneLock lock;
     if (!b) return E_POINTER;
     D3DRMBOX res{ { 0, 0, 0 }, { 0, 0, 0 } };
     bool any = false;
@@ -786,6 +827,7 @@ STDMETHODIMP FrameImpl::GetHierarchyBox(LPD3DRMBOX b) {
 }
 
 STDMETHODIMP FrameImpl::RayPick(LPDIRECT3DRMFRAME ref, LPD3DRMRAY ray, DWORD flags, LPDIRECT3DRMPICKED2ARRAY* out) {
+    SceneLock lock;
     if (!ray || !out) return E_POINTER;
     *out = nullptr;
     const FrameImpl* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
@@ -801,25 +843,30 @@ STDMETHODIMP FrameImpl::RayPick(LPDIRECT3DRMFRAME ref, LPD3DRMRAY ray, DWORD fla
 
 // Frame3Shim forwarding
 STDMETHODIMP FrameImpl::Frame3Shim::AddChild(LPDIRECT3DRMFRAME3 c) {
+    SceneLock lock;
     auto* f = UnwrapAs<FrameImpl>(c, ObjKind::Frame);
     return f ? self->AddChild(f->AsFrame1()) : D3DRMERR_BADOBJECT;
 }
 STDMETHODIMP FrameImpl::Frame3Shim::DeleteChild(LPDIRECT3DRMFRAME3 c) {
+    SceneLock lock;
     auto* f = UnwrapAs<FrameImpl>(c, ObjKind::Frame);
     return f ? self->DeleteChild(f->AsFrame1()) : D3DRMERR_BADOBJECT;
 }
 STDMETHODIMP FrameImpl::Frame3Shim::AddMoveCallback(D3DRMFRAME3MOVECALLBACK cb, VOID* arg, DWORD flags) {
+    SceneLock lock;
     if (!cb) return D3DRMERR_BADVALUE;
     self->moveCB3_.push_back({ cb, arg, flags });
     return D3DRM_OK;
 }
 STDMETHODIMP FrameImpl::Frame3Shim::DeleteMoveCallback(D3DRMFRAME3MOVECALLBACK cb, VOID* arg) {
+    SceneLock lock;
     for (auto it = self->moveCB3_.begin(); it != self->moveCB3_.end(); ++it) {
         if (it->cb == cb && it->arg == arg) { self->moveCB3_.erase(it); return D3DRM_OK; }
     }
     return D3DRMERR_NOTFOUND;
 }
 STDMETHODIMP FrameImpl::Frame3Shim::AddVisual(LPUNKNOWN u) {
+    SceneLock lock;
     if (!u) return D3DRMERR_BADOBJECT;
     LPDIRECT3DRMVISUAL v = nullptr;
     if (SUCCEEDED(u->QueryInterface(D3DRM_IID_IDirect3DRMVisual, reinterpret_cast<void**>(&v))) && v) {
@@ -830,6 +877,7 @@ STDMETHODIMP FrameImpl::Frame3Shim::AddVisual(LPUNKNOWN u) {
     return D3DRMERR_BADOBJECT;
 }
 STDMETHODIMP FrameImpl::Frame3Shim::DeleteVisual(LPUNKNOWN u) {
+    SceneLock lock;
     if (!u) return D3DRMERR_BADOBJECT;
     LPDIRECT3DRMVISUAL v = nullptr;
     if (SUCCEEDED(u->QueryInterface(D3DRM_IID_IDirect3DRMVisual, reinterpret_cast<void**>(&v))) && v) {
@@ -840,12 +888,14 @@ STDMETHODIMP FrameImpl::Frame3Shim::DeleteVisual(LPUNKNOWN u) {
     return D3DRMERR_NOTFOUND;
 }
 STDMETHODIMP FrameImpl::Frame3Shim::GetParent(LPDIRECT3DRMFRAME3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (self->parent_) { *out = self->parent_->AsFrame3(); self->parent_->BaseAddRef(); }
     else *out = nullptr;
     return D3DRM_OK;
 }
 STDMETHODIMP FrameImpl::Frame3Shim::GetScene(LPDIRECT3DRMFRAME3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     FrameImpl* root = self->GetRootScene();
     *out = root->AsFrame3();
@@ -853,80 +903,98 @@ STDMETHODIMP FrameImpl::Frame3Shim::GetScene(LPDIRECT3DRMFRAME3* out) {
     return D3DRM_OK;
 }
 STDMETHODIMP FrameImpl::Frame3Shim::GetPosition(LPDIRECT3DRMFRAME3 ref, LPD3DVECTOR out) {
+    SceneLock lock;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     return self->GetPosition(rf ? rf->AsFrame1() : nullptr, out);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::SetPosition(LPDIRECT3DRMFRAME3 ref, D3DVALUE x, D3DVALUE y, D3DVALUE z) {
+    SceneLock lock;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     return self->SetPosition(rf ? rf->AsFrame1() : nullptr, x, y, z);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::GetRotation(LPDIRECT3DRMFRAME3 ref, LPD3DVECTOR axis, LPD3DVALUE th) {
+    SceneLock lock;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     return self->GetRotation(rf ? rf->AsFrame1() : nullptr, axis, th);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::SetRotation(LPDIRECT3DRMFRAME3 ref, D3DVALUE x, D3DVALUE y, D3DVALUE z, D3DVALUE th) {
+    SceneLock lock;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     return self->SetRotation(rf ? rf->AsFrame1() : nullptr, x, y, z, th);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::GetVelocity(LPDIRECT3DRMFRAME3 ref, LPD3DVECTOR out, BOOL wr) {
+    SceneLock lock;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     return self->GetVelocity(rf ? rf->AsFrame1() : nullptr, out, wr);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::SetVelocity(LPDIRECT3DRMFRAME3 ref, D3DVALUE x, D3DVALUE y, D3DVALUE z, BOOL wr) {
+    SceneLock lock;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     return self->SetVelocity(rf ? rf->AsFrame1() : nullptr, x, y, z, wr);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::GetOrientation(LPDIRECT3DRMFRAME3 ref, LPD3DVECTOR dir, LPD3DVECTOR up) {
+    SceneLock lock;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     return self->GetOrientation(rf ? rf->AsFrame1() : nullptr, dir, up);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::SetOrientation(LPDIRECT3DRMFRAME3 ref, D3DVALUE dx, D3DVALUE dy, D3DVALUE dz, D3DVALUE ux, D3DVALUE uy, D3DVALUE uz) {
+    SceneLock lock;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     return self->SetOrientation(rf ? rf->AsFrame1() : nullptr, dx, dy, dz, ux, uy, uz);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::GetTransform(LPDIRECT3DRMFRAME3 ref, D3DRMMATRIX4D out) {
+    SceneLock lock;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     self->GetMatrixRelativeTo(rf).ToD3DRM(out);
     return D3DRM_OK;
 }
 STDMETHODIMP FrameImpl::Frame3Shim::GetTexture(LPDIRECT3DRMTEXTURE3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (self->texture_) { *out = self->texture_->AsTexture3(); self->texture_->BaseAddRef(); }
     else *out = nullptr;
     return D3DRM_OK;
 }
 STDMETHODIMP FrameImpl::Frame3Shim::SetTexture(LPDIRECT3DRMTEXTURE3 t) {
+    SceneLock lock;
     auto* tex = UnwrapAs<TextureImpl>(t, ObjKind::Texture);
     return self->SetTexture(tex ? tex->AsTexture1() : nullptr);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::SetSceneBackgroundImage(LPDIRECT3DRMTEXTURE3 t) {
+    SceneLock lock;
     auto* tex = UnwrapAs<TextureImpl>(t, ObjKind::Texture);
     return self->SetSceneBackgroundImage(tex ? tex->AsTexture1() : nullptr);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::GetMaterial(LPDIRECT3DRMMATERIAL2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     if (self->material_) { *out = static_cast<LPDIRECT3DRMMATERIAL2>(self->material_); self->material_->BaseAddRef(); }
     else *out = nullptr;
     return D3DRM_OK;
 }
 STDMETHODIMP FrameImpl::Frame3Shim::SetMaterial(LPDIRECT3DRMMATERIAL2 m) {
+    SceneLock lock;
     auto* mat = UnwrapAs<MaterialImpl>(m, ObjKind::Material);
     return self->SetMaterial(mat ? mat->AsMaterial1() : nullptr);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::SetQuaternion(LPDIRECT3DRMFRAME3 ref, D3DRMQUATERNION* q) {
+    SceneLock lock;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     return self->SetQuaternion(rf ? rf->AsFrame1() : nullptr, q);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::LookAt(LPDIRECT3DRMFRAME3 target, LPDIRECT3DRMFRAME3 ref, D3DRMFRAMECONSTRAINT c) {
+    SceneLock lock;
     auto* tf = UnwrapAs<FrameImpl>(target, ObjKind::Frame);
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     return self->LookAt(tf ? tf->AsFrame1() : nullptr, rf ? rf->AsFrame1() : nullptr, c);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::RayPick(LPDIRECT3DRMFRAME3 ref, LPD3DRMRAY ray, DWORD flags, LPDIRECT3DRMPICKED2ARRAY* out) {
+    SceneLock lock;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     return self->RayPick(rf ? rf->AsFrame1() : nullptr, ray, flags, out);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::GetVisuals(LPDWORD count, LPUNKNOWN* out) {
+    SceneLock lock;
     if (!count) return E_POINTER;
     DWORD avail = static_cast<DWORD>(self->visuals_.size());
     if (!out) {
@@ -960,6 +1028,7 @@ STDMETHODIMP FrameImpl::Frame3Shim::Load(LPVOID fn, LPVOID name, D3DRMLOADOPTION
     return self->Load(fn, name, fl, cb3 ? +thunk : nullptr, cb3 ? &br : nullptr);
 }
 STDMETHODIMP FrameImpl::Frame3Shim::TransformVectors(LPDIRECT3DRMFRAME3 ref, DWORD count, LPD3DVECTOR dst, LPD3DVECTOR src) {
+    SceneLock lock;
     if (!dst || !src) return E_POINTER;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     Mat4 m = rf ? self->GetMatrixRelativeTo(rf) : self->GetWorldMatrix();
@@ -967,6 +1036,7 @@ STDMETHODIMP FrameImpl::Frame3Shim::TransformVectors(LPDIRECT3DRMFRAME3 ref, DWO
     return D3DRM_OK;
 }
 STDMETHODIMP FrameImpl::Frame3Shim::InverseTransformVectors(LPDIRECT3DRMFRAME3 ref, DWORD count, LPD3DVECTOR dst, LPD3DVECTOR src) {
+    SceneLock lock;
     if (!dst || !src) return E_POINTER;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     Mat4 m = rf ? self->GetMatrixRelativeTo(rf) : self->GetWorldMatrix();
@@ -1029,6 +1099,7 @@ HRESULT AnimationImpl::BaseClone(LPUNKNOWN, REFIID riid, void** ppv) {
 }
 
 STDMETHODIMP AnimationImpl::AddRotateKey(D3DVALUE time, D3DRMQUATERNION* q) {
+    SceneLock lock;
     if (!q) return E_POINTER;
     D3DRMANIMATIONKEY k{};
     k.dwSize = sizeof(D3DRMANIMATIONKEY);
@@ -1041,6 +1112,7 @@ STDMETHODIMP AnimationImpl::AddRotateKey(D3DVALUE time, D3DRMQUATERNION* q) {
 }
 
 STDMETHODIMP AnimationImpl::AddPositionKey(D3DVALUE time, D3DVALUE x, D3DVALUE y, D3DVALUE z) {
+    SceneLock lock;
     D3DRMANIMATIONKEY k{};
     k.dwSize = sizeof(D3DRMANIMATIONKEY);
     k.dwKeyType = D3DRMANIMATION_POSITIONKEY;
@@ -1052,6 +1124,7 @@ STDMETHODIMP AnimationImpl::AddPositionKey(D3DVALUE time, D3DVALUE x, D3DVALUE y
 }
 
 STDMETHODIMP AnimationImpl::AddScaleKey(D3DVALUE time, D3DVALUE x, D3DVALUE y, D3DVALUE z) {
+    SceneLock lock;
     D3DRMANIMATIONKEY k{};
     k.dwSize = sizeof(D3DRMANIMATIONKEY);
     k.dwKeyType = D3DRMANIMATION_SCALEKEY;
@@ -1067,6 +1140,7 @@ void AnimationImpl::AddMatrixKey(D3DVALUE time, const Mat4& mat) {
 }
 
 STDMETHODIMP AnimationImpl::DeleteKey(D3DVALUE time) {
+    SceneLock lock;
     bool removed = false;
     keys_.erase(std::remove_if(keys_.begin(), keys_.end(), [&](const D3DRMANIMATIONKEY& k) {
         if (std::fabs(k.dvTime - time) < 1e-5f) { removed = true; return true; }
@@ -1080,6 +1154,7 @@ STDMETHODIMP AnimationImpl::DeleteKey(D3DVALUE time) {
 }
 
 STDMETHODIMP AnimationImpl::DeleteKeyByID(DWORD dwID) {
+    SceneLock lock;
     for (auto it = keys_.begin(); it != keys_.end(); ++it) {
         if (it->dwID == dwID) { keys_.erase(it); return D3DRM_OK; }
     }
@@ -1090,6 +1165,7 @@ STDMETHODIMP AnimationImpl::DeleteKeyByID(DWORD dwID) {
 }
 
 STDMETHODIMP AnimationImpl::AddKey(LPD3DRMANIMATIONKEY lpKey) {
+    SceneLock lock;
     if (!lpKey) return E_POINTER;
     D3DRMANIMATIONKEY k = *lpKey;
     k.dwSize = sizeof(D3DRMANIMATIONKEY);
@@ -1100,6 +1176,7 @@ STDMETHODIMP AnimationImpl::AddKey(LPD3DRMANIMATIONKEY lpKey) {
 }
 
 STDMETHODIMP AnimationImpl::ModifyKey(LPD3DRMANIMATIONKEY lpKey) {
+    SceneLock lock;
     if (!lpKey) return E_POINTER;
     for (auto& k : keys_) {
         if (k.dwID == lpKey->dwID) {
@@ -1112,6 +1189,7 @@ STDMETHODIMP AnimationImpl::ModifyKey(LPD3DRMANIMATIONKEY lpKey) {
 }
 
 STDMETHODIMP AnimationImpl::GetKeys(D3DVALUE dvTimeMin, D3DVALUE dvTimeMax, LPDWORD lpdwNumKeys, LPD3DRMANIMATIONKEY lpKey) {
+    SceneLock lock;
     if (!lpdwNumKeys) return E_POINTER;
     std::vector<D3DRMANIMATIONKEY> matched;
     for (const auto& k : keys_) {
@@ -1134,6 +1212,7 @@ STDMETHODIMP AnimationImpl::GetKeys(D3DVALUE dvTimeMin, D3DVALUE dvTimeMax, LPDW
 }
 
 STDMETHODIMP AnimationImpl::SetFrame(LPDIRECT3DRMFRAME3 frame) {
+    SceneLock lock;
     auto* f = UnwrapAs<FrameImpl>(frame, ObjKind::Frame);
     if (targetFrame_) targetFrame_->BaseRelease();
     targetFrame_ = f;
@@ -1142,6 +1221,7 @@ STDMETHODIMP AnimationImpl::SetFrame(LPDIRECT3DRMFRAME3 frame) {
 }
 
 STDMETHODIMP AnimationImpl::GetFrame(LPDIRECT3DRMFRAME3* lpD3DFrame) {
+    SceneLock lock;
     if (!lpD3DFrame) return E_POINTER;
     if (targetFrame_) {
         *lpD3DFrame = targetFrame_->AsFrame3();
@@ -1153,11 +1233,13 @@ STDMETHODIMP AnimationImpl::GetFrame(LPDIRECT3DRMFRAME3* lpD3DFrame) {
 }
 
 STDMETHODIMP AnimationImpl::Anim1Shim::SetFrame(LPDIRECT3DRMFRAME f) {
+    SceneLock lock;
     auto* fi = UnwrapAs<FrameImpl>(f, ObjKind::Frame);
     return self->SetFrame(fi ? fi->AsFrame3() : nullptr);
 }
 
 STDMETHODIMP AnimationImpl::SetTime(D3DVALUE time) {
+    SceneLock lock;
     if (!targetFrame_) return D3DRM_OK;
 
     const bool closed = (options_ & D3DRMANIMATION_CLOSED) != 0;
@@ -1323,6 +1405,7 @@ HRESULT AnimationSetImpl::BaseClone(LPUNKNOWN, REFIID riid, void** ppv) {
 }
 
 STDMETHODIMP AnimationSetImpl::AddAnimation(LPDIRECT3DRMANIMATION2 aid) {
+    SceneLock lock;
     auto* a = UnwrapAs<AnimationImpl>(aid, ObjKind::Animation);
     if (!a) return D3DRMERR_BADOBJECT;
     if (std::find(animations_.begin(), animations_.end(), a) == animations_.end()) {
@@ -1333,6 +1416,7 @@ STDMETHODIMP AnimationSetImpl::AddAnimation(LPDIRECT3DRMANIMATION2 aid) {
 }
 
 STDMETHODIMP AnimationSetImpl::DeleteAnimation(LPDIRECT3DRMANIMATION2 aid) {
+    SceneLock lock;
     auto* a = UnwrapAs<AnimationImpl>(aid, ObjKind::Animation);
     if (!a) return D3DRMERR_BADOBJECT;
     auto it = std::find(animations_.begin(), animations_.end(), a);
@@ -1343,6 +1427,7 @@ STDMETHODIMP AnimationSetImpl::DeleteAnimation(LPDIRECT3DRMANIMATION2 aid) {
 }
 
 STDMETHODIMP AnimationSetImpl::SetTime(D3DVALUE time) {
+    SceneLock lock;
     for (auto* a : animations_) {
         a->SetTime(time);
     }
@@ -1350,6 +1435,7 @@ STDMETHODIMP AnimationSetImpl::SetTime(D3DVALUE time) {
 }
 
 STDMETHODIMP AnimationSetImpl::GetAnimations(LPDIRECT3DRMANIMATIONARRAY* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* arr = new ArrayImpl<IDirect3DRMAnimationArray, LPDIRECT3DRMANIMATION2, D3DRM_IID_IDirect3DRMAnimationArray>();
     for (auto* a : animations_) arr->PushAddRef(a->AsAnim2());
@@ -1378,10 +1464,12 @@ STDMETHODIMP AnimationSetImpl::Load(LPVOID filename, LPVOID name, D3DRMLOADOPTIO
 }
 
 STDMETHODIMP AnimationSetImpl::AnimSet1Shim::AddAnimation(LPDIRECT3DRMANIMATION a) {
+    SceneLock lock;
     auto* ai = UnwrapAs<AnimationImpl>(a, ObjKind::Animation);
     return ai ? self->AddAnimation(ai->AsAnim2()) : D3DRMERR_BADOBJECT;
 }
 STDMETHODIMP AnimationSetImpl::AnimSet1Shim::DeleteAnimation(LPDIRECT3DRMANIMATION a) {
+    SceneLock lock;
     auto* ai = UnwrapAs<AnimationImpl>(a, ObjKind::Animation);
     return ai ? self->DeleteAnimation(ai->AsAnim2()) : D3DRMERR_BADOBJECT;
 }
@@ -1412,28 +1500,33 @@ HRESULT ShadowImpl::BaseQueryInterface(REFIID riid, void** ppv) {
     return E_NOINTERFACE;
 }
 STDMETHODIMP ShadowImpl::Init(LPUNKNOWN vis, LPDIRECT3DRMLIGHT light, D3DVALUE px, D3DVALUE py, D3DVALUE pz, D3DVALUE nx, D3DVALUE ny, D3DVALUE nz) {
+    SceneLock lock;
     SetVisual(vis, 0);
     SetLight(light, 0);
     return SetPlane(px, py, pz, nx, ny, nz, 0);
 }
 STDMETHODIMP ShadowImpl::GetVisual(LPDIRECT3DRMVISUAL* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = visual_;
     if (*out) (*out)->AddRef();
     return D3DRM_OK;
 }
 STDMETHODIMP ShadowImpl::SetVisual(LPUNKNOWN vis, DWORD) {
+    SceneLock lock;
     if (visual_) { visual_->Release(); visual_ = nullptr; }
     if (vis) vis->QueryInterface(D3DRM_IID_IDirect3DRMVisual, reinterpret_cast<void**>(&visual_));
     return D3DRM_OK;
 }
 STDMETHODIMP ShadowImpl::GetLight(LPDIRECT3DRMLIGHT* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = light_;
     if (*out) (*out)->AddRef();
     return D3DRM_OK;
 }
 STDMETHODIMP ShadowImpl::SetLight(LPDIRECT3DRMLIGHT l, DWORD) {
+    SceneLock lock;
     auto* li = UnwrapAs<LightImpl>(l, ObjKind::Light);
     if (light_) light_->BaseRelease();
     light_ = li;
@@ -1441,6 +1534,7 @@ STDMETHODIMP ShadowImpl::SetLight(LPDIRECT3DRMLIGHT l, DWORD) {
     return D3DRM_OK;
 }
 STDMETHODIMP ShadowImpl::GetPlane(LPD3DVALUE px, LPD3DVALUE py, LPD3DVALUE pz, LPD3DVALUE nx, LPD3DVALUE ny, LPD3DVALUE nz) {
+    SceneLock lock;
     if (px) { *px = planePos_.x; }
     if (py) { *py = planePos_.y; }
     if (pz) { *pz = planePos_.z; }
@@ -1450,6 +1544,7 @@ STDMETHODIMP ShadowImpl::GetPlane(LPD3DVALUE px, LPD3DVALUE py, LPD3DVALUE pz, L
     return D3DRM_OK;
 }
 STDMETHODIMP ShadowImpl::SetPlane(D3DVALUE px, D3DVALUE py, D3DVALUE pz, D3DVALUE nx, D3DVALUE ny, D3DVALUE nz, DWORD) {
+    SceneLock lock;
     planePos_ = { px, py, pz };
     planeNorm_ = { nx, ny, nz };
     return D3DRM_OK;
@@ -1468,6 +1563,7 @@ HRESULT WrapImpl::BaseQueryInterface(REFIID riid, void** ppv) {
     return E_NOINTERFACE;
 }
 STDMETHODIMP WrapImpl::Init(D3DRMWRAPTYPE type, LPDIRECT3DRMFRAME ref, D3DVALUE ox, D3DVALUE oy, D3DVALUE oz, D3DVALUE dx, D3DVALUE dy, D3DVALUE dz, D3DVALUE ux, D3DVALUE uy, D3DVALUE uz, D3DVALUE ou, D3DVALUE ov, D3DVALUE su, D3DVALUE sv) {
+    SceneLock lock;
     type_ = type;
     auto* rf = UnwrapAs<FrameImpl>(ref, ObjKind::Frame);
     if (ref_) ref_->BaseRelease();
@@ -1477,8 +1573,9 @@ STDMETHODIMP WrapImpl::Init(D3DRMWRAPTYPE type, LPDIRECT3DRMFRAME ref, D3DVALUE 
     ou_ = ou; ov_ = ov; su_ = su; sv_ = sv;
     return D3DRM_OK;
 }
-STDMETHODIMP WrapImpl::Apply(LPDIRECT3DRMOBJECT obj) { return ApplyRelative(nullptr, obj); }
+STDMETHODIMP WrapImpl::Apply(LPDIRECT3DRMOBJECT obj) { SceneLock lock; return ApplyRelative(nullptr, obj); }
 STDMETHODIMP WrapImpl::ApplyRelative(LPDIRECT3DRMFRAME frame, LPDIRECT3DRMOBJECT obj) {
+    SceneLock lock;
     if (!obj) return D3DRMERR_BADOBJECT;
     D3DVECTOR rx, ry, rz;
     MakeOrientationBasis(dir_, up_, rx, ry, rz);
@@ -1557,6 +1654,7 @@ HRESULT ClippedVisualImpl::BaseQueryInterface(REFIID riid, void** ppv) {
     return E_NOINTERFACE;
 }
 STDMETHODIMP ClippedVisualImpl::Init(LPDIRECT3DRMVISUAL v) {
+    SceneLock lock;
     if (visual_) visual_->Release();
     visual_ = v;
     if (visual_) visual_->AddRef();
@@ -1881,37 +1979,37 @@ HRESULT CreateLightInterpolator(Direct3DRMImpl* owner, REFIID riid, void** ppv) 
 Direct3DRMImpl::Direct3DRMImpl() = default;
 
 Direct3DRMImpl::~Direct3DRMImpl() {
-    std::lock_guard<std::mutex> lk(regMutex_);
+    SceneLock lock;
     for (auto* o : objects_) o->ClearOwner();
     objects_.clear();
     devices_.clear();
 }
 
 void Direct3DRMImpl::RegisterObject(ObjectBase* obj) {
-    std::lock_guard<std::mutex> lk(regMutex_);
+    SceneLock lock;
     objects_.push_back(obj);
 }
 
 void Direct3DRMImpl::UnregisterObject(ObjectBase* obj) {
-    std::lock_guard<std::mutex> lk(regMutex_);
+    SceneLock lock;
     auto it = std::find(objects_.begin(), objects_.end(), obj);
     if (it != objects_.end()) objects_.erase(it);
 }
 
 void Direct3DRMImpl::RegisterDevice(DeviceImpl* dev) {
-    std::lock_guard<std::mutex> lk(regMutex_);
+    SceneLock lock;
     devices_.push_back(dev);
 }
 
 void Direct3DRMImpl::UnregisterDevice(DeviceImpl* dev) {
-    std::lock_guard<std::mutex> lk(regMutex_);
+    SceneLock lock;
     auto it = std::find(devices_.begin(), devices_.end(), dev);
     if (it != devices_.end()) devices_.erase(it);
 }
 
 FrameImpl* Direct3DRMImpl::FindFrameByName(const char* name) {
     if (!name || !name[0]) return nullptr;
-    std::lock_guard<std::mutex> lk(regMutex_);
+    SceneLock lock;
     for (auto* o : objects_) {
         if (o->Kind() == ObjKind::Frame && StrIEq(o->Name().c_str(), name)) {
             return static_cast<FrameImpl*>(o);
@@ -1942,6 +2040,7 @@ HRESULT Direct3DRMImpl::BaseQueryInterface(REFIID riid, void** ppv) {
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateObject(REFCLSID rclsid, LPUNKNOWN pUnkOuter, REFIID riid, LPVOID* ppv) {
+    SceneLock lock;
     if (pUnkOuter) return CLASS_E_NOAGGREGATION;
     if (!ppv) return E_POINTER;
     *ppv = nullptr;
@@ -2057,6 +2156,7 @@ STDMETHODIMP Direct3DRMImpl::CreateObject(REFCLSID rclsid, LPUNKNOWN pUnkOuter, 
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateFrame(LPDIRECT3DRMFRAME parent, LPDIRECT3DRMFRAME* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* pf = UnwrapAs<FrameImpl>(parent, ObjKind::Frame);
     auto* f = new FrameImpl(this, pf);
@@ -2065,12 +2165,14 @@ STDMETHODIMP Direct3DRMImpl::CreateFrame(LPDIRECT3DRMFRAME parent, LPDIRECT3DRMF
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateMesh(LPDIRECT3DRMMESH* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = new MeshImpl(this);
     return D3DRM_OK;
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateMeshBuilder(LPDIRECT3DRMMESHBUILDER* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* mb = new MeshBuilderImpl(this);
     *out = mb->AsMB1();
@@ -2078,12 +2180,14 @@ STDMETHODIMP Direct3DRMImpl::CreateMeshBuilder(LPDIRECT3DRMMESHBUILDER* out) {
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateFace(LPDIRECT3DRMFACE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = new FaceImpl(this, nullptr);
     return D3DRM_OK;
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateAnimation(LPDIRECT3DRMANIMATION* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* a = new AnimationImpl(this);
     *out = a->AsAnim1();
@@ -2091,6 +2195,7 @@ STDMETHODIMP Direct3DRMImpl::CreateAnimation(LPDIRECT3DRMANIMATION* out) {
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateAnimationSet(LPDIRECT3DRMANIMATIONSET* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* s = new AnimationSetImpl(this);
     *out = s->AsSet1();
@@ -2098,6 +2203,7 @@ STDMETHODIMP Direct3DRMImpl::CreateAnimationSet(LPDIRECT3DRMANIMATIONSET* out) {
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateTexture(LPD3DRMIMAGE img, LPDIRECT3DRMTEXTURE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* t = new TextureImpl(this);
     t->SetColors(defaultTexColors_);
@@ -2111,16 +2217,19 @@ STDMETHODIMP Direct3DRMImpl::CreateTexture(LPD3DRMIMAGE img, LPDIRECT3DRMTEXTURE
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateLight(D3DRMLIGHTTYPE type, D3DCOLOR color, LPDIRECT3DRMLIGHT* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = new LightImpl(this, type, color);
     return D3DRM_OK;
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateLightRGB(D3DRMLIGHTTYPE type, D3DVALUE r, D3DVALUE g, D3DVALUE b, LPDIRECT3DRMLIGHT* out) {
+    SceneLock lock;
     return CreateLight(type, D3DRMCreateColorRGB(r, g, b), out);
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateMaterial(D3DVALUE power, LPDIRECT3DRMMATERIAL* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* m = new MaterialImpl(this, power);
     *out = m->AsMaterial1();
@@ -2128,6 +2237,7 @@ STDMETHODIMP Direct3DRMImpl::CreateMaterial(D3DVALUE power, LPDIRECT3DRMMATERIAL
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateDevice(DWORD w, DWORD h, LPDIRECT3DRMDEVICE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* d = new DeviceImpl(this);
     HRESULT hr = d->Init(w, h);
@@ -2137,6 +2247,7 @@ STDMETHODIMP Direct3DRMImpl::CreateDevice(DWORD w, DWORD h, LPDIRECT3DRMDEVICE* 
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateDeviceFromSurface(LPGUID g, LPDIRECTDRAW dd, LPDIRECTDRAWSURFACE s, LPDIRECT3DRMDEVICE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* d = new DeviceImpl(this);
     HRESULT hr = d->InitFromSurface(g, dd, s);
@@ -2146,6 +2257,7 @@ STDMETHODIMP Direct3DRMImpl::CreateDeviceFromSurface(LPGUID g, LPDIRECTDRAW dd, 
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateDeviceFromD3D(LPDIRECT3D d3d, LPDIRECT3DDEVICE dev, LPDIRECT3DRMDEVICE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* d = new DeviceImpl(this);
     HRESULT hr = d->InitFromD3D(d3d, dev);
@@ -2155,6 +2267,7 @@ STDMETHODIMP Direct3DRMImpl::CreateDeviceFromD3D(LPDIRECT3D d3d, LPDIRECT3DDEVIC
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateDeviceFromClipper(LPDIRECTDRAWCLIPPER c, LPGUID g, int w, int h, LPDIRECT3DRMDEVICE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* d = new DeviceImpl(this);
     HRESULT hr = d->InitFromClipper(c, g, w, h);
@@ -2164,6 +2277,7 @@ STDMETHODIMP Direct3DRMImpl::CreateDeviceFromClipper(LPDIRECTDRAWCLIPPER c, LPGU
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateTextureFromSurface(LPDIRECTDRAWSURFACE s, LPDIRECT3DRMTEXTURE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* t = new TextureImpl(this);
     HRESULT hr = t->InitFromSurface(s);
@@ -2173,6 +2287,7 @@ STDMETHODIMP Direct3DRMImpl::CreateTextureFromSurface(LPDIRECTDRAWSURFACE s, LPD
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateShadow(LPDIRECT3DRMVISUAL v, LPDIRECT3DRMLIGHT l, D3DVALUE px, D3DVALUE py, D3DVALUE pz, D3DVALUE nx, D3DVALUE ny, D3DVALUE nz, LPDIRECT3DRMVISUAL* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* sh = new ShadowImpl(this);
     sh->Init(v, l, px, py, pz, nx, ny, nz);
@@ -2181,6 +2296,7 @@ STDMETHODIMP Direct3DRMImpl::CreateShadow(LPDIRECT3DRMVISUAL v, LPDIRECT3DRMLIGH
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateViewport(LPDIRECT3DRMDEVICE dev, LPDIRECT3DRMFRAME cam, DWORD x, DWORD y, DWORD w, DWORD h, LPDIRECT3DRMVIEWPORT* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* vp = new ViewportImpl(this);
     HRESULT hr = vp->Init(dev, cam, x, y, w, h);
@@ -2190,6 +2306,7 @@ STDMETHODIMP Direct3DRMImpl::CreateViewport(LPDIRECT3DRMDEVICE dev, LPDIRECT3DRM
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateWrap(D3DRMWRAPTYPE type, LPDIRECT3DRMFRAME ref, D3DVALUE ox, D3DVALUE oy, D3DVALUE oz, D3DVALUE dx, D3DVALUE dy, D3DVALUE dz, D3DVALUE ux, D3DVALUE uy, D3DVALUE uz, D3DVALUE ou, D3DVALUE ov, D3DVALUE su, D3DVALUE sv, LPDIRECT3DRMWRAP* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* w = new WrapImpl(this);
     w->Init(type, ref, ox, oy, oz, dx, dy, dz, ux, uy, uz, ou, ov, su, sv);
@@ -2198,6 +2315,7 @@ STDMETHODIMP Direct3DRMImpl::CreateWrap(D3DRMWRAPTYPE type, LPDIRECT3DRMFRAME re
 }
 
 STDMETHODIMP Direct3DRMImpl::CreateUserVisual(D3DRMUSERVISUALCALLBACK fn, LPVOID arg, LPDIRECT3DRMUSERVISUAL* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* uv = new UserVisualImpl(this);
     uv->Init(fn, arg);
@@ -2206,6 +2324,7 @@ STDMETHODIMP Direct3DRMImpl::CreateUserVisual(D3DRMUSERVISUALCALLBACK fn, LPVOID
 }
 
 STDMETHODIMP Direct3DRMImpl::LoadTexture(const char* filename, LPDIRECT3DRMTEXTURE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* t = new TextureImpl(this);
     HRESULT hr = t->InitFromFile(filename);
@@ -2215,6 +2334,7 @@ STDMETHODIMP Direct3DRMImpl::LoadTexture(const char* filename, LPDIRECT3DRMTEXTU
 }
 
 STDMETHODIMP Direct3DRMImpl::LoadTextureFromResource(HRSRC rs, LPDIRECT3DRMTEXTURE* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* t = new TextureImpl(this);
     HRESULT hr = t->InitFromResource(rs);
@@ -2224,11 +2344,13 @@ STDMETHODIMP Direct3DRMImpl::LoadTextureFromResource(HRSRC rs, LPDIRECT3DRMTEXTU
 }
 
 STDMETHODIMP Direct3DRMImpl::SetSearchPath(LPCSTR path) {
+    SceneLock lock;
     searchPath_ = path ? path : "";
     return D3DRM_OK;
 }
 
 STDMETHODIMP Direct3DRMImpl::AddSearchPath(LPCSTR path) {
+    SceneLock lock;
     if (!path || !path[0]) return D3DRM_OK;
     if (!searchPath_.empty()) searchPath_.push_back(';');
     searchPath_ += path;
@@ -2236,6 +2358,7 @@ STDMETHODIMP Direct3DRMImpl::AddSearchPath(LPCSTR path) {
 }
 
 STDMETHODIMP Direct3DRMImpl::GetSearchPath(DWORD* size_return, LPSTR path_return) {
+    SceneLock lock;
     if (!size_return) return E_POINTER;
     DWORD needed = static_cast<DWORD>(searchPath_.size() + 1);
     if (!path_return) {
@@ -2252,19 +2375,19 @@ STDMETHODIMP Direct3DRMImpl::GetSearchPath(DWORD* size_return, LPSTR path_return
 }
 
 STDMETHODIMP Direct3DRMImpl::GetDevices(LPDIRECT3DRMDEVICEARRAY* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* arr = new ArrayImpl<IDirect3DRMDeviceArray, LPDIRECT3DRMDEVICE, D3DRM_IID_IDirect3DRMDeviceArray>();
-    std::lock_guard<std::mutex> lk(regMutex_);
     for (auto* d : devices_) arr->PushAddRef(d->AsDevice1());
     *out = arr;
     return D3DRM_OK;
 }
 
 STDMETHODIMP Direct3DRMImpl::GetNamedObject(const char* name, LPDIRECT3DRMOBJECT* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = nullptr;
     if (!name || !name[0]) return D3DRMERR_NOTFOUND;
-    std::lock_guard<std::mutex> lk(regMutex_);
     for (auto* o : objects_) {
         if (StrIEq(o->Name().c_str(), name)) {
             LPDIRECT3DRMOBJECT obj = o->AsObject();
@@ -2277,13 +2400,10 @@ STDMETHODIMP Direct3DRMImpl::GetNamedObject(const char* name, LPDIRECT3DRMOBJECT
 }
 
 STDMETHODIMP Direct3DRMImpl::EnumerateObjects(D3DRMOBJECTCALLBACK cb, LPVOID arg) {
+    SceneLock lock;
     if (!cb) return D3DRMERR_BADVALUE;
-    std::vector<ObjectBase*> snapshot;
-    {
-        std::lock_guard<std::mutex> lk(regMutex_);
-        snapshot = objects_;
-        for (auto* o : snapshot) o->BaseAddRef();
-    }
+    std::vector<ObjectBase*> snapshot = objects_;
+    for (auto* o : snapshot) o->BaseAddRef();
     for (auto* o : snapshot) {
         // D3DRM spec & V-Worlds vwgcacho.cpp: caller receives an AddRef'd reference and calls Release()!
         LPDIRECT3DRMOBJECT obj = o->AsObject();
@@ -2300,23 +2420,21 @@ STDMETHODIMP Direct3DRMImpl::Load(LPVOID src, LPVOID objId, LPIID* iids, DWORD i
 }
 
 STDMETHODIMP Direct3DRMImpl::Tick(D3DVALUE delta) {
+    SceneLock lock;
     // Move all root frames and update all devices (matching D3DRM::Tick)
     std::vector<FrameImpl*> roots;
     std::vector<DeviceImpl*> devs;
-    {
-        std::lock_guard<std::mutex> lk(regMutex_);
-        for (auto* o : objects_) {
-            if (o->Kind() == ObjKind::Frame) {
-                auto* f = static_cast<FrameImpl*>(o);
-                if (!f->parent_) {
-                    f->BaseAddRef();
-                    roots.push_back(f);
-                }
+    for (auto* o : objects_) {
+        if (o->Kind() == ObjKind::Frame) {
+            auto* f = static_cast<FrameImpl*>(o);
+            if (!f->parent_) {
+                f->BaseAddRef();
+                roots.push_back(f);
             }
         }
-        devs = devices_;
-        for (auto* d : devs) d->BaseAddRef();
     }
+    devs = devices_;
+    for (auto* d : devs) d->BaseAddRef();
     for (auto* f : roots) {
         f->Move(delta);
         f->BaseRelease();
@@ -2336,6 +2454,7 @@ STDMETHODIMP Direct3DRMImpl::Tick(D3DVALUE delta) {
 
 // RM2Shim forwarding
 STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateFrame(LPDIRECT3DRMFRAME p, LPDIRECT3DRMFRAME2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* pf = UnwrapAs<FrameImpl>(p, ObjKind::Frame);
     auto* f = new FrameImpl(self, pf);
@@ -2343,11 +2462,13 @@ STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateFrame(LPDIRECT3DRMFRAME p, LPDIRECT3
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateMeshBuilder(LPDIRECT3DRMMESHBUILDER2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = new MeshBuilderImpl(self);
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateTexture(LPD3DRMIMAGE i, LPDIRECT3DRMTEXTURE2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* t = new TextureImpl(self);
     if (i) {
@@ -2358,6 +2479,7 @@ STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateTexture(LPD3DRMIMAGE i, LPDIRECT3DRM
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateDevice(DWORD w, DWORD h, LPDIRECT3DRMDEVICE2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* d = new DeviceImpl(self);
     HRESULT hr = d->Init(w, h);
@@ -2366,6 +2488,7 @@ STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateDevice(DWORD w, DWORD h, LPDIRECT3DR
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateDeviceFromSurface(LPGUID g, LPDIRECTDRAW dd, LPDIRECTDRAWSURFACE s, LPDIRECT3DRMDEVICE2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* d = new DeviceImpl(self);
     HRESULT hr = d->InitFromSurface(g, dd, s);
@@ -2374,6 +2497,7 @@ STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateDeviceFromSurface(LPGUID g, LPDIRECT
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateDeviceFromD3D(LPDIRECT3D2 dd, LPDIRECT3DDEVICE2 dev, LPDIRECT3DRMDEVICE2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* d = new DeviceImpl(self);
     HRESULT hr = d->InitFromD3D2(dd, dev);
@@ -2382,6 +2506,7 @@ STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateDeviceFromD3D(LPDIRECT3D2 dd, LPDIRE
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateDeviceFromClipper(LPDIRECTDRAWCLIPPER c, LPGUID g, int w, int h, LPDIRECT3DRMDEVICE2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* d = new DeviceImpl(self);
     HRESULT hr = d->InitFromClipper(c, g, w, h);
@@ -2390,6 +2515,7 @@ STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateDeviceFromClipper(LPDIRECTDRAWCLIPPE
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateTextureFromSurface(LPDIRECTDRAWSURFACE s, LPDIRECT3DRMTEXTURE2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* t = new TextureImpl(self);
     HRESULT hr = t->InitFromSurface(s);
@@ -2398,6 +2524,7 @@ STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateTextureFromSurface(LPDIRECTDRAWSURFA
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM2Shim::LoadTexture(const char* f, LPDIRECT3DRMTEXTURE2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* t = new TextureImpl(self);
     HRESULT hr = t->InitFromFile(f);
@@ -2406,6 +2533,7 @@ STDMETHODIMP Direct3DRMImpl::RM2Shim::LoadTexture(const char* f, LPDIRECT3DRMTEX
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM2Shim::LoadTextureFromResource(HMODULE m, LPCTSTR n, LPCTSTR ty, LPDIRECT3DRMTEXTURE2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* t = new TextureImpl(self);
     HRESULT hr = t->InitFromResource2(m, n, ty);
@@ -2414,6 +2542,7 @@ STDMETHODIMP Direct3DRMImpl::RM2Shim::LoadTextureFromResource(HMODULE m, LPCTSTR
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateProgressiveMesh(LPDIRECT3DRMPROGRESSIVEMESH* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = new ProgressiveMeshImpl(self);
     return D3DRM_OK;
@@ -2421,6 +2550,7 @@ STDMETHODIMP Direct3DRMImpl::RM2Shim::CreateProgressiveMesh(LPDIRECT3DRMPROGRESS
 
 // RM3Shim forwarding
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateFrame(LPDIRECT3DRMFRAME3 p, LPDIRECT3DRMFRAME3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* pf = UnwrapAs<FrameImpl>(p, ObjKind::Frame);
     auto* f = new FrameImpl(self, pf);
@@ -2428,30 +2558,35 @@ STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateFrame(LPDIRECT3DRMFRAME3 p, LPDIRECT
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateMeshBuilder(LPDIRECT3DRMMESHBUILDER3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* mb = new MeshBuilderImpl(self);
     *out = mb->AsMB3();
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateFace(LPDIRECT3DRMFACE2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* f = new FaceImpl(self, nullptr);
     *out = f->AsFace2();
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateAnimation(LPDIRECT3DRMANIMATION2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* a = new AnimationImpl(self);
     *out = a->AsAnim2();
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateAnimationSet(LPDIRECT3DRMANIMATIONSET2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* s = new AnimationSetImpl(self);
     *out = s->AsSet2();
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateTexture(LPD3DRMIMAGE i, LPDIRECT3DRMTEXTURE3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* t = new TextureImpl(self);
     if (i) {
@@ -2462,11 +2597,13 @@ STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateTexture(LPD3DRMIMAGE i, LPDIRECT3DRM
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateMaterial(D3DVALUE p, LPDIRECT3DRMMATERIAL2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = new MaterialImpl(self, p);
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateDevice(DWORD w, DWORD h, LPDIRECT3DRMDEVICE3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* d = new DeviceImpl(self);
     HRESULT hr = d->Init(w, h);
@@ -2475,6 +2612,7 @@ STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateDevice(DWORD w, DWORD h, LPDIRECT3DR
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateDeviceFromSurface(LPGUID g, LPDIRECTDRAW dd, LPDIRECTDRAWSURFACE s, DWORD, LPDIRECT3DRMDEVICE3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* d = new DeviceImpl(self);
     HRESULT hr = d->InitFromSurface(g, dd, s);
@@ -2483,6 +2621,7 @@ STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateDeviceFromSurface(LPGUID g, LPDIRECT
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateDeviceFromD3D(LPDIRECT3D2 dd, LPDIRECT3DDEVICE2 dev, LPDIRECT3DRMDEVICE3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* d = new DeviceImpl(self);
     HRESULT hr = d->InitFromD3D2(dd, dev);
@@ -2491,6 +2630,7 @@ STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateDeviceFromD3D(LPDIRECT3D2 dd, LPDIRE
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateDeviceFromClipper(LPDIRECTDRAWCLIPPER c, LPGUID g, int w, int h, LPDIRECT3DRMDEVICE3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* d = new DeviceImpl(self);
     HRESULT hr = d->InitFromClipper(c, g, w, h);
@@ -2499,6 +2639,7 @@ STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateDeviceFromClipper(LPDIRECTDRAWCLIPPE
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateTextureFromSurface(LPDIRECTDRAWSURFACE s, LPDIRECT3DRMTEXTURE3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* t = new TextureImpl(self);
     HRESULT hr = t->InitFromSurface(s);
@@ -2507,6 +2648,7 @@ STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateTextureFromSurface(LPDIRECTDRAWSURFA
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateShadow(LPUNKNOWN v, LPDIRECT3DRMLIGHT l, D3DVALUE px, D3DVALUE py, D3DVALUE pz, D3DVALUE nx, D3DVALUE ny, D3DVALUE nz, LPDIRECT3DRMSHADOW2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* sh = new ShadowImpl(self);
     sh->Init(v, l, px, py, pz, nx, ny, nz);
@@ -2514,6 +2656,7 @@ STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateShadow(LPUNKNOWN v, LPDIRECT3DRMLIGH
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateViewport(LPDIRECT3DRMDEVICE3 d, LPDIRECT3DRMFRAME3 c, DWORD x, DWORD y, DWORD w, DWORD h, LPDIRECT3DRMVIEWPORT2* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* vp = new ViewportImpl(self);
     HRESULT hr = vp->AsVP2()->Init(d, c, x, y, w, h);
@@ -2522,10 +2665,12 @@ STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateViewport(LPDIRECT3DRMDEVICE3 d, LPDI
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateWrap(D3DRMWRAPTYPE t, LPDIRECT3DRMFRAME3 r, D3DVALUE ox, D3DVALUE oy, D3DVALUE oz, D3DVALUE dx, D3DVALUE dy, D3DVALUE dz, D3DVALUE ux, D3DVALUE uy, D3DVALUE uz, D3DVALUE ou, D3DVALUE ov, D3DVALUE su, D3DVALUE sv, LPDIRECT3DRMWRAP* out) {
+    SceneLock lock;
     auto* rf = UnwrapAs<FrameImpl>(r, ObjKind::Frame);
     return self->CreateWrap(t, rf ? rf->AsFrame1() : nullptr, ox, oy, oz, dx, dy, dz, ux, uy, uz, ou, ov, su, sv, out);
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::LoadTexture(const char* f, LPDIRECT3DRMTEXTURE3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* t = new TextureImpl(self);
     HRESULT hr = t->InitFromFile(f);
@@ -2534,6 +2679,7 @@ STDMETHODIMP Direct3DRMImpl::RM3Shim::LoadTexture(const char* f, LPDIRECT3DRMTEX
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::LoadTextureFromResource(HMODULE m, LPCTSTR n, LPCTSTR ty, LPDIRECT3DRMTEXTURE3* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* t = new TextureImpl(self);
     HRESULT hr = t->InitFromResource2(m, n, ty);
@@ -2561,11 +2707,13 @@ STDMETHODIMP Direct3DRMImpl::RM3Shim::Load(LPVOID s, LPVOID id, LPIID* iids, DWO
     return LoadXFile(self, s, id, iids, n, fl, lc, la, tc3 ? +thunk : nullptr, tc3 ? &br : nullptr, pf);
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateProgressiveMesh(LPDIRECT3DRMPROGRESSIVEMESH* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     *out = new ProgressiveMeshImpl(self);
     return D3DRM_OK;
 }
 STDMETHODIMP Direct3DRMImpl::RM3Shim::CreateClippedVisual(LPDIRECT3DRMVISUAL v, LPDIRECT3DRMCLIPPEDVISUAL* out) {
+    SceneLock lock;
     if (!out) return E_POINTER;
     auto* cv = new ClippedVisualImpl(self);
     cv->Init(v);

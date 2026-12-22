@@ -2,6 +2,7 @@
 #include "d3drm_internal.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -618,6 +620,25 @@ void TestProgressiveMeshTextureAndUserVisual() {
     GetPixelRGB(fb, w, 80, 60, r, g, b);
     CHECK(b > 180 && b > r + 100, "ProgressiveMesh quad rendered bright blue at center");
 
+    // A callback may take its user visual out of the scene, as V-Worlds' videos do when they are over.
+    struct Once { LPDIRECT3DRMFRAME frame; int calls; } once{ obj, 0 };
+    auto onceCb = [](LPDIRECT3DRMUSERVISUAL self, LPVOID arg, D3DRMUSERVISUALREASON, LPDIRECT3DRMDEVICE, LPDIRECT3DRMVIEWPORT) -> int {
+        auto* o = static_cast<Once*>(arg);
+        ++o->calls;
+        o->frame->DeleteVisual(self);
+        return TRUE;
+    };
+    LPDIRECT3DRMUSERVISUAL uvOnce = nullptr;
+    rm->CreateUserVisual(+onceCb, &once, &uvOnce);
+    obj->DeleteVisual(uv);
+    obj->AddVisual(uvOnce);
+    obj->AddVisual(uv);
+    uvOnce->Release(); // so the frame's reference is the last one
+    vp->Render(scene);
+    vp->Render(scene);
+    CHECK(once.calls == 1, "A callback can remove its own user visual");
+    CHECK(uvCallbackCount >= 2, "and the next one is still called");
+
     // In-memory Texture (D3DRMIMAGE 2x2 solid magenta) applied to a MeshBuilder via Wrap
     uint8_t texPixels[2 * 2 * 4] = {
         255, 0, 255, 255,  255, 0, 255, 255,
@@ -1027,6 +1048,114 @@ void TestDecals(const char* modeName) {
 // =============================================================================
 // Test 6: Full real .x content corpus test (ALL files under content/)
 // =============================================================================
+void TestTwoThreads(const char* modeName) {
+    std::printf("--- Test 5d (%s mode): One thread draws while another changes the scene ---\n", modeName);
+#if defined(_WIN32)
+    _putenv_s("VWORLDS_RENDER_MODE", modeName);
+#else
+    setenv("VWORLDS_RENDER_MODE", modeName, 1);
+#endif
+    // V-Worlds does this without any lock of its own: people come and go, and get new names, while they are drawn.
+    // Without the library's lock, this test crashes.
+    LPDIRECT3DRM rm = nullptr;
+    CHECK_HR(Direct3DRMCreate(&rm), "Direct3DRMCreate for two threads");
+    LPDIRECT3DRMDEVICE dev = nullptr;
+    LPDIRECT3DRMFRAME scene = nullptr, cam = nullptr;
+    LPDIRECT3DRMVIEWPORT vp = nullptr;
+    CHECK_HR(rm->CreateDevice(160, 120, &dev), "CreateDevice(160,120) for two threads");
+    rm->CreateFrame(nullptr, &scene);
+    rm->CreateFrame(scene, &cam);
+    cam->SetPosition(scene, 0, 0, -6.0f);
+    LPDIRECT3DRMLIGHT light = nullptr;
+    rm->CreateLightRGB(D3DRMLIGHT_AMBIENT, 1.0f, 1.0f, 1.0f, &light);
+    scene->AddLight(light);
+    rm->CreateViewport(dev, cam, 0, 0, 160, 120, &vp);
+
+    std::atomic<bool> stop{ false };
+    std::atomic<int> pictures{ 0 }, wrong{ 0 };
+    std::thread painter([&] {
+        while (!stop) {
+            if (FAILED(vp->Clear()) || FAILED(vp->Render(scene)) || FAILED(dev->Update())) ++wrong;
+            LPDIRECT3DRMPICKEDARRAY picked = nullptr;
+            if (SUCCEEDED(vp->Pick(80, 60, &picked)) && picked) {
+                for (DWORD i = 0; i < picked->GetSize(); ++i) {
+                    LPDIRECT3DRMVISUAL visual = nullptr;
+                    LPDIRECT3DRMFRAMEARRAY frames = nullptr;
+                    D3DRMPICKDESC desc{};
+                    if (SUCCEEDED(picked->GetPick(i, &visual, &frames, &desc))) {
+                        if (visual) visual->Release();
+                        if (frames) frames->Release();
+                    }
+                }
+                picked->Release();
+            }
+            ++pictures;
+        }
+    });
+
+    auto name = [&](uint32_t color) {
+        std::vector<uint32_t> pixels(64 * 16, color);
+        D3DRMIMAGE img{};
+        img.width = 64; img.height = 16; img.aspectx = 1; img.aspecty = 1;
+        img.depth = 32; img.rgb = TRUE; img.bytes_per_line = 64 * 4;
+        img.buffer1 = pixels.data();
+        img.red_mask = 0x000000FFu; img.green_mask = 0x0000FF00u;
+        img.blue_mask = 0x00FF0000u; img.alpha_mask = 0xFF000000u;
+        LPDIRECT3DRMTEXTURE tex = nullptr;
+        rm->CreateTexture(&img, &tex);
+        tex->SetDecalSize(2.0f, 0.5f);
+        tex->SetDecalOrigin(32, 16);
+        return tex;
+    };
+    for (int visit = 0; visit < 400 || pictures < 20; ++visit) {
+        LPDIRECT3DRMFRAME person = nullptr, label = nullptr;
+        LPDIRECT3DRMMESHBUILDER body = nullptr;
+        LPDIRECT3DRMMATERIAL skin = nullptr;
+        rm->CreateFrame(scene, &person);
+        rm->CreateFrame(person, &label);
+        rm->CreateMeshBuilder(&body);
+        D3DVECTOR corners[4] = { { -1, -1, 0 }, { -1, 1, 0 }, { 1, 1, 0 }, { 1, -1, 0 } };
+        DWORD face[6] = { 4, 0, 1, 2, 3, 0 };
+        body->AddFaces(4, corners, 0, nullptr, face, nullptr);
+        rm->CreateMaterial(5.0f, &skin);
+        LPDIRECT3DRMTEXTURE first = name(0xFF0000FFu), second = name(0xFF00FF00u);
+        person->AddVisual(body);
+        label->AddVisual(first);
+        for (int step = 0; step < 4; ++step) {
+            person->SetPosition(scene, static_cast<float>(step - 2), 0, static_cast<float>(visit % 5));
+            person->SetOrientation(scene, 0, 0, 1, 0, 1, 0);
+            body->SetColorRGB(0.25f * static_cast<float>(step), 1.0f, 0.5f);
+            body->Scale(0.9f, 1.1f, 1.0f);
+        }
+        body->SetTexture(first);
+        body->SetMaterial(skin);
+        label->DeleteVisual(first); // a new name
+        label->AddVisual(second);
+        first->Release();
+        body->SetTexture(second);
+        if (visit % 2) person->DeleteVisual(body);
+        scene->DeleteChild(person);
+        skin->Release();
+        second->Release();
+        body->Release();
+        label->Release();
+        person->Release();
+    }
+    stop = true;
+    painter.join();
+    CHECK(pictures >= 20 && wrong == 0, "Every picture was drawn while people came and went");
+    LPDIRECT3DRMFRAMEARRAY left = nullptr;
+    scene->GetChildren(&left);
+    CHECK(left && left->GetSize() == 1, "Nobody is left behind but the camera");
+    if (left) left->Release();
+    vp->Release();
+    light->Release();
+    cam->Release();
+    scene->Release();
+    dev->Release();
+    rm->Release();
+}
+
 void TestRealXCorpus(const fs::path& contentDir) {
     std::printf("--- Test 6: Real V-Worlds .x corpus (%s) ---\n", contentDir.string().c_str());
     if (!fs::exists(contentDir)) {
@@ -1233,6 +1362,8 @@ int main(int argc, char** argv) {
     TestColorKeyTransparency("modern");
     TestDecals("classic");
     TestDecals("modern");
+    TestTwoThreads("classic");
+    TestTwoThreads("modern");
     TestRealXCorpus(FindContentDir(argc, argv));
 
     std::printf("\n=== d3drm_sdl3_tests: %d passed, %d failed ===\n", g_passed, g_failed);
