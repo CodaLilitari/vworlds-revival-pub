@@ -367,6 +367,10 @@ STDMETHODIMP CVWClientObject::Connect(BSTR bstrInitialURL, IWorld** ppWorld)
 		goto ERROR_ENCOUNTERED;
 	}
 
+	// A session with the server alone (see ConnectToServer) ends here, because the world gets a connection of its own.
+	if (m_pPrimaryCon)
+		Disconnect();
+
 	hr = ConnectHelper(bstrInitialURL, ppWorld, &pVWComm, &pVWConnection, &dwCookie);
 	if (FAILED(hr))
 		goto ERROR_ENCOUNTERED;

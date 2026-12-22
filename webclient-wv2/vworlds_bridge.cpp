@@ -608,7 +608,7 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
             return wv2json::Value();
         }
 
-        // One world at a time: a client that has one, or a server without one, refuses the next.
+        // One world at a time: a client that has one refuses the next.
         LeaveWorld();
 
         HRESULT hr = E_FAIL;
@@ -616,12 +616,6 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
             CComBSTR bWorld(Utf8ToWide(world_name).c_str());
             hr = m_pClient->ConnectLocal(bWorld, &m_pWorld);
         } else {
-            // Establish server session before world connect (mirrors renderhost.cpp)
-            if (!server.empty()) {
-                CComBSTR bServer(Utf8ToWide(server).c_str());
-                CComPtr<IVWAdmin> pAdmin;
-                (void)m_pClient->ConnectToServer(bServer, VARIANT_TRUE, &pAdmin);
-            }
             std::string url = (world_name.find('/') != std::string::npos)
                                   ? world_name
                                   : (server + "/" + world_name);

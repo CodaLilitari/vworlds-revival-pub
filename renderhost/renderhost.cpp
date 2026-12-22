@@ -925,22 +925,8 @@ public:
         Log("CoCreateInstance(VWClient): hr=0x%08X", hr);
         if (FAILED(hr)) return;
 
-        // ConnectToServer
-        CComVariant vServer((LPCSTR)m_server);
-        CComVariant vTrue(true);
-        CComVariant vResult;
-
         DISPID dispid;
         OLECHAR* name;
-
-        name = L"ConnectToServer";
-        hr = pClient->GetIDsOfNames(IID_NULL, &name, 1, LOCALE_USER_DEFAULT, &dispid);
-        if (SUCCEEDED(hr)) {
-            CComVariant args[] = { vTrue, vServer };
-            DISPPARAMS dp = { args, NULL, 2, 0 };
-            hr = pClient->Invoke(dispid, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &dp, NULL, NULL, NULL);
-            Log("ConnectToServer: hr=0x%08X", hr);
-        }
 
         // Connect to world
         CString fullWorld;
