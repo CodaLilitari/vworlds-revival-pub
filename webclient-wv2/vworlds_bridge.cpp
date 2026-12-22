@@ -56,6 +56,19 @@ std::string ToLowerAscii(const std::string& s) {
     return out;
 }
 
+// Names are the same whatever their case, in any alphabet, as they are for V-Worlds itself.
+bool SameName(const std::string& a, const std::string& b) {
+    return CompareStringOrdinal(Utf8ToWide(a).c_str(), -1, Utf8ToWide(b).c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+
+bool IsOfType(IDispatch* pThingDisp, LPCOLESTR type) {
+    CComPtr<IThing> thing;
+    VARIANT_BOOL yes = VARIANT_FALSE;
+    return pThingDisp &&
+           SUCCEEDED(pThingDisp->QueryInterface(IID_IThing, reinterpret_cast<void**>(&thing))) && thing &&
+           SUCCEEDED(thing->IsOfType(CComBSTR(type), &yes)) && yes != VARIANT_FALSE;
+}
+
 HRESULT DispGetProp(IDispatch* pDisp, LPCOLESTR name, VARIANT* pOut) {
     if (!pDisp || !pOut) return E_POINTER;
     VariantInit(pOut);
@@ -370,6 +383,7 @@ void VWorldsBridge::Shutdown() {
     //    Dispatch invoke faults when child OCX windows are being torn down).
     m_pRenderView.Release();
     m_pSound.Release();
+    m_menuItems.clear();
 
 #ifdef VWORLDS_ENABLE_QUICKJS
     if (m_qjs) {
@@ -412,6 +426,18 @@ void VWorldsBridge::DetachRendererAndSound() {
     vNull.pdispVal = nullptr;
     if (m_pRenderView) DispPutProp(m_pRenderView, L"VWClient", vNull);
     if (m_pSound) DispPutProp(m_pSound, L"VWClient", vNull);
+}
+
+void VWorldsBridge::LeaveWorld() {
+    m_menuItems.clear();
+    DetachRendererAndSound();
+    if (m_pWorld) {
+        m_pWorld->Disconnect();
+        m_pWorld.Release();
+    }
+    m_pUser.Release();
+    if (m_pClient) m_pClient->Disconnect();
+    m_connected = false;
 }
 
 void VWorldsBridge::EmitEvent(const std::string& event_name, const wv2json::Value& payload) {
@@ -582,11 +608,8 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
             return wv2json::Value();
         }
 
-        if (m_pWorld) {
-            m_pWorld->Disconnect();
-            m_pWorld.Release();
-        }
-        m_pUser.Release();
+        // One world at a time: a client that has one, or a server without one, refuses the next.
+        LeaveWorld();
 
         HRESULT hr = E_FAIL;
         if (method == "connectLocal") {
@@ -606,6 +629,7 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
             hr = m_pClient->Connect(bUrl, &m_pWorld);
         }
         if (FAILED(hr) || !m_pWorld) {
+            LeaveWorld();
             char hbuf[32];
             snprintf(hbuf, sizeof(hbuf), "0x%08lX", static_cast<unsigned long>(hr));
             *out_error = "Failed to connect to world '" + world_name + "' (hr=" + std::string(hbuf) + ")";
@@ -616,6 +640,7 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
         CComBSTR bPass(Utf8ToWide(password).c_str());
         hr = m_pWorld->Connect(bUser, bPass, &m_pUser);
         if (FAILED(hr) || !m_pUser) {
+            LeaveWorld();
             char hbuf[32];
             snprintf(hbuf, sizeof(hbuf), "0x%08lX", static_cast<unsigned long>(hr));
             *out_error = "Connected to world, but avatar login failed for '" + user + "' (hr=" + std::string(hbuf) + ")";
@@ -631,14 +656,7 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
     }
 
     if (method == "disconnect") {
-        DetachRendererAndSound();
-        if (m_pWorld) {
-            m_pWorld->Disconnect();
-            m_pWorld.Release();
-        }
-        m_pUser.Release();
-        if (m_pClient) m_pClient->Disconnect();
-        m_connected = false;
+        LeaveWorld();
         wv2json::Value r = wv2json::Value::MakeObject();
         r.Set("connected", false);
         return r;
@@ -664,8 +682,9 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
         if (!m_pUser) { *out_error = "Not connected"; return wv2json::Value(); }
         CComPtr<IDispatch> uDisp;
         m_pUser->QueryInterface(IID_IDispatch, reinterpret_cast<void**>(&uDisp));
+        // What someone does, in their own words, is SayGesture. (Emote takes the name of a gesture first.)
         std::vector<CComVariant> args = { CComVariant(Utf8ToWide(params.Get("text").AsString()).c_str()) };
-        HRESULT hr = DispCall(uDisp, L"Emote", args);
+        HRESULT hr = DispCall(uDisp, L"SayGesture", args);
         if (FAILED(hr)) { *out_error = "Emote failed"; return wv2json::Value(); }
         wv2json::Value r = wv2json::Value::MakeObject();
         r.Set("sent", true);
@@ -721,7 +740,7 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
         if (!m_pUser) { *out_error = "Not connected"; return wv2json::Value(); }
         CComPtr<IDispatch> portal = ResolveTargetThing(params.Get("name").AsString());
         if (!portal) { *out_error = "Portal not found"; return wv2json::Value(); }
-        if (!DispGetBool(portal, L"IsPortal", false)) { *out_error = "That is not a portal"; return wv2json::Value(); }
+        if (!IsOfType(portal, L"Portal")) { *out_error = "That is not a portal"; return wv2json::Value(); }
         // IPortalExemplar::Transport(pThing) runs on the server, so wait for it before looking around.
         std::vector<CComVariant> uArg = { CComVariant(static_cast<IDispatch*>(m_pUser.p)) };
         HRESULT hr = DispCall(portal, L"Transport", uArg);
@@ -749,16 +768,17 @@ wv2json::Value VWorldsBridge::DispatchRpc(const std::string& method,
     }
 
     if (method == "invokeThingMenuItem") {
-        CComPtr<IDispatch> thing = ResolveTargetThing(params.Get("target").AsString());
-        if (!thing) { *out_error = "Target not found"; return wv2json::Value(); }
-        std::wstring verb = Utf8ToWide(params.Get("item").AsString());
-        std::vector<CComVariant> args;
-        if (m_pUser) args.push_back(CComVariant(static_cast<IDispatch*>(m_pUser.p)));
-        HRESULT hr = DispCall(thing, verb.c_str(), args);
-        if (FAILED(hr) && !args.empty()) hr = DispCall(thing, verb.c_str(), {});
+        // An item of the menu that getThingMenu gave last. It knows its own method, arguments and target.
+        const int index = params.Get("index").AsInt(-1);
+        if (index < 0 || index >= static_cast<int>(m_menuItems.size())) {
+            *out_error = "That menu is no longer there";
+            return wv2json::Value();
+        }
+        CComPtr<IDispatch> item = m_menuItems[index];
+        HRESULT hr = DispCall(item, L"Execute", {});
         if (FAILED(hr)) { *out_error = "Menu action failed"; return wv2json::Value(); }
         wv2json::Value r = wv2json::Value::MakeObject();
-        r.Set("invoked", params.Get("item").AsString());
+        r.Set("invoked", index);
         return r;
     }
 
@@ -896,9 +916,10 @@ wv2json::Value VWorldsBridge::SummarizeThing(IDispatch* pThingDisp) {
     obj.Set("name", DispGetString(pThingDisp, L"Name"));
     obj.Set("description", DispGetString(pThingDisp, L"Description"));
     obj.Set("geometry", DispGetString(pThingDisp, L"GeometryName"));
-    obj.Set("isAvatar", DispGetBool(pThingDisp, L"IsAvatar", false));
-    obj.Set("isPortal", DispGetBool(pThingDisp, L"IsPortal", false));
-    obj.Set("isVisible", DispGetBool(pThingDisp, L"IsVisible", true));
+    obj.Set("isAvatar", IsOfType(pThingDisp, L"Avatar"));
+    obj.Set("isPortal", IsOfType(pThingDisp, L"Portal"));
+    // Whether it belongs in a list of what is in a room. (IsVisible is about its picture.)
+    obj.Set("isVisible", DispGetBool(pThingDisp, L"IsUIVisible", true));
     CComPtr<IDispatch> pos = DispGetObj(pThingDisp, L"Position");
     if (pos) obj.Set("position", ReadVectorJson(pos));
     return obj;
@@ -932,7 +953,10 @@ wv2json::Value VWorldsBridge::BuildRoomSnapshot() {
         CComPtr<IDispatch> contents = DispGetObj(roomDisp, L"Contents");
         for (const auto& item : EnumCollectionDispatches(contents)) {
             wv2json::Value s = SummarizeThing(item);
-            if (s.Get("isAvatar").AsBool(false)) people.Push(std::move(s));
+            if (s.Get("isAvatar").AsBool(false)) {
+                // Somebody who has logged off stays in the room, without this property.
+                if (DispGetBool(item, L"IsConnected", false)) people.Push(std::move(s));
+            }
             else if (s.Get("isPortal").AsBool(false)) portals.Push(std::move(s));
             else things.Push(std::move(s));
         }
@@ -1027,17 +1051,38 @@ wv2json::Value VWorldsBridge::InspectThing(const std::string& target) {
     return out;
 }
 
+// The menu that a thing offers this user: GetMenuList gathers it from the thing, its type, its room and the user, and
+// lets every item update itself first.
 wv2json::Value VWorldsBridge::GetThingMenu(const std::string& target) {
-    wv2json::Value items = wv2json::Value::MakeArray();
+    m_menuItems.clear();
     CComPtr<IDispatch> disp = ResolveTargetThing(target);
-    if (!disp) return items;
+    if (!disp) return wv2json::Value::MakeArray();
+    CComVariant list;
+    if (FAILED(DispCall(disp, L"GetMenuList", {}, &list)) || list.vt != VT_DISPATCH) {
+        return wv2json::Value::MakeArray();
+    }
+    return MenuToJson(list.pdispVal, 0);
+}
 
-    CComPtr<IDispatch> menu = DispGetObj(disp, L"Menu");
+wv2json::Value VWorldsBridge::MenuToJson(IDispatch* menu, int depth) {
+    enum { kGrayed = 0x1, kDisabled = 0x2, kInvisible = 0x4, kChecked = 0x8, kSeparator = 0x800 };  // menuitem.idl
+    wv2json::Value items = wv2json::Value::MakeArray();
+    if (depth > 3) return items;
     for (const auto& entry : EnumCollectionDispatches(menu)) {
+        const long flags = DispGetLong(entry, L"Flags", 0);
+        if (flags & kInvisible) continue;
+        std::string text;
+        for (char c : DispGetString(entry, L"MenuText")) {
+            if (c != '&') text.push_back(c);    // marks the letter to press, in a Windows menu
+        }
         wv2json::Value mi = wv2json::Value::MakeObject();
-        mi.Set("name", DispGetString(entry, L"Name"));
-        mi.Set("method", DispGetString(entry, L"MethodName"));
-        mi.Set("enabled", DispGetBool(entry, L"Enabled", true));
+        mi.Set("name", text);
+        mi.Set("index", static_cast<int>(m_menuItems.size()));
+        mi.Set("enabled", (flags & (kGrayed | kDisabled)) == 0);
+        mi.Set("checked", (flags & kChecked) != 0);
+        mi.Set("separator", (flags & kSeparator) != 0);
+        m_menuItems.push_back(entry);
+        if (CComPtr<IDispatch> sub = DispGetObj(entry, L"SubMenu")) mi.Set("items", MenuToJson(sub, depth + 1));
         items.Push(std::move(mi));
     }
     return items;
@@ -1084,11 +1129,11 @@ CComPtr<IDispatch> VWorldsBridge::ResolveTargetThing(const std::string& target) 
         CComPtr<IDispatch> roomDisp = DispGetObj(uDisp, L"Container");
         if (roomDisp) {
             for (const auto& item : EnumCollectionDispatches(DispGetObj(roomDisp, L"Contents"))) {
-                if (ToLowerAscii(DispGetString(item, L"Name")) == low) return item;
+                if (SameName(DispGetString(item, L"Name"), target)) return item;
             }
         }
         for (const auto& item : EnumCollectionDispatches(DispGetObj(uDisp, L"Contents"))) {
-            if (ToLowerAscii(DispGetString(item, L"Name")) == low) return item;
+            if (SameName(DispGetString(item, L"Name"), target)) return item;
         }
     }
 
@@ -1103,13 +1148,13 @@ CComPtr<IDispatch> VWorldsBridge::ResolveTargetThing(const std::string& target) 
     return nullptr;
 }
 
-std::string VWorldsBridge::GetAvatarStorePath() const {
+std::filesystem::path VWorldsBridge::GetAvatarStorePath() const {
     wchar_t appData[MAX_PATH] = {};
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, appData))) {
         std::filesystem::path dir = std::filesystem::path(appData) / L"VWorlds";
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
-        return (dir / L"avatars.json").string();
+        return dir / L"avatars.json";
     }
     return "avatars.json";
 }

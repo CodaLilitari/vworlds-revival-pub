@@ -25,6 +25,7 @@
       user-select: none;
     }
     .chat-panel {
+      position: relative;
       display: grid;
       grid-template-rows: 1fr 40px;
       border-right: 1px solid var(--border);
@@ -38,7 +39,8 @@
       background: var(--surface);
       border-top: 1px solid var(--border);
     }
-    .chat-input-row input { flex: 1; }
+    #chat-input { flex: 1; }
+    .chat-panel .emoji-picker { inset: 0 0 40px 0; }
     .sidebar {
       grid-row: 2 / 4;
       grid-column: 2;
@@ -112,12 +114,13 @@
       <span id="viewport-placeholder">3D Viewport (docked native VWRenderView HWND)</span>
     </section>
 
-    <section class="chat-panel">
+    <section id="chat-panel" class="chat-panel">
       <div id="chat-log" class="log-feed" aria-live="polite"></div>
       <form id="chat-form" class="chat-input-row">
         <select id="whisper-target" title="Speak to room or whisper to an avatar">
           <option value="">Room (Say)</option>
         </select>
+        <button type="button" id="btn-emoji" class="emoji" title="Emoji" aria-label="Emoji">🙂</button>
         <input id="chat-input" type="text" autocomplete="off" placeholder="Type to speak (Shift+Enter to emote)..." />
         <button type="submit" class="primary">Say</button>
         <button type="button" id="btn-emote">Emote</button>

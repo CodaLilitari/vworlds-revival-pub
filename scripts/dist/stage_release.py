@@ -83,6 +83,10 @@ THIRD_PARTY: Tuple[Tuple[str, str, Optional[str]], ...] = (
     ("HIDAPI (in SDL 3)", "_deps/sdl3-src/src/hidapi/LICENSE-bsd.txt", "sdl3"),
     ("yuv2rgb (in SDL 3)", "_deps/sdl3-src/src/video/yuv2rgb/LICENSE", "sdl3"),
 )
+# The same for data in our own pages, whose license is in the repository.
+THIRD_PARTY_CONTENT: Tuple[Tuple[str, str], ...] = (
+    ("The names of emoji (in content/Client-WV2/shared/emoji-data.js)", "content/Client-WV2/shared/emoji-license.txt"),
+)
 NOTICES_NAME = "THIRD-PARTY-NOTICES.txt"
 
 VARIANT_SPECS: Dict[str, Dict[str, object]] = {
@@ -189,18 +193,19 @@ def build_portable_readme(variant: str, version: str) -> str:
     )
 
 
-def collect_notices(build_tree: Path, d3drm_kind: str) -> str:
+def collect_notices(repo_root: Path, build_tree: Path, d3drm_kind: str) -> str:
     parts = [
         "Third-party notices for VWorlds Revival\n\n"
-        "V-Worlds itself is under license.txt. Its binaries also contain the software below,\n"
+        "V-Worlds itself is under license.txt. It also contains the software and data below,\n"
         "each under its own license.\n"
     ]
-    for title, pattern, only_with in THIRD_PARTY:
-        if only_with not in (None, d3drm_kind):
-            continue
-        found = sorted(build_tree.glob(pattern))
+    places = [(title, build_tree, pattern) for title, pattern, only_with in THIRD_PARTY
+              if only_with in (None, d3drm_kind)]
+    places += [(title, repo_root, pattern) for title, pattern in THIRD_PARTY_CONTENT]
+    for title, root, pattern in places:
+        found = sorted(root.glob(pattern))
         if not found:
-            raise FileNotFoundError(f"No license for {title}: expected {build_tree / pattern}")
+            raise FileNotFoundError(f"No license for {title}: expected {root / pattern}")
         text = found[-1].read_text(encoding="utf-8-sig", errors="replace").strip()
         parts.append(f"{'=' * 78}\n{title}\n{'=' * 78}\n\n{text}\n")
     return "\n".join(parts)
@@ -371,7 +376,7 @@ def stage_release(
         if src_doc.is_file():
             shutil.copy2(src_doc, out_dir / doc_name)
 
-    (out_dir / NOTICES_NAME).write_text(collect_notices(build_dir.parent, d3drm_kind), encoding="utf-8")
+    (out_dir / NOTICES_NAME).write_text(collect_notices(repo_root, build_dir.parent, d3drm_kind), encoding="utf-8")
 
     (out_dir / "README-PORTABLE.txt").write_text(
         build_portable_readme(variant, version), encoding="utf-8"

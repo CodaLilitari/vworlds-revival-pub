@@ -3,7 +3,11 @@ import {
   VWorldsBridgeClient,
   bindViewportObserver,
   createPrefsStore,
+  parseDirectory,
 } from '../shared/bridge.js';
+import { appendLine, followWorld, line, putText, soon } from '../shared/chat.js';
+import { createEmojiPicker } from '../shared/emoji.js';
+import { detectGesture } from '../shared/gestures.js';
 
 const bridge = new VWorldsBridgeClient();
 const prefs = createPrefsStore('vworlds.wv2.basic');
@@ -15,6 +19,8 @@ const els = {
   chatLog: document.getElementById('chat-log'),
   chatForm: document.getElementById('chat-form'),
   chatInput: document.getElementById('chat-input'),
+  chatPanel: document.getElementById('chat-panel'),
+  btnEmoji: document.getElementById('btn-emoji'),
   whisperTarget: document.getElementById('whisper-target'),
   btnEmote: document.getElementById('btn-emote'),
   btnLogon: document.getElementById('btn-logon'),
@@ -49,7 +55,9 @@ let activeTab = 'people';
 const CAMERA_VIEWS = ['through my eyes', 'over my shoulder', 'facing me'];
 let cameraMode = 0;
 let snapshot = null;
+let myName = '';
 let openDialogCount = 0;
+let shownRoom = null;           // the id of the room that the chat has named last
 
 // Option 1 docked 3D viewport ResizeObserver — hides native HWND while modal dialogs are open
 const viewportObs = bindViewportObserver(
@@ -80,13 +88,10 @@ for (const dlg of [els.dlgLogon, els.dlgOptions, els.dlgDirectory]) {
   }
 }
 
-function appendChat(text, cls = '') {
-  const p = document.createElement('p');
-  p.className = `log-line ${cls}`.trim();
-  p.textContent = text;
-  els.chatLog.appendChild(p);
-  els.chatLog.scrollTop = els.chatLog.scrollHeight;
-}
+const show = (parts, kind) => appendLine(els.chatLog, parts, kind);
+
+/** What a world wants to have in lists. */
+const visible = (things) => (things || []).filter((t) => t.isVisible !== false);
 
 function drawSelfPreview(name = 'Explorer', gesture = '') {
   const ctx = els.selfCanvas.getContext('2d');
@@ -118,12 +123,12 @@ function renderSidebar() {
     activeTab === 'people'
       ? snapshot?.people || []
       : activeTab === 'things'
-        ? [...(snapshot?.things || []), ...(snapshot?.portals || [])]
-        : snapshot?.inventory || [];
+        ? [...visible(snapshot?.things), ...visible(snapshot?.portals)]
+        : visible(snapshot?.inventory);
 
   for (const item of items) {
     const li = document.createElement('li');
-    li.textContent = item.name || `#${item.id}`;
+    putText(li.appendChild(document.createElement('bdi')), item.name || `#${item.id}`);
     li.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       showContextMenu(e.clientX, e.clientY, item.name);
@@ -131,29 +136,27 @@ function renderSidebar() {
     li.addEventListener('dblclick', () => {
       if (item.isPortal) {
         bridge.call('usePortal', { name: item.name }).then(renderSnapshot).catch((err) => {
-          appendChat(`Portal error: ${err.message}`, 'error');
+          show(line`Portal error: ${err.message}`, 'error');
         });
       }
     });
     els.sidebarList.appendChild(li);
   }
 
-  // Update whisper selector
-  const prev = els.whisperTarget.value;
-  els.whisperTarget.innerHTML = '<option value="">Room (Say)</option>';
-  for (const person of snapshot?.people || []) {
-    if (person.name === snapshot?.user?.name) continue;
-    const opt = document.createElement('option');
-    opt.value = person.name;
-    opt.textContent = `Whisper: ${person.name}`;
-    if (person.name === prev) opt.selected = true;
-    els.whisperTarget.appendChild(opt);
+  // The people to whisper to. The list may be open, so it is only filled again if they have changed.
+  const others = (snapshot?.people || []).map((p) => p.name).filter((name) => name !== snapshot.user?.name);
+  const listed = [...els.whisperTarget.options].slice(1).map((o) => o.value);
+  if (others.join('\n') !== listed.join('\n')) {
+    const chosen = els.whisperTarget.value;
+    els.whisperTarget.length = 1;
+    for (const name of others) els.whisperTarget.add(new Option(`Whisper: ${name}`, name, false, name === chosen));
   }
 }
 
 function renderSnapshot(snap) {
   snapshot = snap;
   if (!snap || !snap.connected) {
+    shownRoom = null;
     els.status.textContent = 'Disconnected';
     els.status.classList.remove('online');
     els.btnDisconnect.disabled = true;
@@ -161,49 +164,80 @@ function renderSnapshot(snap) {
     renderSidebar();
     return;
   }
-  els.status.textContent = `${snap.user?.name || 'User'} @ ${snap.worldName || 'World'} (${snap.room?.name || 'Room'})`;
+  myName = snap.user?.name || myName;
+  putText(els.status, `${myName || 'User'} @ ${snap.worldName || 'World'} (${snap.room?.name || 'Room'})`);
   els.status.classList.add('online');
   els.btnDisconnect.disabled = false;
-  drawSelfPreview(snap.user?.name || 'Explorer');
+  drawSelfPreview(myName || 'Explorer');
   renderSidebar();
 }
 
-async function showContextMenu(x, y, targetName) {
-  els.ctxMenu.innerHTML = '';
-  let items = [];
-  try {
-    items = await bridge.call('getThingMenu', { target: targetName });
-  } catch {
-    items = [];
+// Asks what is in the room now, a moment after something has changed there, and names a room that is new.
+const refresh = soon(async () => {
+  const snap = await bridge.call('getRoomSnapshot').catch(() => null);
+  if (!snap) return;
+  renderSnapshot(snap);
+  if (snap.connected && snap.room?.id && snap.room.id !== shownRoom) {
+    shownRoom = snap.room.id;
+    show(line`You are in ${snap.room.name}.`, 'system');
+    if (snap.room.description) show(line`${snap.room.description}`);
   }
-  if (!items || items.length === 0) {
-    items = [
-      { name: 'Examine', method: '__examine__', enabled: true },
-      { name: 'Whisper', method: '__whisper__', enabled: true },
-    ];
-  }
+});
+
+async function logOn(params) {
+  myName = params.user;                 // what happens in the world can arrive before the answer
+  renderSnapshot(await bridge.call('connect', params));
+  show(line`Connected to ${snapshot.worldName} as ${myName}.`, 'system');
+  refresh();
+}
+
+async function look(target) {
+  const info = await bridge.call('inspectThing', { target }).catch(() => null);
+  if (info?.name) show(line`${info.name}: ${info.description || '(no description)'}`, 'system');
+}
+
+function whisperTo(name) {
+  els.whisperTarget.value = name;
+  els.chatInput.focus();
+}
+
+/** Fills the menu with the items of a thing's own menu; those of a submenu follow their title. */
+function addMenuItems(items, depth = 0) {
   for (const it of items) {
+    if (it.separator) {
+      els.ctxMenu.appendChild(document.createElement('hr'));
+      continue;
+    }
     const btn = document.createElement('button');
-    btn.textContent = it.name;
-    btn.disabled = it.enabled === false;
+    putText(btn, `${it.checked ? '✓ ' : ''}${it.name}`);
+    btn.style.paddingLeft = `${10 + depth * 14}px`;
+    btn.disabled = it.enabled === false || Boolean(it.items);
     btn.addEventListener('click', async () => {
       hideContextMenu();
-      if (it.method === '__examine__') {
-        const info = await bridge.call('inspectThing', { target: targetName }).catch(() => null);
-        if (info) appendChat(`${info.name}: ${info.description || '(no description)'}`, 'system');
-      } else if (it.method === '__whisper__') {
-        els.whisperTarget.value = targetName;
-        els.chatInput.focus();
-      } else {
-        await bridge.call('invokeThingMenuItem', { target: targetName, item: it.method || it.name })
-          .catch((err) => appendChat(`Action failed: ${err.message}`, 'error'));
+      if (it.run) it.run();
+      else {
+        await bridge.call('invokeThingMenuItem', { index: it.index })
+          .catch((err) => show(line`Action failed: ${err.message}`, 'error'));
       }
     });
     els.ctxMenu.appendChild(btn);
+    if (it.items) addMenuItems(it.items, depth + 1);
   }
-  els.ctxMenu.style.left = `${Math.min(x, window.innerWidth - 180)}px`;
-  els.ctxMenu.style.top = `${Math.min(y, window.innerHeight - 160)}px`;
+}
+
+async function showContextMenu(x, y, targetName) {
+  let items = await bridge.call('getThingMenu', { target: targetName }).catch(() => null);
+  if (!items?.length) {
+    items = [
+      { name: 'Examine', run: () => look(targetName) },
+      { name: 'Whisper', run: () => whisperTo(targetName) },
+    ];
+  }
+  els.ctxMenu.innerHTML = '';
+  addMenuItems(items);
   els.ctxMenu.hidden = false;
+  els.ctxMenu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - els.ctxMenu.offsetWidth - 4))}px`;
+  els.ctxMenu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - els.ctxMenu.offsetHeight - 4))}px`;
   viewportObs.sync();
 }
 
@@ -235,7 +269,7 @@ for (const g of GESTURE_LIST) {
   btn.addEventListener('click', async () => {
     drawSelfPreview(snapshot?.user?.name || 'Explorer', g.label);
     await bridge.call('doGesture', { gesture: g.id }).catch((err) => {
-      appendChat(`Gesture failed: ${err.message}`, 'error');
+      show(line`Gesture failed: ${err.message}`, 'error');
     });
   });
   els.gestureBar.appendChild(btn);
@@ -249,15 +283,15 @@ async function sendChat(isEmote) {
   const target = els.whisperTarget.value;
   try {
     if (target) {
+      // The world shows a whisper to both, so there is no line to add here.
       await bridge.call('whisper', { target, text });
-      appendChat(`(to ${target}) ${text}`, 'whisper');
-    } else if (isEmote) {
-      await bridge.call('emote', { text });
-    } else {
-      await bridge.call('say', { text });
+      return;
     }
+    await bridge.call(isEmote ? 'emote' : 'say', { text });
+    const gesture = prefs.get('autoGestures', true) && detectGesture(text);
+    if (gesture) bridge.call('doGesture', { gesture }).catch(() => {});
   } catch (err) {
-    appendChat(`Send failed: ${err.message}`, 'error');
+    show(line`Send failed: ${err.message}`, 'error');
   }
 }
 
@@ -267,10 +301,17 @@ els.chatForm.addEventListener('submit', (e) => {
 });
 els.btnEmote.addEventListener('click', () => sendChat(true));
 els.chatInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && e.shiftKey) {
+  if (e.key === 'Enter' && e.shiftKey && !e.isComposing) {
     e.preventDefault();
     sendChat(true);
   }
+});
+
+createEmojiPicker({
+  input: els.chatInput,
+  button: els.btnEmoji,
+  panel: els.chatPanel,         // not above it: the 3D view is a window of its own and would cover the picker
+  prefs: createPrefsStore('vworlds.wv2'),
 });
 
 // Topbar buttons
@@ -282,16 +323,14 @@ els.formLogon.addEventListener('submit', async (e) => {
   prefs.set('world', els.inWorld.value.trim());
   prefs.set('user', els.inUser.value.trim());
   try {
-    const snap = await bridge.call('connect', {
+    await logOn({
       server: els.inServer.value.trim() || 'localhost',
       world: els.inWorld.value.trim(),
       user: els.inUser.value.trim() || 'Explorer',
       password: els.inPass.value,
     });
-    renderSnapshot(snap);
-    appendChat(`Connected to ${snap.worldName} as ${snap.user?.name}.`, 'system');
   } catch (err) {
-    appendChat(`Log on failed: ${err.message}`, 'error');
+    show(line`Log on failed: ${err.message}`, 'error');
   }
 });
 
@@ -317,21 +356,15 @@ async function loadDirectory() {
   els.dirList.innerHTML = '';
   try {
     const resp = await fetch(url);
-    const text = await resp.text();
-    let entries = [];
-    try {
-      const parsed = JSON.parse(text);
-      entries = Array.isArray(parsed) ? parsed : parsed.worlds || [];
-    } catch {
-      entries = text.split(/\r?\n/).filter(Boolean).map((line) => ({ name: line.trim(), server: 'localhost' }));
-    }
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const entries = parseDirectory(await resp.text());
     els.dirStatus.textContent = `${entries.length} world(s) listed.`;
     for (const w of entries) {
       const li = document.createElement('li');
-      li.textContent = `${w.name} (${w.server || 'localhost'})`;
+      putText(li, `${w.name} (${w.server}, ${w.users} here)`);
       li.addEventListener('click', () => {
-        els.inServer.value = w.server || 'localhost';
-        els.inWorld.value = w.name;
+        els.inServer.value = w.server;
+        els.inWorld.value = w.world;
         closeModal(els.dlgDirectory);
         openModal(els.dlgLogon);
       });
@@ -352,7 +385,7 @@ els.btnCamera.addEventListener('click', async () => {
   const next = (cameraMode + 1) % CAMERA_VIEWS.length;
   const res = await bridge.call('setCamera', { mode: next }).catch(() => null);
   if (res?.applied) cameraMode = next;
-  appendChat(res?.applied ? `Camera: ${CAMERA_VIEWS[next]}.` : 'There is no camera to move yet.', 'system');
+  show(res?.applied ? `Camera: ${CAMERA_VIEWS[next]}.` : 'There is no camera to move yet.', 'system');
 });
 
 els.btnDisconnect.addEventListener('click', async () => {
@@ -360,31 +393,13 @@ els.btnDisconnect.addEventListener('click', async () => {
   renderSnapshot({ connected: false });
 });
 
-// Incoming events
-bridge.on('OnUIEvent', (ev) => {
-  const who = ev?.fromName || 'World';
-  const name = ev?.name || '';
-  if (name === 'OnTell' && Array.isArray(ev?.args) && ev.args.length >= 3) {
-    const speaker = ev.args[0]?.name || who;
-    const text = String(ev.args[2] ?? '');
-    const talkType = Number(ev.args[3] ?? 0);
-    if (!text) return;
-    if (talkType === 1) appendChat(`${speaker} ${text}`, 'emote');
-    else if (talkType === 3) appendChat(`${speaker} whispers, "${text}"`, 'whisper');
-    else if (talkType === 6) appendChat(`${speaker} shouts, "${text}"`);
-    else appendChat(`${speaker} says, "${text}"`);
-    return;
-  }
-  const fmtArg = (a) =>
-    a && typeof a === 'object' ? (a.name || a.text || JSON.stringify(a)) : String(a ?? '');
-  const arg = Array.isArray(ev?.args) ? ev.args.map(fmtArg).join(' ') : fmtArg(ev?.args);
-  if (name === 'Say' || name === 'Tell') appendChat(`${who}: ${arg}`);
-  else if (name === 'Emote') appendChat(`${who} ${arg}`, 'emote');
-  else if (name === 'Whisper') appendChat(`${who} whispers: ${arg}`, 'whisper');
+// What happens in the world
+bridge.on('OnConnect', refresh);
+bridge.on('OnDisconnect', () => {
+  renderSnapshot({ connected: false });
+  show('Disconnected from world.', 'system');
 });
-bridge.on('OnUserConnect', () => bridge.call('getRoomSnapshot').then(renderSnapshot).catch(() => {}));
-bridge.on('OnUserDisconnect', () => bridge.call('getRoomSnapshot').then(renderSnapshot).catch(() => {}));
-bridge.on('OnReport', (d) => appendChat(`[Report] ${d?.text || ''}`, 'system'));
+followWorld(bridge, { me: () => myName, show, refresh, look, whisperTo });
 
 // Startup
 drawSelfPreview(prefs.get('user', 'Explorer'));
@@ -397,16 +412,9 @@ bridge.call('getConfig').then(async (cfg) => {
   }
   await bridge.call('setSoundEnabled', { enabled: prefs.get('sound', true) }).catch(() => {});
   if (cfg.world) {
-    const snap = await bridge.call('connect', {
-      server: cfg.server,
-      world: cfg.world,
-      user: cfg.user,
-    }).catch((err) => {
-      appendChat(`Auto-connect failed: ${err.message}`, 'error');
-      return null;
-    });
-    if (snap) renderSnapshot(snap);
+    await logOn({ server: cfg.server, world: cfg.world, user: cfg.user })
+      .catch((err) => show(line`Auto-connect failed: ${err.message}`, 'error'));
   }
 }).catch(() => {
-  appendChat('Basic 3D client loaded in preview mode (no WebView2 host attached).', 'system');
+  show('Basic 3D client loaded in preview mode (no WebView2 host attached).', 'system');
 });

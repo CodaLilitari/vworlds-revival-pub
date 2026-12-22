@@ -30,6 +30,7 @@
       overflow: hidden;
     }
     .mud-input-bar {
+      position: relative;
       grid-column: 1 / -1;
       display: flex;
       gap: 8px;
@@ -37,9 +38,15 @@
       background: var(--surface);
       border-top: 1px solid var(--border);
     }
-    .mud-input-bar input {
+    #cmd-input {
       flex: 1;
       font-family: var(--mono);
+    }
+    .mud-input-bar .emoji-picker {
+      left: 10px;
+      bottom: 100%;
+      width: min(440px, calc(100vw - 20px));
+      height: min(300px, calc(100vh - 100px));
     }
   </style>
 </head>
@@ -72,6 +79,7 @@
     </aside>
 
     <form id="cmd-form" class="mud-input-bar">
+      <button type="button" id="btn-emoji" class="emoji" title="Emoji" aria-label="Emoji">🙂</button>
       <input id="cmd-input" type="text" autocomplete="off" placeholder="Enter MUD command (LOOK, SAY, TELL, EMOTE, GO, @THINGS, HELP)..." />
       <button type="submit" class="primary">Send</button>
     </form>

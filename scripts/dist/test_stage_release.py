@@ -58,6 +58,8 @@ class StageReleaseTests(unittest.TestCase):
         py_dir.mkdir(parents=True)
         (py_dir / "create_allworlds.py").write_text("# py\n", encoding="utf-8")
         (root / "license.txt").write_text("MSRSL\n", encoding="utf-8")
+        for title, path in stage_release.THIRD_PARTY_CONTENT:
+            (root / path).write_text(f"The license of {title}", encoding="utf-8")
 
     def _populate_build_dir(self, build_dir: Path, machine: int, d3drm_tag: bytes) -> None:
         build_dir.mkdir(parents=True, exist_ok=True)
@@ -100,6 +102,7 @@ class StageReleaseTests(unittest.TestCase):
                 self.assertIn(b"LEGACY_MS_D3DRM", zf.read("bin/d3drm.dll"))
                 notices = zf.read("THIRD-PARTY-NOTICES.txt").decode("utf-8")
                 self.assertIn("The license of QuickJS-ng", notices)
+                self.assertIn("The license of The names of emoji", notices)
                 self.assertNotIn("SDL 3", notices)
 
     def test_win32_sdl3_rejects_accidental_legacy_d3drm(self) -> None:

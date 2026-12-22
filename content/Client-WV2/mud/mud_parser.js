@@ -3,6 +3,8 @@
  * Exported as a standalone module so Node/Vitest/unittest harnesses can verify every command.
  */
 
+import { detectGesture } from '../shared/gestures.js';
+
 export const DIRECTION_ALIASES = Object.freeze({
   n: 'North',
   north: 'North',
@@ -26,47 +28,11 @@ export const DIRECTION_ALIASES = Object.freeze({
   down: 'Down',
 });
 
-export const GESTURE_KEYWORDS = Object.freeze([
-  ['wave', 'WAVE'],
-  ['waves', 'WAVE'],
-  ['bye', 'WAVE'],
-  ['hello', 'WAVE'],
-  ['hi', 'WAVE'],
-  ['goodbye', 'WAVE'],
-  ['turn around', 'TURN'],
-  ['turns around', 'TURN'],
-  ['happy', 'SMILE'],
-  [':)', 'SMILE'],
-  [':-)', 'SMILE'],
-  ['smile', 'SMILE'],
-  ['smiles', 'SMILE'],
-  ['laugh', 'LAUGH'],
-  ['laughs', 'LAUGH'],
-  ['lol', 'LAUGH'],
-  ['flirt', 'FLIRT'],
-  ['flirts', 'FLIRT'],
-  ['shrug', 'SHRUG'],
-  ['shrugs', 'SHRUG'],
-  ['blush', 'BLUSH'],
-  ['blushes', 'BLUSH'],
-  ['angry', 'ANGRY'],
-  ['mad', 'ANGRY'],
-  ['sad', 'ANGRY'],
-  [':(', 'ANGRY'],
-  [':-(', 'ANGRY'],
-  ['sleep', 'SLEEP'],
-  ['sleeps', 'SLEEP'],
-  ['pose', 'TRICK 3'],
-  ['poses', 'TRICK 3'],
-  ['action', 'TRICK 1'],
-  ['act', 'TRICK 1'],
-]);
-
 export const MUD_HELP_TEXT = [
   'VWorlds WebView2 MUD Client — Commands:',
   '  LOOK [name]            Describe the current room or inspect an object/person',
   '  SAY <text> | "<text>   Speak to everyone in the room',
-  '  TELL <user> <text>     Whisper privately to another avatar',
+  '  TELL <user> <text>     Whisper privately to another avatar (a name with spaces goes in quotes)',
   '  EMOTE <text> | :<text> Express an action',
   '  GO <dir|portal>        Move through a portal (or shorthand N/S/E/W/NE/NW/SE/SW/U/D)',
   '  TAKE <name> / DROP <n> Pick up or drop an object',
@@ -76,19 +42,6 @@ export const MUD_HELP_TEXT = [
   '  !<script> | ;<script>  Evaluate a script command via QuickJS-ng',
   '  HELP                   Show this command summary',
 ].join('\n');
-
-export function detectGesture(text) {
-  const lower = String(text ?? '').toLowerCase();
-  for (const [kw, gesture] of GESTURE_KEYWORDS) {
-    if (kw.includes(' ') || kw.includes(':') || kw.includes(';')) {
-      if (lower.includes(kw)) return gesture;
-    } else {
-      const re = new RegExp(`\\b${kw}\\b`, 'i');
-      if (re.test(lower)) return gesture;
-    }
-  }
-  return null;
-}
 
 export function parseMudCommand(rawInput) {
   const text = String(rawInput ?? '').trim();
@@ -132,6 +85,8 @@ export function parseMudCommand(rawInput) {
     if (head === 'w' && !rest) {
       return { verb: 'GO', target: DIRECTION_ALIASES.w };
     }
+    const quoted = rest.match(/^"([^"]+)"\s*(.*)$/s);
+    if (quoted) return { verb: 'TELL', target: quoted[1].trim(), text: quoted[2].trim() };
     const sep = rest.search(/\s/);
     if (sep < 0) return { verb: 'TELL', target: rest, text: '' };
     return {

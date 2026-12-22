@@ -113,6 +113,16 @@ export function parseCsv(text) {
   return { headers, records };
 }
 
+/** The worlds in a directory's answer (tools/dirserv): a line for each, with its address, its name and how many are there. */
+export function parseDirectory(text) {
+  return String(text ?? '').split(/\r?\n/).filter((l) => l.trim()).map((l) => {
+    const [url, name, users] = l.split('\t').map((x) => x.trim());
+    const slash = url.lastIndexOf('/');
+    const world = url.slice(slash + 1);
+    return { server: slash > 0 ? url.slice(0, slash) : 'localhost', world, name: name || world, users: Number(users) || 0 };
+  });
+}
+
 export function createPrefsStore(namespace = 'vworlds.wv2') {
   const mem = new Map();
   const hasLS = typeof globalThis.localStorage !== 'undefined';

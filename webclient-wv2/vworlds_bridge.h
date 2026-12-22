@@ -2,6 +2,7 @@
 
 #include "json_mini.h"
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -86,6 +87,7 @@ private:
     wv2json::Value BuildWorldTree();
     wv2json::Value InspectThing(const std::string& target);
     wv2json::Value GetThingMenu(const std::string& target);
+    wv2json::Value MenuToJson(IDispatch* menu, int depth);
     wv2json::Value ListAvatars();
     wv2json::Value CreateAvatar(const wv2json::Value& params, std::string* out_error);
     wv2json::Value EvalScript(const wv2json::Value& params, std::string* out_error);
@@ -94,7 +96,8 @@ private:
     CComPtr<IDispatch> ResolveTargetThing(const std::string& target);
     void AttachRendererAndSound();
     void DetachRendererAndSound();
-    std::string GetAvatarStorePath() const;
+    void LeaveWorld();
+    std::filesystem::path GetAvatarStorePath() const;
 
     // COM IDispatch & VARIANT helpers (resolves ByRef, SAFEARRAY, IEnumVARIANT natively)
     static wv2json::Value VariantToJson(const VARIANT& var, int depth = 0);
@@ -110,6 +113,9 @@ private:
     CComPtr<IThing> m_pUser;
     CComPtr<IDispatch> m_pRenderView;
     CComPtr<IDispatch> m_pSound;
+
+    // The items of the menu that was asked for last, so that one of them can be chosen.
+    std::vector<CComPtr<IDispatch>> m_menuItems;
 
     ClientSiteSink* m_pSink = nullptr;
     DWORD m_dwSinkCookie = 0;

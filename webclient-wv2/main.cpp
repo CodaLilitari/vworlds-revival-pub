@@ -109,10 +109,18 @@ void OpenInBrowser(const wchar_t* uri) {
     }
 }
 
+// Paths are UTF-8 in this program, like all its text. std::filesystem's own 8-bit strings are in the code page.
+std::string CanonicalUtf8(const std::filesystem::path& p) {
+    std::error_code ec;
+    std::filesystem::path full = std::filesystem::weakly_canonical(p, ec);
+    return WideToUtf8((ec ? p : full).c_str());
+}
+
 std::string ResolveContentPath(const std::string& explicit_path) {
     namespace fs = std::filesystem;
-    if (!explicit_path.empty() && fs::exists(explicit_path)) {
-        return fs::weakly_canonical(explicit_path).string();
+    std::error_code ec;
+    if (!explicit_path.empty() && fs::exists(Utf8ToWide(explicit_path), ec)) {
+        return CanonicalUtf8(Utf8ToWide(explicit_path));
     }
 
     // Native registry view (NO hardcoded KEY_WOW64_32KEY so x64 reads native 64-bit hive!)
@@ -125,8 +133,7 @@ std::string ResolveContentPath(const std::string& explicit_path) {
             if (RegQueryValueExW(hKey, L"ContentPath", nullptr, nullptr,
                                  reinterpret_cast<LPBYTE>(buf), &cb) == ERROR_SUCCESS) {
                 RegCloseKey(hKey);
-                std::string p = WideToUtf8(buf);
-                if (fs::exists(p)) return fs::weakly_canonical(p).string();
+                if (fs::exists(buf, ec)) return CanonicalUtf8(buf);
             } else {
                 RegCloseKey(hKey);
             }
@@ -144,9 +151,9 @@ std::string ResolveContentPath(const std::string& explicit_path) {
         fs::current_path() / L"content",
     };
     for (const auto& c : candidates) {
-        if (fs::exists(c)) return fs::weakly_canonical(c).string();
+        if (fs::exists(c, ec)) return CanonicalUtf8(c);
     }
-    return (exeDir / L".." / L"content").string();
+    return CanonicalUtf8(exeDir / L".." / L"content");
 }
 
 std::wstring GetWebView2UserDataFolder() {
