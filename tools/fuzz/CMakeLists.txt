@@ -123,6 +123,13 @@ elseif(FUZZ_LIBFUZZER)
 endif()
 
 # -----------------------------------------------------------------------------
+# The lists that the server's connections wait in (Windows only)
+# -----------------------------------------------------------------------------
+if(WIN32)
+    add_executable(vworlds_lockfree_test "${CMAKE_CURRENT_SOURCE_DIR}/test_lockfree.cpp")
+endif()
+
+# -----------------------------------------------------------------------------
 # Clang libFuzzer + ASan + UBSan targets
 # -----------------------------------------------------------------------------
 if(FUZZ_LIBFUZZER)

@@ -191,6 +191,9 @@ jobs:
           cmake --build build-fuzz --config Release -- /m
           .\build-fuzz\Release\vworlds_fuzz_regression.exe content
 
+      - name: Test the lists of the server's connections (${{ matrix.arch }})
+        run: .\build-fuzz\Release\vworlds_lockfree_test.exe
+
       - name: Upload d3drm_sdl3 DLL (${{ matrix.arch }})
         uses: actions/upload-artifact@v7
         with:

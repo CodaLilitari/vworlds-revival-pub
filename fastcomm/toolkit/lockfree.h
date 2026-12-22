@@ -158,6 +158,46 @@ inline __int64 InterlockedCompareExchange64 (volatile __int64* pDestination, __i
 #pragma warning (default: 4035)
 #endif
 
+//A pointer to the first node of a list, and a count of the changes to it. They are swapped in one step, because
+//the count shows that somebody has taken the node and put it back in the meantime (the ABA problem). That is
+//8 bytes in a 32 bit program and 16 in a 64 bit one, where InterlockedCompareExchange64 would leave out the
+//count, and two threads could get the same node.
+template <class NODE> struct 
+#ifdef _WIN64
+	__declspec(align(16))
+#endif
+	LockFreePtr
+{
+	union {
+#ifdef _WIN64
+		__int64 volatile m_rgi64[2];
+#else
+		__int64 volatile m_i64;  // ensure 8-byte alignment
+#endif
+		struct Element {
+			NODE volatile * volatile pvFirst;	// ptr to user data of first free block;
+			ULONG_PTR volatile ulFlag;			// flag word, see above.
+		} m_element;
+	};
+
+	LockFreePtr() 
+	{		
+		m_element.pvFirst = NULL;
+		m_element.ulFlag = 0;
+	}
+
+	//swaps both, if both are still equal to comperand.
+	bool swap(LockFreePtr const & exchange, LockFreePtr const & comperand)
+	{
+#ifdef _WIN64
+		__int64 rgi64[2] = { comperand.m_rgi64[0], comperand.m_rgi64[1] };
+		return InterlockedCompareExchange128(m_rgi64, exchange.m_rgi64[1], exchange.m_rgi64[0], rgi64) != 0;
+#else
+		return comperand.m_i64 == InterlockedCompareExchange64(&m_i64, exchange.m_i64, comperand.m_i64);
+#endif
+	}
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////
 //The basic lockfree stack, suitable for use as a free list-------------------------------//
 ////////////////////////////////////////////////////////////////////////////////////////////
@@ -167,12 +207,10 @@ inline __int64 InterlockedCompareExchange64 (volatile __int64* pDestination, __i
 //This class does not allocate anything.
 class CLockFreeStackPool
 {
-	class CStackPoolPtr;
 public:
 	class CStackPoolNode
 	{
 		friend CLockFreeStackPool;
-		friend CStackPoolPtr;
 	public:
 		CStackPoolNode() {}
 		
@@ -193,38 +231,20 @@ public:
 			m_SystemAllocator.~CSystemAllocator();
 		}
 	private:	
-		//32 bit ptr used by stack algorithm.
+		//ptr used by stack algorithm.
 		CStackPoolNode volatile * m_pStackNext;
 
 		static CSystemAllocator m_SystemAllocator;
 	};
 
 private:
-	//This is the 64 bit Ptr used by the LF stack.
-	class CStackPoolPtr
-	{
-	public:
-		union {
-			__int64  m_i64;  // ensure 8-byte alignment
-			struct Element {
-				CStackPoolNode volatile * pvFirst;			// ptr to user data of first free block;
-				unsigned long volatile ulFlag;	// flag word, see below.
-			} m_element;
-		};
-
-		// default constructor:
-		CStackPoolPtr() 
-		{		
-			m_element.pvFirst = NULL;
-			m_element.ulFlag = 0;
-		}
-	};
+	typedef LockFreePtr<CStackPoolNode> CStackPoolPtr;
 
 public:
 	void push(CStackPoolNode volatile * pNode)
 	{		
-		CStackPoolPtr volatile ListComp;
-		CStackPoolPtr volatile ListExch;
+		CStackPoolPtr ListComp;
+		CStackPoolPtr ListExch;
 		for (;;) // make it thread safe
 		{
 			ListComp.m_element.pvFirst = sm_list.m_element.pvFirst;
@@ -233,8 +253,7 @@ public:
 			pNode -> m_pStackNext = ListComp.m_element.pvFirst;
 			ListExch.m_element.pvFirst = pNode;
 			ListExch.m_element.ulFlag = ListComp.m_element.ulFlag + 1;
-			if (ListComp.m_i64 == InterlockedCompareExchange64  (&sm_list.m_i64, 
-				ListExch.m_i64, ListComp.m_i64))
+			if (sm_list.swap(ListExch, ListComp))
 			{				
 				return;
 			}
@@ -244,8 +263,8 @@ public:
 	CStackPoolNode volatile * pop()
 	{
 		CStackPoolNode volatile * pNode = NULL;
-		CStackPoolPtr volatile ListComp;
-		CStackPoolPtr volatile ListExch;
+		CStackPoolPtr ListComp;
+		CStackPoolPtr ListExch;
 		for (;;)
 		{
 			ListComp.m_element.pvFirst = sm_list.m_element.pvFirst;
@@ -258,8 +277,7 @@ public:
 			
 			ListExch.m_element.pvFirst = pNode -> m_pStackNext;
 			ListExch.m_element.ulFlag = ListComp.m_element.ulFlag + 1;
-			if (ListComp.m_i64 == InterlockedCompareExchange64  (&sm_list.m_i64, 
-				ListExch.m_i64, ListComp.m_i64))
+			if (sm_list.swap(ListExch, ListComp))
 			{
 				return  pNode;   				
 			}	
@@ -279,7 +297,7 @@ public:
 	}
 
 private:
-	CStackPoolPtr volatile sm_list;   	
+	CStackPoolPtr sm_list;   	
 };
 
 //Same thing with extra features.
@@ -323,37 +341,19 @@ template <class T> class CLockFreeStack
 	public:
 		CLockFreeStackNode() {}
 	
-		//32 bit ptr used by stack algorithm.
+		//ptr used by stack algorithm.
 		CLockFreeStackNode volatile * m_pStackNext;
 
 		T m_Data;
 	};
 
-	//This is the 64 bit Ptr used by the LF stack.
-	class CStackPtr
-	{
-	public:
-		union {
-			__int64  m_i64;  // ensure 8-byte alignment
-			struct Element {
-				CLockFreeStackNode volatile * pvFirst;			// ptr to user data of first free block;
-				unsigned long volatile ulFlag;	// flag word, see below.
-			} m_element;
-		};
-
-		// default constructor:
-		CStackPtr() 
-		{		
-			m_element.pvFirst = NULL;
-			m_element.ulFlag = 0;
-		}
-	};
+	typedef LockFreePtr<CLockFreeStackNode> CStackPtr;
 
 public:
 	void push(T data)
 	{		
-		CStackPtr volatile ListComp;
-		CStackPtr volatile ListExch;
+		CStackPtr ListComp;
+		CStackPtr ListExch;
 
 		//Allocate node.
 		CLockFreeStackNode volatile *pNode = (CLockFreeStackNode volatile *)m_StackPool.pop();
@@ -370,8 +370,7 @@ public:
 			pNode -> m_pStackNext = ListComp.m_element.pvFirst;
 			ListExch.m_element.pvFirst = pNode;
 			ListExch.m_element.ulFlag = ListComp.m_element.ulFlag + 1;
-			if (ListComp.m_i64 == InterlockedCompareExchange64  (&sm_list.m_i64, 
-				ListExch.m_i64, ListComp.m_i64))
+			if (sm_list.swap(ListExch, ListComp))
 			{				
 				return;
 			}
@@ -381,8 +380,8 @@ public:
 	bool pop(T &retData)
 	{
 		CLockFreeStackNode volatile * pNode = NULL;
-		CStackPtr volatile ListComp;
-		CStackPtr volatile ListExch;
+		CStackPtr ListComp;
+		CStackPtr ListExch;
 		for (;;)
 		{
 			ListComp.m_element.pvFirst = sm_list.m_element.pvFirst;
@@ -395,8 +394,7 @@ public:
 			
 			ListExch.m_element.pvFirst = pNode -> m_pStackNext;
 			ListExch.m_element.ulFlag = ListComp.m_element.ulFlag + 1;
-			if (ListComp.m_i64 == InterlockedCompareExchange64  (&sm_list.m_i64, 
-				ListExch.m_i64, ListComp.m_i64))
+			if (sm_list.swap(ListExch, ListComp))
 			{
 				retData = pNode->m_Data;
 				m_StackPool.push(pNode);
@@ -419,7 +417,7 @@ public:
 	}
 
 private:
-	CStackPtr volatile sm_list;   	
+	CStackPtr sm_list;   	
 	CLockFreeStackPool m_StackPool;
 };
 
@@ -511,6 +509,8 @@ public:
 //with advantages increasing with the number of processors, as well as the # of threads per procr.
 template <class T> class CWaitFreeQueue
 {
+	//Nothing uses this queue. For a 64 bit program, it would need the wider swap of LockFreePtr.
+	static_assert(sizeof(PtrToWaitFreeQueueNode<T>) == sizeof(__int64), "the count isn't swapped with the pointer");
 public:
 	CWaitFreeQueue <T> () 
 	{
