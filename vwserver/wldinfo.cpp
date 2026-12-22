@@ -8,6 +8,28 @@
 #include "wldinfo.h"
 #include "propbase.h"
 
+// Whoever is advised of the world's events under this cookie has released the reference that Advise took, so that the
+// two don't keep each other alive (CVWClientObject::CreateLocalWorld, CVWServer::OpenWorld). Unadvise will release it
+// once more, so give it back first. A cookie used to be the pointer itself; today's ATL counts them instead, and only
+// the list of connections knows whose it is.
+static void ReturnReference(IConnectionPoint* pconnpt, DWORD dwCookie)
+{
+	IEnumConnections* penum = NULL;
+	CONNECTDATA cd;
+
+	if (FAILED(pconnpt->EnumConnections(&penum)))
+		return;
+
+	while (penum->Next(1, &cd, NULL) == S_OK)
+	{
+		// Next adds a reference to each of them, and that is the one to keep.
+		if (cd.dwCookie != dwCookie)
+			cd.pUnk->Release();
+	}
+
+	penum->Release();
+}
+
 // unadvise the world without decrementing the reference count of the client.
 //reduces refcount of pworld by 1.
 void DeleteWorld(IWorld* pWorld, DWORD dwCookie)
@@ -24,9 +46,9 @@ void DeleteWorld(IWorld* pWorld, DWORD dwCookie)
 		hr = pconnptctr->FindConnectionPoint(IID_IVWObjectSite, &pconnpt);
 		if (SUCCEEDED(hr))
 		{
-			// Original code cast dwCookie to IUnknown* and called AddRef().
-			// In modern ATL, connection point cookies are indices (not pointers),
-			// so that cast crashes. Just call Unadvise with the cookie directly.
+			// HACK: artificially addref ptr
+			ReturnReference(pconnpt, dwCookie);
+
 			pconnpt->Unadvise(dwCookie);
 			pconnpt->Release();
 		}
