@@ -41,7 +41,8 @@ No need to install Visual Studio, configure CMake, or register anything manually
 - **Studio editing tools** — translate, rotate, scale objects, boundary editing
 - **Bone animation** — the original 1999 "Spuck" skeletal system rebuilt as the Actor exemplar
 - **Chat** — cross-client messaging via Say/Tell events (including fixed Classic IE `ChatHist.htm` and `mudchat.vbs` via `uictrl.odl`)
-- **AI agent MCP bridge & world/avatar builder** — `tools/agent/` (24 `vworlds_*` MCP tools over stdio or Streamable HTTP, supporting both 64-bit and 32-bit Windows COM with zero-dependency `ctypes` fallback, top-down PNG room maps, DX6 `.x` + BMP mesh generation, 27-frame `.spr`/`.gif` sprite avatar generation, and one-shot multi-room world authoring; see [docs/agent-hooks.md](docs/agent-hooks.md) and [`scripts/py/build_starlight_observatory.py`](scripts/py/build_starlight_observatory.py))
+- **Any language, and emoji** — names, chat, descriptions and world names in Cyrillic, Japanese, Hebrew or any other alphabet, and an emoji picker in the modern client; see [docs/languages.md](docs/languages.md)
+- **AI agent MCP bridge & world/avatar builder** — `tools/agent/` (24 `vworlds_*` MCP tools over stdio or Streamable HTTP; agents see who is in the room and hear what people say and whisper; works with 64-bit and 32-bit Windows COM on plain Python, top-down PNG room maps, DX6 `.x` + BMP mesh generation, 27-frame `.spr`/`.gif` sprite avatar generation, and one-shot multi-room world authoring; see [docs/agent-hooks.md](docs/agent-hooks.md) and [`scripts/py/build_starlight_observatory.py`](scripts/py/build_starlight_observatory.py))
 - **Security hardening & fuzzing** — hostile-input bounds/overflow/DoS hardening across marshalling, FastComm, VWComm, ODB, `.wdb`, and `.x` loaders, verified with Clang libFuzzer + ASan/LSan/UBSan (see [docs/security-hardening.md](docs/security-hardening.md))
 - **Directory service** — local world listing on port 7002, no LDAP dependency
 
@@ -198,6 +199,7 @@ content/                Bundled content (sprites, models, SDK, classic Client/ a
 third_party/            Legacy 32-bit D3DRM runtime (headers, libs, DLL)
 scripts/                Build, launch, Python WSH replacements (scripts/py/), and dist/packaging (scripts/dist/)
 tools/fuzz/             Clang libFuzzer / ASan / UBSan harnesses and CI adversarial regression suite
+tools/live/             Live test: people and agents meet in a world on a real Windows (also run by the CI)
 ```
 
 ## Key Design Decisions

@@ -32,8 +32,18 @@ cd tools\agent
 python -m vworlds_agent --selftest
   SELFTEST PASS: connect/look/say/whisper/gesture/walk/property/portal/go_to/leave over the fake world
 python -m unittest discover -s tests
-  Ran 9 tests ... OK
+  Ran 18 tests ... OK
 ```
+
+Proven in a real world, on every push: the CI's `Live world (…)` jobs
+install each of the three downloads on a Windows machine of GitHub's and
+run [`tools/live/test_live.py`](../tools/live/test_live.py). Two agents
+and two people in the modern clients see who is there, talk, whisper,
+emote, go through a portal and switch rooms; every event has to arrive
+as it was sent, in Cyrillic, Japanese, Hebrew and emoji
+(see [languages.md](languages.md)). In releases up to v0.9.1, an agent in
+a real world can neither see who is in the room nor hear anybody.
+Not tried live: `--http` with a real world.
 
 Proven about the real boundary on a machine with an older registered
 test build (December 2026 swarm run):
@@ -72,7 +82,7 @@ python -m vworlds_agent --http 8767 --fake
 Real worlds need an installed, COM-registered build matching your Python bitness:
 
 1. a registered build (`install.bat` as Administrator — registers `win32-classic`/`win32-sdl3` under `WOW6432Node` for 32-bit hosts, or `x64-sdl3` natively for 64-bit hosts; both can coexist side-by-side);
-2. stock Windows Python matching the registered build's bitness (**64-bit Python** for `x64-sdl3`, or **32-bit Python** for `win32-classic`/`win32-sdl3`) — `pywin32` is optional, as `com_dispatch.py` falls back automatically to Python's stdlib `ctypes` `IDispatch` client with zero third-party packages!
+2. stock Windows Python matching the registered build's bitness (**64-bit Python** for `x64-sdl3`, or **32-bit Python** for `win32-classic`/`win32-sdl3`). Nothing else is needed: `com_dispatch.py` speaks COM through Python's own `ctypes`.
 
 Without Windows COM registration, `vworlds_connect` says so plainly; use `--fake`
 or `scripts/agent_smoke.vbs` (with `System32\cscript.exe` for x64 or
@@ -83,15 +93,15 @@ or `scripts/agent_smoke.vbs` (with `System32\cscript.exe` for x64 or
 | Tool | VWorlds calls & capabilities |
 | --- | --- |
 | `vworlds_connect{world,user,password,server,local_file,avatar,bootstrap,fake}` | `CreateObject("VWSYSTEM.Client.1")` → `IVWClient.Initialize` → `ConnectLocal(file)` (optionally bootstrapping Multimedia/Studio/Foundation modules when `bootstrap=true`) or `Connect("server/world")` → `IWorld.Connect(user,pass)` → optional `InitializeSpriteGraphics(avatar, ...)` → `Synchronize()` |
-| `vworlds_status`, `vworlds_look{map,map_size}` | `World.User` → `Container` → `Contents` (`IPropertyList` Count/`Thing(i)`); per thing `ID/Name/Type/Description/Position/Direction`, `World.IsAvatar/IsRoom`, room `Portals`, distance/bearing, and optional inline top-down PNG floorplan (`map=true`) |
+| `vworlds_status`, `vworlds_look{map,map_size}` | `World.User` → `Container` → `Contents` (`IPropertyList` `Count`/`Property(i)`; `Thing(i)` is restricted, so automation can't call it); per thing `ID/Name/Type/Description/Position/Direction`, `World.IsAvatar/IsRoom`, `IsOfType("Portal")` for portals, `IsConnected` for people (somebody who has logged off stays in the room without it), distance/bearing, and optional inline top-down PNG floorplan (`map=true`) |
 | `vworlds_map{size,save_to}` | Renders a top-down PNG floorplan of the current room showing collision boundaries, things, portals, other avatars, and your own position & facing arrow |
-| `vworlds_say` / `vworlds_whisper` / `vworlds_emote` / `vworlds_gesture` | avatar `InvokeMethod("Say"\|"Whisper"\|"Emote"\|"DoNamedGesture", …)` — the `IThingExemplar` verbs. Gesture is deliberately **not** `IAvatarExemplar::Gesture` (the system module leaves it unimplemented) |
+| `vworlds_say` / `vworlds_whisper` / `vworlds_emote` / `vworlds_gesture` | avatar `InvokeMethod("Say"\|"Whisper"\|"SayGesture"\|"DoNamedGesture", …)` — the `IThingExemplar` verbs. `Emote` itself takes the name of a gesture first, so free text goes through `SayGesture`. Gesture is deliberately **not** `IAvatarExemplar::Gesture` (the system module leaves it unimplemented) |
 | `vworlds_face`, `vworlds_walk` | stepped `Position`/`Direction` IVector `set()` writes (≤0.5 units per step). V1 does **no** renderer collision and says so; rooms never change this way |
-| `vworlds_go_to` | room: avatar `Teleport(room)` (the world picks portal vs `DefaultAvatarPosition`); thing: walk to 1.5 units away and face it |
+| `vworlds_go_to` | room: avatar `Teleport(room)` (the world picks portal vs `DefaultAvatarPosition`), then `World.Synchronize()`, because the server moves the avatar; thing: walk to 1.5 units away and face it |
 | `vworlds_portal` | portal `Transport(avatar)`, then re-read the room (inter-world portals may reconnect) |
 | `vworlds_get_property` / `vworlds_set_property` | `IsValidProperty` guard, then `Property(name)` get / dynamic set; `Position`/`Direction` as `[x,y,z]`; thing values by name, other objects via `ToAscii()` |
 | `vworlds_invoke` | `InvokeMethod(method, args…)` minus a denylist (`MakeHost`, `LogOff`, `Destroy*`, `Expel`, …). World property/method security still applies; a refusal is a normal tool error |
-| `vworlds_wait{seconds}` | host-side event queue (decoding `OnUIEvent("OnTell")` into `said`/`whisper` when advised, plus room-contents polling) |
+| `vworlds_wait{seconds}` | what has happened since the last look or wait: what the client reports, and who came, left and moved (see Events) |
 | `vworlds_make_xmesh{kind,out,texture_pattern,...}` | Generates DX6 text (`xof 0302txt 0064`) 3D models (`floor`, `walls`, `dome`, `column`, `pedestal`, `sphere`, `ring`, `arch`, `spire`, `panel`, `box`) plus procedural 24-bit BMP textures |
 | `vworlds_make_avatar{out_dir,name,colors,save_sheet}` | Generates native V-Worlds 27-frame `128×128` transparent GIF89a sprite sheet, `24×24` thumbnail GIF, and `SPRITE 00.00.00.0001` `.spr` definition (6 viewing angles + gestures) |
 | `vworlds_create_room`, `vworlds_create_thing`, `vworlds_create_portal`, `vworlds_save_world` | Live COM (and `--fake`) world authoring: `CreateInstance` for Rooms/Artifacts/Portals, `BoundaryList` collision polygons, `InitializeGraphics` / `InitializeSpriteGraphics`, portal linking (`SetDestinationByID` / `Destinations.Add`), and `SaveDatabase()` |
@@ -133,52 +143,56 @@ cursor, so consume events from one place. On stdio a walk or wait
 blocks dispatch until it finishes (walks are short; waits are
 clamped to 30 s).
 
+Each session lives on a thread of its own, because a COM client
+belongs to the thread that made it and hears its world only while that
+thread takes its messages. So an agent also hears what is said while it
+does something else, and waiting in one session doesn't hold up
+another. On stdio, standard output is kept for the protocol: the engine
+runs in the same process, and what it prints goes to standard error.
+
 ## Events
 
-The session keeps a 400-event deque of `{n, kind, time, …}` dicts
-(kinds: `joined`, `said`, `whisper`, `gesture`, `action`,
-`appeared`, `left`, `moved`, `report`, `uievent`, `disconnected`)
-and `wait` blocks on it while pumping COM messages — apartment-model
-callbacks need a pump or they never arrive.
+The session keeps a 400-event deque of `{n, kind, time, …}` dicts,
+and `look` and `wait` return the new ones:
 
-Two sources, in honesty order:
+| Kind | Fields | From |
+| --- | --- | --- |
+| `said`, `shouted`, `thought`, `announced` | `who`, `text` | the client |
+| `whisper` | `who`, `to`, `text` (only for the sender and the ones it is for) | the client |
+| `action` | `who`, `text`: an emote | the client |
+| `report` | `text`, often `who`: the world's own lines, such as "Андрей exits through Дверь.", and what scripts print | the client |
+| `error` | `text`: an error in the world's scripts | the client |
+| `appeared`, `left`, `moved` | `who` | looking at the room |
+| `joined`, `said`, `whispered`, `action`, `gesture`, `disconnected` | what the agent did itself, with its own name as `who` | the session |
 
-1. **Room polling (works today):** every `look`/`wait` diffs the
-   room's `Contents`, producing `appeared`/`left`/`moved` on any
-   backend, including real COM.
-2. **Client sinks (proven live on 16 December 2026):** `IVWClientSite`
-   is a plain `IUnknown` sink (not a dispinterface), and live two-client
-   testing on Windows 11 proved that cross-client `Say`/`Whisper` invokes
-   `IVWClientSite::OnUIEvent("OnTell", IPropertyList)` with `source`,
-   `target`, and `message` properties (exercised in `webclient-wv2.exe`
-   and Classic IE after `f2b1461`). Because Python's `pywin32`
-   `WithEvents` only advises dispinterfaces, `combackend.py` attempts
-   advising best-effort and falls back cleanly to room polling for
-   presence/movement; any C++ or `VWCLIENTUI.ClientCtrl.1` dispinterface
-   host (whose `_DVwcliocxEvents` typelib is now exported in `uictrl.dll`
-   as of `f2b1461`) receives `OnUIEvent("OnTell")` directly.
+Gestures of others aren't reported: the engine only tells each client
+about its own avatar's.
+
+**From the client:** `com_dispatch.ClientSite` is an `IVWClientSite`
+sink made with `ctypes`. (`pywin32` can't make one, because
+`IVWClientSite` isn't a dispinterface.) Speech comes as
+`OnUIEvent("OnTell")` with a property list: who, to whom, the words and
+the kind of talk (`tcSay` and so on in `vwcommon/vwsysex.idl`), read by
+index. A whisper comes as a report of the kind `VWR_PAGE`, as a finished
+line of text.
+
+**From the room:** `look` and `wait` compare the room's `Contents` with
+the last time, on any backend.
 
 On the fake world, tells fan out in memory (`Say` to the room,
 `Whisper` to its target), so reception *is* exercised there.
 
-## Manual live steps (the remaining proof)
+## Trying it by hand
 
-1. Build this branch (CI "Build (Win32 Release)" artifact, or
-   VS2022 + MFC/ATL), lay it out like the v0.8.0 release in a fresh
-   directory, run `install.bat` **as Administrator**.
-2. `C:\Windows\SysWOW64\cscript.exe //nologo scripts\agent_smoke.vbs`
-   → expect `BOUNDARY OK`.
-3. Create a throwaway world (`scripts\create_world.vbs` via
-   `scripts\run_script.bat`), then
-   `agent_smoke.vbs local RoomWorld2 AgentSmoke` → expect
-   `PASS agent smoke (local)`, including the Position read-back.
-4. Two-client check: start the local server (`serverv2`, world
-   online), join once with the bridge
-   (`python -m vworlds_agent`, 32-bit) and once with renderhost
-   (`--autoconnect --server localhost --world <w> --user <u2>`);
-   `agent_smoke.vbs net localhost <w>` must pass, and each side
-   must see the other's Say + movement. Falsifier: the bridge's
-   `vworlds_wait` never returns a `said` event for the human's
-   chat — then build the client-tool forwarding above before
-   claiming speech reception.
-5. Record the outcome next to `docs/runtime-retest-2026-12.md`.
+From a copy of this repository:
+
+1. Unpack a release and run its `install.bat` as Administrator.
+2. `cscript //nologo scripts\agent_smoke.vbs` → expect `BOUNDARY OK`
+   (`C:\Windows\SysWOW64\cscript.exe` for the 32-bit downloads).
+3. `pip install playwright pillow`, then
+   `python tools\live\test_live.py C:\path\to\the\release` → expect
+   `All of it works.` It uses the mouse and the keyboard for about a
+   minute, and leaves pictures in `live-out`.
+4. For a talk of your own: start `serverV2.exe`, enter a world with any
+   client, and give `python -m vworlds_agent` to your agent as an MCP
+   server over stdio.
