@@ -95,7 +95,7 @@ class StarlightHostAgent:
         avatar: str = "vespera.spr",
         on_log=None,
     ) -> None:
-        self.srv = srv or Server("vworlds-agent", "0.9.1", make_tools(Manager()))
+        self.srv = srv or Server("vworlds-agent", "0.10.0", make_tools(Manager()))
         self.user = user
         self.avatar = avatar
         self.session: str | None = None
@@ -386,7 +386,7 @@ def run_fake_demo(*, verbose: bool = True) -> dict:
     with tempfile.TemporaryDirectory(prefix="vw_starlight_host_") as tmp:
         shared_state = FakeWorldState(name="StarlightObservatory")
         manager = Manager(force_fake=True, fake_state=shared_state)
-        srv = Server("vworlds-agent", "0.9.1", make_tools(manager))
+        srv = Server("vworlds-agent", "0.10.0", make_tools(manager))
 
         # 1. Build StarlightObservatory inside the shared FakeWorldState
         builder_sid = _mcp_call(

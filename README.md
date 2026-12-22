@@ -2,7 +2,7 @@
 
 > **CodaLilitari fork.** This fork of [cmoski/vworlds-revival-pub](https://github.com/cmoski/vworlds-revival-pub) adds modernization, fixes and quality-of-life work; see [FORK.md](FORK.md). Upstream merging is welcome. The license is unchanged: the Microsoft Research Source License.
 
-**Microsoft Virtual Worlds v1.5 (February 2000)** — modernized to build and run on Windows 11 (both classic 32-bit Win32 and native 64-bit x64) with Visual Studio 2022, an optional clean-room SDL3 `d3drm.dll` (Classic & Modern Direct3D 12), Microsoft Edge WebView2 HTML5/ES6 clients, and embedded QuickJS-ng scripting.
+**Microsoft Virtual Worlds v1.5 (February 2000)** — modernized to build and run on Windows 11 (both classic 32-bit Win32 and native 64-bit x64) with Visual Studio 2022, an optional clean-room SDL3 `d3drm.dll` (with the original look, or smoother), Microsoft Edge WebView2 HTML5/ES6 clients, and embedded QuickJS-ng scripting.
 
 ## The Story
 
@@ -18,7 +18,7 @@ This project is a preservation effort. One of the earliest collaborative virtual
 
 The easiest way to try VWorlds is to download a pre-built release. No Visual Studio or build tools required.
 
-1. Download a release from this fork's [Releases](https://github.com/CodaLilitari/vworlds-revival-pub/releases) (a portable zip or an installer; `x64-sdl3` suits most computers), or cmoski's original from upstream's [Releases](https://github.com/cmoski/vworlds-revival-pub/releases)
+1. Download a release from this fork's [Releases](https://github.com/CodaLilitari/vworlds-revival-pub/releases) (a setup program, which does the next two steps by itself, or a zip; `x64-sdl3` suits most computers), or cmoski's original from upstream's [Releases](https://github.com/cmoski/vworlds-revival-pub/releases)
 2. Extract the zip anywhere
 3. Run `install.bat` as Administrator — this registers the COM DLLs (auto-detecting 32-bit vs. 64-bit PE architecture, including `d2d.dll`), sets up registry paths, and checks the VC++ runtime
 4. Run `launch_webclient_wv2.bat` (modern Edge WebView2 client), `launch.bat` (`renderhost.exe`), or `launch_webclient.bat` (classic 1999 IE client) to enter the Gallery world
@@ -32,7 +32,7 @@ No need to install Visual Studio, configure CMake, or register anything manually
 - **5 renderable 3D worlds** — Gallery, Home, Landscape, Office, DesktopWorld with original SDK geometry
 - **Win32 (classic) & native x64 (64-bit) builds** — full 64-bit PE32+ port of all COM servers, `d2d.dll`, clients, and server (`0` `C4311`/`C4312`/`C4302` warnings) alongside the intact 32-bit classic build
 - **Multi-user** — multiple clients (Win32, x64, Classic IE, Edge WebView2, `renderhost`, and AI agents) connect to the same server and see each other in real-time
-- **3D rendering (Legacy D3DRM + Clean-Room SDL3 `d3drm.dll`)** — classic Direct3D Retained Mode via app-local `d3drm.dll`, or the clean-room Win32/x64 SDL3 `d3drm.dll` façade (`d3drm_sdl3/`) offering both **Classic** software look and **Modern** SDL3 GPU (Direct3D 12) rendering (`VWORLDS_RENDER_MODE=modern`), plus `d2d.dll` (`D2D.Direct2DRM.1`) fixing the blank white 3D view on clean Windows 11 installs
+- **3D rendering (Legacy D3DRM + Clean-Room SDL3 `d3drm.dll`)** — classic Direct3D Retained Mode via app-local `d3drm.dll`, or the clean-room Win32/x64 SDL3 `d3drm.dll` façade (`d3drm_sdl3/`) with the original look, or with smooth textures (`VWORLDS_RENDER_MODE=modern`), plus `d2d.dll` (`D2D.Direct2DRM.1`) fixing the blank white 3D view on clean Windows 11 installs
 - **Modern Edge WebView2 clients & Classic IE clients** — all three interfaces (**Basic**, **Authoring**, **MUD**) run both in the original 1999 IE host (`webclient.exe` / `content/Client/`) and in the modern Edge WebView2 HTML5/ES6 host (`webclient-wv2.exe` / `content/Client-WV2/`)
 - **VBScript & embedded QuickJS-ng scripting** — live Command Window (`World.Global.DefaultRoom.Fog = True`), in-world `IActiveScript` VBScript, plus an embedded QuickJS-ng (`vwscript_js/`) runtime with a recursive-descent VBScript→JS transpiler (passing 35/35 in-world `.vbs`/`.scr` modules) and Python WSH utility replacements (`scripts/py/`)
 - **Object Explorer** — tree view + live property editing of all world objects
@@ -74,7 +74,7 @@ All screenshots below were captured live on Windows 11 Build 26300 (300% DPI sca
 
 ### Classic 1999 IE Client vs. 64-bit Edge WebView2 Client (`Home`)
 
-| Classic Win32 IE Basic Client (`webclient.exe` + legacy `d3drm.dll`) | 64-bit Edge WebView2 Basic Client (`webclient-wv2.exe` + SDL3 GPU D3D12) |
+| Classic Win32 IE Basic Client (`webclient.exe` + legacy `d3drm.dll`) | 64-bit Edge WebView2 Basic Client (`webclient-wv2.exe` + SDL3 `d3drm.dll`, modern mode) |
 | --- | --- |
 | ![Classic Win32 IE Basic Client on Home](docs/images/vworlds-classic-ie-basic-home.png) | ![64-bit Edge WebView2 Basic Client on Home](docs/images/vworlds-x64-wv2-basic-home.png) |
 
@@ -84,11 +84,11 @@ All screenshots below were captured live on Windows 11 Build 26300 (300% DPI sca
 | --- | --- |
 | ![64-bit WebView2 MUD Client live two-client chat](docs/images/vworlds-x64-wv2-mud-two-client.png) | ![64-bit WebView2 Authoring Client](docs/images/vworlds-x64-wv2-authoring.png) |
 
-### Clean-Room SDL3 `d3drm.dll` Renderer: Classic vs. Modern GPU (`Home`)
+### Clean-Room SDL3 `d3drm.dll` Renderer: Classic vs. Modern (`Home`)
 
-| SDL3 `d3drm.dll` Classic Mode (`242` colors, nearest-neighbor) | SDL3 `d3drm.dll` Modern Mode (`12,429` colors, SDL3 GPU Direct3D 12) |
+| SDL3 `d3drm.dll` Classic Mode (`242` colors, nearest-neighbor) | SDL3 `d3drm.dll` Modern Mode (`12,429` colors, smooth textures) |
 | --- | --- |
-| ![SDL3 d3drm.dll Classic Mode on Home](docs/images/vworlds-sdl3-classic-home.png) | ![SDL3 d3drm.dll Modern Direct3D 12 Mode on Home](docs/images/vworlds-sdl3-modern-home.png) |
+| ![SDL3 d3drm.dll Classic Mode on Home](docs/images/vworlds-sdl3-classic-home.png) | ![SDL3 d3drm.dll Modern Mode on Home](docs/images/vworlds-sdl3-modern-home.png) |
 
 ### Agent-Built World & 27-Frame Sprite Avatar (`StarlightObservatory` + `vespera.spr`)
 
@@ -129,7 +129,7 @@ cmake --build build --target renderhost --config Debug  # 3D render client
 cmake --build build --target serverV2 --config Debug    # Server
 ```
 
-With the SDL3 `d3drm.dll` backend, set `VWORLDS_RENDER_MODE=modern` for SDL3 GPU rendering (default `classic` keeps the original D3DRM look). For in-world scripting without Windows VBScript, QuickJS-ng (`vwscript_js/`) activates automatically if `vbscript.dll` is unavailable, or opt in explicitly with `VWORLDS_SCRIPT_ENGINE=quickjs`.
+With the SDL3 `d3drm.dll` backend, set `VWORLDS_RENDER_MODE=modern` for smooth textures (default `classic` keeps the original D3DRM look). For in-world scripting without Windows VBScript, QuickJS-ng (`vwscript_js/`) activates automatically if `vbscript.dll` is unavailable, or opt in explicitly with `VWORLDS_SCRIPT_ENGINE=quickjs`.
 
 ### Build Outputs
 
@@ -229,7 +229,7 @@ Major changes required to compile a 2000-era COM/ATL/MFC codebase with modern MS
 - **Visual C++ 2022 Redistributable** — [x64](https://aka.ms/vs/17/release/vc_redist.x64.exe) for native 64-bit builds, [x86](https://aka.ms/vs/17/release/vc_redist.x86.exe) for 32-bit builds
 - **Microsoft Edge WebView2 Runtime** (pre-installed on Windows 11) — required for `webclient-wv2.exe`
 - **Administrator privileges** for installation (COM registration + registry paths)
-- **Hardware-accelerated graphics** recommended for `VWORLDS_RENDER_MODE=modern` (Direct3D 12 via SDL3 GPU); classic software mode works without hardware D3D
+- No graphics card is needed: the SDL3 `d3drm.dll` draws with the processor in both of its modes ([more about that](docs/d3drm-sdl3-design.md#5-sdl3-rendering-architecture-d3drm_sdl3))
 
 ## Attribution
 

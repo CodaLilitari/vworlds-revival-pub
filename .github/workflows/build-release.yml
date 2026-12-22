@@ -34,6 +34,11 @@ jobs:
         with:
           lfs: true
 
+      - name: A release says what is new
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: test -s "docs/releases/$GITHUB_REF_NAME.md"
+
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v3
 
@@ -104,6 +109,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+
       - name: Download all release packages
         uses: actions/download-artifact@v7
         with:
@@ -120,24 +127,5 @@ jobs:
             release_assets/*.zip
             release_assets/*.exe
             release_assets/SHA256SUMS.txt
-          body: |
-            ## VWorlds Revival ${{ github.ref_name }}
-
-            Microsoft Virtual Worlds v1.5 (2000) modernized for Windows 11 + Visual Studio 2022 (Win32 Classic, Win32 SDL3, and native 64-bit x64 SDL3).
-
-            ### Packages Included
-            - **`VWorlds-Revival-${{ github.ref_name }}-x64-sdl3.zip`** & **`VWorlds-Setup-${{ github.ref_name }}-x64-sdl3.exe`** — Native 64-bit (x64) build with clean-room 64-bit SDL3 `d3drm.dll` (`VWORLDS_RENDER_MODE=classic|modern`), `d2d.dll`, `webclient-wv2.exe` (Edge WebView2 + `content/Client-WV2/`), and QuickJS-ng + VBScript→JS transpiler.
-            - **`VWorlds-Revival-${{ github.ref_name }}-win32-sdl3.zip`** & **`VWorlds-Setup-${{ github.ref_name }}-win32-sdl3.exe`** — 32-bit (x86) build with clean-room 32-bit SDL3 `d3drm.dll` for side-by-side comparison.
-            - **`VWorlds-Revival-${{ github.ref_name }}-win32-classic.zip`** & **`VWorlds-Setup-${{ github.ref_name }}-win32-classic.exe`** — Classic 32-bit (x86) build with Microsoft's legacy `d3drm.dll`, `d2d.dll`, and all blank-view fixes.
-
-            ### Quick Start (Portable Zip)
-            1. Extract the zip anywhere
-            2. Run `install.bat` as Administrator (auto-detects x86/x64, registers all 9 COM DLLs including `d2d.dll`, and writes registry paths)
-            3. Run `launch_webclient_wv2.bat` for the modern Edge WebView2 client (`Gallery`, `Home`, `Landscape`, `Office`, `Spuck`, `DesktopWorld`), `launch.bat` for MFC `renderhost.exe`, or `launch_webclient.bat` for the classic 1999 IE client
-            4. Run `uninstall.bat` as Administrator before removing or relocating the folder
-
-            ### Requirements
-            - Windows 10/11 (x64)
-            - [Visual C++ 2022 Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe) for x64 builds, or [(x86)](https://aka.ms/vs/17/release/vc_redist.x86.exe) for Win32 builds (`install.bat` offers auto-install)
-            - Microsoft Edge WebView2 Runtime (pre-installed on Windows 11) for `webclient-wv2.exe`
-            - Administrator privileges for COM registration
+          name: VWorlds Revival ${{ github.ref_name }}
+          body_path: docs/releases/${{ github.ref_name }}.md
