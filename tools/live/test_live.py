@@ -7,18 +7,21 @@ Vespera with the Basic client, and the agents Лия and Red through the MCP ser
 alphabets and in emoji, whisper, carry things, go through a portal and log off, and everything that one of them does
 has to reach the others as it was. Then a crowd of agents comes and goes in front of Vespera. After that, somebody types
 into the two older clients, renderhost and Internet Explorer's, where she makes an avatar first and comes back with it
-later. At last Лия is alone in the world again and again. Every program has to end properly when its window is closed.
+later. At last 300 newcomers greet the server, and Лия is alone in the world again and again. Every program has to end
+properly when its window is closed.
 
 It needs an installed release, Python of the same bitness, and `pip install playwright pillow`. Nothing leaves this
 computer. The two worlds and the avatars that it makes are removed at the end.
 It uses the mouse and the keyboard, so leave them alone while it runs.
 """
 import argparse
+import ctypes
 import json
 import os
 import queue
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -165,6 +168,13 @@ def closes(process, title, name):
     check(f"{name} ends properly", process.poll() == 0, process.poll())
 
 
+def handles(process):
+    """How many files, connections, threads and so on a program has open."""
+    count = ctypes.c_ulong()
+    ctypes.windll.kernel32.GetProcessHandleCount(int(process._handle), ctypes.byref(count))
+    return count.value
+
+
 def build_world():
     maker = Agent("the builder")
     maker.call("vworlds_connect", local_file=WORLD, user="", bootstrap=True)
@@ -180,7 +190,7 @@ def listening(port):
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
-def people_and_agents(pages, out):
+def people_and_agents(pages, out, mud):
     andrei = Person(pages["mud"], "Андрей", "#transcript", "#cmd-input")
     vespera = Person(pages["basic"], "Vespera", "#chat-log", "#chat-input")
 
@@ -313,13 +323,22 @@ def people_and_agents(pages, out):
     check("Лия walks", [round(v, 2) for v in walked["at"][::2]] == [1.0, 1.5], walked)
 
     # A world whose name is in another alphabet, chosen by hand.
-    page.click("#btn-logon")
-    page.fill("#in-world", CYRILLIC_WORLD)
-    page.click('#form-logon button[type="submit"]')
     pill = lambda: page.inner_text("#status-pill")
-    check(f"Андрей goes to {CYRILLIC_WORLD}", until(lambda: CYRILLIC_WORLD in pill()), (pill(), andrei.lines()[-6:]))
+
+    def travels(world):
+        page.click("#btn-logon")
+        page.fill("#in-world", world)
+        page.click('#form-logon button[type="submit"]')
+        return until(lambda: pill().endswith(f"@ {world}"), 30, 0.1)
+
+    check(f"Андрей goes to {CYRILLIC_WORLD}", travels(CYRILLIC_WORLD), (pill(), andrei.lines()[-6:]))
     andrei.types("say здесь тоже 🫖")
     andrei.sees('Андрей says, "здесь тоже 🫖"')
+
+    # Each world used to leave a connection behind, until there was no room for another.
+    before, there = handles(mud), all([travels((WORLD, CYRILLIC_WORLD)[n % 2]) for n in range(20)])
+    check("Андрей can go to and fro", there, (pill(), andrei.lines()[-6:]))
+    check("and leaves nothing open", handles(mud) < before + 60, (before, handles(mud)))
 
     for agent in (lia, red):
         agent.close()
@@ -349,8 +368,23 @@ def crowd(vespera, visits=8):
     check("Vespera sees the whole crowd come and go", until(lambda: gone() == visits * len(GUESTS), 30), gone())
 
 
+def newcomers(number=300):
+    """The server answers what a new client says first. It once missed most of those who said it at once."""
+    logon = b"\x01\x3b\x00\x02\x81" + b"ALN\0" + b"\0"           # the protocol's version, "log on", without a password
+    words = b"GET / HTTP/1.0\r\n\r\n" + struct.pack("<HBB", len(logon), 1, 1) + logon
+    answered = 0
+    for _ in range(number):
+        with socket.create_connection(("127.0.0.1", 2525), 5) as client:
+            client.sendall(words)
+            try:
+                answered += bool(client.recv(4096))
+            except socket.timeout:
+                break
+    check(f"the server answers {number} newcomers", answered == number, answered)
+
+
 def alone(visits=40):
-    """The server closes a world when it is empty, and opens it again for the next one. It once hung the thirtieth time."""
+    """The server closes a world when it is empty and opens it again for the next one. It once hung the thirtieth time."""
     lia, done = Agent("Лия"), 0
     try:
         while done < visits:
@@ -547,7 +581,7 @@ def main():
             pages = until(lambda: attach(playwright), 30, pause=2)
             check("the clients open their pages", bool(pages))
             try:
-                people_and_agents(pages, args.out)
+                people_and_agents(pages, args.out, mud=started[1])
             finally:
                 for name, page in pages.items():
                     page.screenshot(path=args.out / f"end-{name}.png")
@@ -556,6 +590,7 @@ def main():
         for client in "Basic", "MUD":
             closes(started.pop(), "Microsoft Virtual Worlds", f"the modern {client} client")
         older_clients(bin_dir, args.out)
+        newcomers()
         alone()
         closes(started.pop(), "Microsoft Virtual Worlds Server", "the server")
     except Exception:

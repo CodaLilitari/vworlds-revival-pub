@@ -67,8 +67,8 @@ talk in several alphabets and in emoji, whisper, carry things, go through a port
 everything arrives as it was sent. One of them goes on to a copy of the world named `Чайная 🫖`, and a crowd of agents
 comes and goes in front of the other. Then the test types into `renderhost`, the Object Explorer and the classic client
 with a real keyboard's events. In the last one, it makes the avatar `Марія🖤`, logs off, and comes back with it. At last,
-an agent comes and goes alone, so that the server closes and opens the world 40 times. Every program has to end properly
-when its window is closed.
+300 newcomers greet the server and each has to get an answer, and an agent comes and goes alone, so that the server
+closes and opens the world 40 times. Every program has to end properly when its window is closed.
 
 The CI does this for each of the three downloads on every push, on a Windows machine of GitHub's, and keeps the
 pictures (`live-x64-sdl3`, `live-win32-sdl3`, `live-win32-classic`). Two are installed with the setup program, and one
