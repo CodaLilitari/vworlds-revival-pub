@@ -5,8 +5,9 @@ r"""V-Worlds with people and agents in it, on a Windows machine where it is inst
 An agent builds a small world and saves it. Then the server opens it, and four come in: Андрей with the MUD client,
 Vespera with the Basic client, and the agents Лия and Red through the MCP server in tools/agent. They talk in several
 alphabets and in emoji, whisper, carry things, go through a portal and log off, and everything that one of them does
-has to reach the others as it was. At last, somebody types into the two older clients, renderhost and Internet Explorer's,
-where she makes an avatar first and comes back with it later.
+has to reach the others as it was. Then a crowd of agents comes and goes in front of Vespera. After that, somebody types
+into the two older clients, renderhost and Internet Explorer's, where she makes an avatar first and comes back with it
+later. At last Лия is alone in the world again and again. Every program has to end properly when its window is closed.
 
 It needs an installed release, Python of the same bitness, and `pip install playwright pillow`. Nothing leaves this
 computer. The two worlds and the avatars that it makes are removed at the end.
@@ -31,6 +32,7 @@ HALL, GARDEN = "Комната 🖤", "Сад 🌳"
 DOOR, GATE = "Дверь", "Калитка"
 KETTLE = "Чайник"
 NEWCOMER = "Марія🖤"
+GUESTS = "Visitor", "Гость", "客"
 AVATARS = r"Software\Microsoft\V-Worlds\Avatars"
 SAYINGS = ("Привет 🖤 café naïve", "やあ 👋🏽 こんにちは", "שלום 👩‍👩‍👧‍👦 ¿qué tal?", 'Він сказав "так" ☕')
 SPEC = {
@@ -149,6 +151,18 @@ def attach(playwright):
     print("     pages so far:", [p.url for c in browser.contexts for p in c.pages], flush=True)
     browser.close()
     return None
+
+
+def window(process, title):
+    import keyboard
+    return until(lambda: next((w for w in keyboard.windows(process.pid) if w.title.startswith(title)), None), 40)
+
+
+def closes(process, title, name):
+    """Somebody closes its window, and it ends without a crash."""
+    window(process, title).close()
+    until(lambda: process.poll() is not None, 30)
+    check(f"{name} ends properly", process.poll() == 0, process.poll())
 
 
 def build_world():
@@ -309,6 +323,44 @@ def people_and_agents(pages, out):
 
     for agent in (lia, red):
         agent.close()
+    crowd(vespera)
+
+
+def crowd(vespera, visits=8):
+    """Guests come and go quickly while Vespera's client draws them. It once crashed within seconds of this."""
+    def come_and_go(name):
+        try:
+            guest = Agent(name)
+            for n in range(visits):
+                guest.call("vworlds_connect", world=WORLD, user=f"{name}{n % 2}")
+                guest.call("vworlds_walk", x=n % 5 - 2.0, z=1.0 + n % 3)
+                guest.call("vworlds_leave")
+            guest.close()
+        except Exception as error:
+            check(f"{name} comes and goes", False, error)
+
+    guests = [threading.Thread(target=come_and_go, args=(name,)) for name in GUESTS]
+    for guest in guests:
+        guest.start()
+    for guest in guests:
+        guest.join()
+    left = {f"{name}{n} has disconnected." for name in GUESTS for n in (0, 1)}
+    gone = lambda: sum(line in left for line in vespera.lines())
+    check("Vespera sees the whole crowd come and go", until(lambda: gone() == visits * len(GUESTS), 30), gone())
+
+
+def alone(visits=40):
+    """The server closes a world when it is empty, and opens it again for the next one. It once hung the thirtieth time."""
+    lia, done = Agent("Лия"), 0
+    try:
+        while done < visits:
+            lia.call("vworlds_connect", world=WORLD, user="Лия")
+            lia.call("vworlds_leave")
+            done += 1
+    except (RuntimeError, queue.Empty) as error:
+        print("    ", repr(error), flush=True)
+    check(f"a world can empty {visits} times", done == visits, done)
+    lia.close()
 
 
 def avatars():
@@ -341,9 +393,6 @@ def older_clients(bin_dir, out):
     def start(program, *arguments):
         return subprocess.Popen([bin_dir / program, *arguments, "--server", "localhost", "--world", WORLD], cwd=bin_dir)
 
-    def window(process, title):
-        return until(lambda: next((w for w in keyboard.windows(process.pid) if w.title.startswith(title)), None), 40)
-
     def say(text):
         keyboard.type_text(text)
         keyboard.press(keyboard.VK_RETURN)
@@ -371,7 +420,8 @@ def older_clients(bin_dir, out):
         explorer = window(client, "VWorlds Object Explorer")
         explorer.to_front(700, 720)
         kinds = {w.kind: w for w in explorer.children()}
-        rows = ["World", "Modules", HALL, "Red", "Teapot", "Vespera", "Андрей", DOOR, "Лия", "Ольга"]
+        rows = ["World", "Modules", HALL, "Red", "Teapot", "Vespera", "Visitor0", "Visitor1", "Андрей", "Гость0", "Гость1",
+                DOOR, "Лия", "Ольга"]
         kinds["SysTreeView32"].click(60, 9 + 18 * rows.index("Ольга"))
         time.sleep(2)
         kinds["SysListView32"].click(270, 12 + 17 * 10, times=2)
@@ -380,6 +430,7 @@ def older_clients(bin_dir, out):
         found = lambda: lia.call("vworlds_get_property", thing="Ольга", property="Description")["value"]
         check("the Object Explorer takes every letter", until(lambda: found() == about), found())
         screenshot(out / "explorer.png")
+        closes(client, "VWorlds Render Host", "renderhost")
     finally:
         client.kill()
 
@@ -420,7 +471,7 @@ def older_clients(bin_dir, out):
         view = 20, 70, 820, 540
         check("the classic client draws things and names", until(lambda: edges(*view) > 4), edges(*view))
         screenshot(out / "classic.png")
-        main.close()
+        closes(client, "Microsoft Virtual Worlds", "the classic client")
         lia.hears(kind="left", who=NEWCOMER)
     finally:
         client.kill()
@@ -431,9 +482,13 @@ def older_clients(bin_dir, out):
     try:
         logon = window(client, "Microsoft Virtual Worlds Log On")
         logon.to_front()
+        filled = until(lambda: writing(logon, 104, 86, 200, 98), 30)
         screenshot(out / "classic-again.png")
+        check("the classic client remembers where she was", filled)
         logon.click(320, 93)
         lia.hears(kind="appeared", who=NEWCOMER, seconds=40)
+        time.sleep(2)
+        closes(client, "Microsoft Virtual Worlds", "the classic client")
     finally:
         client.kill()
     lia.close()
@@ -446,6 +501,13 @@ def edges(left, top, right, bottom):
     view = ImageGrab.grab((left, top, right, bottom)).convert("L").point(lambda v: 255 * (v > 127))
     rows = [view.crop((0, y, view.width, y + 1)).tobytes() for y in range(view.height)]
     return max(sum(a != b for a, b in zip(row, row[1:])) for row in rows)
+
+
+def writing(window, left, top, right, bottom):
+    """Whether something is written in this part of a window."""
+    from PIL import ImageGrab
+    x, y = window.rect[:2]
+    return ImageGrab.grab((x + left, y + top, x + right, y + bottom)).convert("L").getextrema()[0] < 128
 
 
 def screenshot(path):
@@ -491,9 +553,11 @@ def main():
                     page.screenshot(path=args.out / f"end-{name}.png")
                     print(f"----- the {name} client's chat at the end")
                     print("\n".join(page.eval_on_selector_all(".log-feed p", "all => all.map((p) => p.textContent)")))
-        while len(started) > 1:
-            started.pop().kill()
+        for client in "Basic", "MUD":
+            closes(started.pop(), "Microsoft Virtual Worlds", f"the modern {client} client")
         older_clients(bin_dir, args.out)
+        alone()
+        closes(started.pop(), "Microsoft Virtual Worlds Server", "the server")
     except Exception:
         import traceback
         traceback.print_exc(file=sys.stdout)
