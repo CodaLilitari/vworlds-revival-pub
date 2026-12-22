@@ -577,7 +577,10 @@ def main():
             time.sleep(3)
         from playwright.sync_api import sync_playwright
         with sync_playwright() as playwright:
-            until(lambda: listening(9333), 30)
+            if not until(lambda: listening(9333), 30):
+                raise RuntimeError("WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so the test can't look into "
+                                   "the modern client. Newer ones do that in an elevated session: use a normal one, or "
+                                   "set the policy that .github/workflows/ci.yml sets.")
             pages = until(lambda: attach(playwright), 30, pause=2)
             check("the clients open their pages", bool(pages))
             try:
