@@ -461,12 +461,19 @@ void CConnection::_ProcessData(CDataExchanger *pData)
 			if((bRet == 0))
 			{
 				dwError = GetLastError();
-				ASSERT(dwError == WSA_OPERATION_ABORTED || dwError == WSAENOTSOCK);
 
 				//_Trace("CConnection::_ProcessData: Accept WSAGetOverlappedResult error.", dwError);
 
-				//listener is finished. cleanup listener.
-				Disconnect();
+				if(m_hSocket==INVALID_SOCKET || dwError == WSA_OPERATION_ABORTED || dwError == WSAENOTSOCK)
+				{
+					//listener is finished. cleanup listener.
+					Disconnect();
+				}
+				else
+				{
+					//somebody has given up before being accepted. wait for the next one.
+					_CreateAndAddAcceptor();
+				}
 
 				//acceptor is finished. clean up acceptor.
 				pData->m_pAcceptorConnection->Disconnect();
@@ -477,16 +484,21 @@ void CConnection::_ProcessData(CDataExchanger *pData)
 				_CreateAndAddAcceptor();				
 				
 				int iRet = pData->m_pAcceptorConnection->_ChangeToNormalModeAndInheritProperties(this);				
+				if(!iRet)
+				{
+					//tell the owner before the first receive. another thread can get the data as soon as
+					//that has been posted, and the owner drops what a connection says before OnAccept.
+					pData->m_pAcceptorConnection->_FireOnAccept
+						(pData->m_pAcceptorConnection, SmartPtr<CConnection>(this));				
+
+					iRet = pData->m_pAcceptorConnection->_StartReceiving();
+				}
 				if(iRet)
 				{
 					ASSERT(iRet == WSAECONNRESET || iRet == WSAENOTSOCK || iRet == WSAENOTCONN 
 						|| iRet == WSAENOBUFS);
-					//do nothing. msg has already been posted.
-				}
-				else
-				{
-					pData->m_pAcceptorConnection->_FireOnAccept
-						(pData->m_pAcceptorConnection, SmartPtr<CConnection>(this));				
+					//closes the socket and tells the owner, unless that has happened already.
+					pData->m_pAcceptorConnection->Disconnect();
 				}
 			}	
 
@@ -784,10 +796,10 @@ int CConnection::_InitAsListener(USHORT nPort)
 	SOCKADDR_IN SocketAddress;  
 
 	//set type to listen.
-	if((void *)ct_EMPTY != InterlockedCompareExchangePointer(
-		(volatile PVOID*)&m_ConnectType, 
-		(void *)ct_LISTENER_SOCKET, 
-		(void *)ct_EMPTY))
+	if(ct_EMPTY != InterlockedCompareExchange(
+		(volatile LONG*)&m_ConnectType, 
+		ct_LISTENER_SOCKET, 
+		ct_EMPTY))
 		ASSERT(0);
 
 	//   Retrieve the IP address and TCP Port number
@@ -812,10 +824,10 @@ int CConnection::Connect(SOCKADDR_IN & SockAddr)
 {
 	int iRet = 0;
 
-	if((void *)ct_EMPTY != InterlockedCompareExchangePointer(
-		(volatile PVOID*)&m_ConnectType, 
-		(void *)ct_CONNECTOR_SOCKET, 
-		(void *)ct_EMPTY))
+	if(ct_EMPTY != InterlockedCompareExchange(
+		(volatile LONG*)&m_ConnectType, 
+		ct_CONNECTOR_SOCKET, 
+		ct_EMPTY))
 		ASSERT(0);
 
 	if(connect(m_hSocket, (const  SOCKADDR *)&SockAddr, sizeof(SOCKADDR)) == SOCKET_ERROR)
@@ -962,10 +974,10 @@ int CConnection::_InformThisOfNewAcceptor(CConnection & Acceptor)
 	ASSERT(m_ConnectType == ct_LISTENER_SOCKET);
 
 	//set type.
-	if((void *)ct_EMPTY != InterlockedCompareExchangePointer(
-		(volatile PVOID*)&Acceptor.m_ConnectType, 
-		(void *)ct_ACCEPTOR_SOCKET, 
-		(void *)ct_EMPTY))
+	if(ct_EMPTY != InterlockedCompareExchange(
+		(volatile LONG*)&Acceptor.m_ConnectType, 
+		ct_ACCEPTOR_SOCKET, 
+		ct_EMPTY))
 		ASSERT(0);
 
 	//allocate buffer.
@@ -975,21 +987,28 @@ int CConnection::_InformThisOfNewAcceptor(CConnection & Acceptor)
 
 	pData->CheckIsValid();
 
-	if (AcceptEx(m_hSocket, Acceptor.m_hSocket, pData->m_buffer, 0, 
-		sizeof(SOCKADDR_IN)+16, sizeof(SOCKADDR_IN)+16,
-		&dwBytes, &pData->m_Overlapped) == FALSE) 
+	//WSAECONNRESET: somebody has given up before being accepted. try the next one.
+	do
 	{
-		int iRet = WSAGetLastError();
-		ASSERT(iRet == ERROR_IO_PENDING || iRet == WSAENOTSOCK);
-		if (iRet != ERROR_IO_PENDING)
-		{
-			//_Trace("CConnection::_InformThisOfNewAcceptor: AcceptEx error.", iRet);
+		iRet = 0;
+		if (AcceptEx(m_hSocket, Acceptor.m_hSocket, pData->m_buffer, 0, 
+			sizeof(SOCKADDR_IN)+16, sizeof(SOCKADDR_IN)+16,
+			&dwBytes, &pData->m_Overlapped) == FALSE) 
+			iRet = WSAGetLastError();
+	}
+	while (iRet == WSAECONNRESET);
 
-			Disconnect();
-		}
+	if (iRet != 0 && iRet != ERROR_IO_PENDING)
+	{
+		ASSERT(iRet == WSAENOTSOCK);
+		//_Trace("CConnection::_InformThisOfNewAcceptor: AcceptEx error.", iRet);
+
+		delete pData;
+		Disconnect();
+		return iRet;
 	}
 
-	return iRet;
+	return 0;
 }
 
 void CConnection::_OnCallback(CDataExchanger *pData)
@@ -1001,10 +1020,10 @@ void CConnection::_OnCallback(CDataExchanger *pData)
 int CConnection::_ChangeToNormalModeAndInheritProperties(SmartPtr<CConnection> pListener)
 {
 	//set type.
-	if((void *)ct_ACCEPTOR_SOCKET != InterlockedCompareExchangePointer(
-		(volatile PVOID*)&m_ConnectType, 
-		(void *)ct_NORMAL_SOCKET, 
-		(void *)ct_ACCEPTOR_SOCKET))
+	if(ct_ACCEPTOR_SOCKET != InterlockedCompareExchange(
+		(volatile LONG*)&m_ConnectType, 
+		ct_NORMAL_SOCKET, 
+		ct_ACCEPTOR_SOCKET))
 		ASSERT(0);
 
 	if(m_hSocket==INVALID_SOCKET)
@@ -1027,7 +1046,7 @@ int CConnection::_ChangeToNormalModeAndInheritProperties(SmartPtr<CConnection> p
 		&m_RemoteSockAddr, &RemoteSockaddrLength);
 */
 
-	return _StartReceiving();
+	return 0;
 }
 
 //not threadsafe. you need to sync access to this.

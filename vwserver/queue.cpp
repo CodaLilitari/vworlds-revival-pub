@@ -307,6 +307,7 @@ void RequestQueue::put(Request inp)
 
 	if(m_bTerminating && (EventPutSync != inp.getEvent()))
 	{
+		LeaveCriticalSection(&m_critsec);	
 		return;
 	} 
 
