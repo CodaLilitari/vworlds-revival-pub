@@ -5,10 +5,11 @@ r"""V-Worlds with people and agents in it, on a Windows machine where it is inst
 An agent builds a small world and saves it. Then the server opens it, and four come in: Андрей with the MUD client,
 Vespera with the Basic client, and the agents Лия and Red through the MCP server in tools/agent. They talk in several
 alphabets and in emoji, whisper, carry things, go through a portal and log off, and everything that one of them does
-has to reach the others as it was. At last, somebody types into the two older clients, renderhost and Internet Explorer's.
+has to reach the others as it was. At last, somebody types into the two older clients, renderhost and Internet Explorer's,
+where she makes an avatar first and comes back with it later.
 
-It needs a release that install.bat has registered, Python of the same bitness, and `pip install playwright pillow`.
-Nothing leaves this computer. The two worlds that it makes are removed from the release's Worlds folder at the end.
+It needs an installed release, Python of the same bitness, and `pip install playwright pillow`. Nothing leaves this
+computer. The two worlds and the avatars that it makes are removed at the end.
 It uses the mouse and the keyboard, so leave them alone while it runs.
 """
 import argparse
@@ -29,6 +30,8 @@ CYRILLIC_WORLD = "Чайная 🫖"         # the same world under a name that 
 HALL, GARDEN = "Комната 🖤", "Сад 🌳"
 DOOR, GATE = "Дверь", "Калитка"
 KETTLE = "Чайник"
+NEWCOMER = "Марія🖤"
+AVATARS = r"Software\Microsoft\V-Worlds\Avatars"
 SAYINGS = ("Привет 🖤 café naïve", "やあ 👋🏽 こんにちは", "שלום 👩‍👩‍👧‍👦 ¿qué tal?", 'Він сказав "так" ☕')
 SPEC = {
     "rooms": [
@@ -308,6 +311,26 @@ def people_and_agents(pages, out):
         agent.close()
 
 
+def avatars():
+    """The avatars that this user of Windows has, and their files."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AVATARS) as key:
+            names = [winreg.EnumKey(key, i) for i in range(winreg.QueryInfoKey(key)[0])]
+            return {name: Path(winreg.QueryValue(key, name)) for name in names}
+    except FileNotFoundError:
+        return {}
+
+
+def remove_avatars(names):
+    import winreg
+    for name, file in avatars().items():
+        if name in names:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, f"{AVATARS}\\{name}")
+            for each in (file, file.with_name(file.name + ".bak")):
+                each.unlink(missing_ok=True)
+
+
 def older_clients(bin_dir, out):
     """renderhost and the classic client, whose pages run in Internet Explorer's engine: typed into, and answered."""
     import keyboard
@@ -339,6 +362,8 @@ def older_clients(bin_dir, out):
               (history.text, history.wide))
         lia.call("vworlds_emote", text="кивает 🙂")
         check("renderhost shows the emote", until(lambda: "Лия кивает 🙂" in history.text), history.text)
+        view = 20, 70, 980, 560
+        check("renderhost draws things and names", until(lambda: edges(*view) > 4), edges(*view))
         screenshot(out / "renderhost.png")
 
         # Her own description, in the Object Explorer. Its lists can't be asked what is in them, so this goes by
@@ -358,16 +383,29 @@ def older_clients(bin_dir, out):
     finally:
         client.kill()
 
-    client = start("webclient.exe", "--client", "Client\\Basic\\Client.htm")
+    saved = {name for name, file in avatars().items() if file.is_file()}
+    check("the avatars of those who have left are kept", {"Лия", "Red"} <= saved, avatars())
+    classic = "webclient.exe", "--client", "Client\\Basic\\Client.htm"
+    client = start(*classic)
     try:
         # Its pages can't be asked where things are, so this goes by their layout.
         logon = window(client, "Microsoft Virtual Worlds Log On")
+        logon.to_front()
+        logon.click(191, 56)
+        keyboard.press(keyboard.VK_END)                         # "(new avatar)"
+        keyboard.press(keyboard.VK_RETURN)
+        window(client, "New Avatar").to_front()
+        keyboard.type_text(NEWCOMER)
+        screenshot(out / "classic-avatar.png")
+        keyboard.press(keyboard.VK_RETURN)
+        check(f"the classic client makes the avatar {NEWCOMER}", until(lambda: NEWCOMER in avatars()), avatars())
         logon.to_front()
         logon.click(191, 130)
         keyboard.press(ord("A"), holding=keyboard.VK_CONTROL)
         keyboard.type_text(f"localhost/{WORLD}")
         screenshot(out / "classic-logon.png")
         logon.click(320, 130)
+        lia.hears(kind="appeared", who=NEWCOMER, seconds=40)
         welcome = window(client, "Welcome")
         welcome.to_front()
         welcome.click(87, 183)
@@ -377,13 +415,37 @@ def older_clients(bin_dir, out):
         say(".")                                                # the line starts with a hint in it
         time.sleep(1)
         say("И здесь café 🖤 你好")
-        lia.hears(kind="said", text="И здесь café 🖤 你好")
+        lia.hears(kind="said", who=NEWCOMER, text="И здесь café 🖤 你好")
         lia.call("vworlds_say", text=answer)
-        time.sleep(2)
+        view = 20, 70, 820, 540
+        check("the classic client draws things and names", until(lambda: edges(*view) > 4), edges(*view))
         screenshot(out / "classic.png")
+        main.close()
+        lia.hears(kind="left", who=NEWCOMER)
+    finally:
+        client.kill()
+
+    # The next time, she and where she was last are filled in.
+    lia.heard.clear()
+    client = start(*classic)
+    try:
+        logon = window(client, "Microsoft Virtual Worlds Log On")
+        logon.to_front()
+        screenshot(out / "classic-again.png")
+        logon.click(320, 93)
+        lia.hears(kind="appeared", who=NEWCOMER, seconds=40)
     finally:
         client.kill()
     lia.close()
+
+
+def edges(left, top, right, bottom):
+    """How often a row of this part of the screen goes from dark to light or back, at most. The test's rooms are black,
+    and its things are white cubes, so a row with more than a few of these has somebody's name in it."""
+    from PIL import ImageGrab
+    view = ImageGrab.grab((left, top, right, bottom)).convert("L").point(lambda v: 255 * (v > 127))
+    rows = [view.crop((0, y, view.width, y + 1)).tobytes() for y in range(view.height)]
+    return max(sum(a != b for a, b in zip(row, row[1:])) for row in rows)
 
 
 def screenshot(path):
@@ -402,7 +464,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     args.out.mkdir(parents=True, exist_ok=True)
     bin_dir, worlds = args.root / "bin", args.root / "Worlds"
-    started, made = [], []
+    started, made, before = [], [], avatars()
     try:
         build_world()
         file = next(p for p in worlds.rglob("*.vwc") if p.stem.lower() == WORLD.lower())
@@ -445,6 +507,7 @@ def main():
         time.sleep(2)
         for file in made:
             file.unlink(missing_ok=True)
+        remove_avatars(avatars().keys() - before.keys())
     print(f"\n{len(failures)} failure(s)" + "".join(f"\n  {f}" for f in failures) if failures else "\nAll of it works.")
     return 1 if failures else 0
 

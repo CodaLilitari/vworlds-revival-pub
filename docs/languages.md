@@ -21,8 +21,8 @@ The other clients have no picker, but take emoji that are typed or pasted, for e
 ## What doesn't work
 
 - **Names of worlds in the classic client (`webclient.exe`).** It can only open worlds whose names have the letters of
-  Windows' own code page. Its pages show and take everything else, but the controls in them that draw their own text,
-  such as the Object Explorer, show question marks for other letters.
+  Windows' own code page. Its pages show and take everything else, names of avatars included, but the controls in them
+  that draw their own text, such as the Object Explorer, show question marks for other letters.
 - **Making a world with such a name from Python or cscript.** Make it under a plain name, then rename its file.
 - **Windows before 10 version 1903.** It ignores the setting that the programs need for names of worlds and files in
   other alphabets (see `compat/utf8.manifest` below). Not tried.
@@ -49,7 +49,12 @@ V-Worlds is compiled for 8-bit text (`CString` is `CStringA`), and that hasn't c
   fine as they are.
 - **Script files** can be UTF-8, UTF-16 with a byte order mark, or text in Windows' own code page
   (`DecodeScript` in `vwcommon/scripts.cpp`).
+- **Avatars** are files and registry keys with people's names, so they are opened with the wide functions
+  (`vwcommon/reghelp.cpp`, `vwobject/marshbuf.cpp`). A name can't have the characters that a file's name can't.
 - **The directory of worlds** (port 7002) is UTF-8.
+- **The folder it is installed in** can have any name. The DLLs register themselves through Windows' own code page, so if
+  the name has letters from outside it, `install.bat` and the setup program register the folder's short name
+  (`C:\(X86)&~1`).
 - **The picker's names** are in `content/Client-WV2/shared/emoji-data.js`. `scripts/py/build_emoji_data.py` makes that
   file from [Emojibase](https://emojibase.dev) (MIT), whose names come from Unicode's CLDR (Unicode License v3). Both
   licenses are in `emoji-license.txt` next to it, and in each download's `THIRD-PARTY-NOTICES.txt`.
@@ -60,10 +65,13 @@ V-Worlds is compiled for 8-bit text (`CString` is `CStringA`), and that hasn't c
 with Russian and Japanese names, the server opens it, and two people in the modern clients and two agents come in. They
 talk in several alphabets and in emoji, whisper, carry things, go through a portal and log off, and the test checks that
 everything arrives as it was sent. Then it copies the world to `Чайная 🫖` and goes there, and types into `renderhost`,
-the Object Explorer and the classic client with a real keyboard's events.
+the Object Explorer and the classic client with a real keyboard's events. In the last one, it makes the avatar `Марія🖤`,
+logs off, and comes back with it.
 
 The CI does this for each of the three downloads on every push, on a Windows machine of GitHub's, and keeps the
-pictures (`live-x64-sdl3`, `live-win32-sdl3`, `live-win32-classic`). To run it on your own computer:
+pictures (`live-x64-sdl3`, `live-win32-sdl3`, `live-win32-classic`). Two are installed with the setup program, and one
+with `install.bat` into `C:\Мир (x86) & O'Brien`. The test runs without an administrator's rights. To run it on your own
+computer:
 
 ```
 pip install playwright pillow

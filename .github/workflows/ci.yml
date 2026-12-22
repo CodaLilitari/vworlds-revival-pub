@@ -120,7 +120,7 @@ jobs:
           python tools/fuzz/test_wdbtest_hostile.py .\build\Release\wdbtest.exe
           if ($LASTEXITCODE -ne 0) { throw "x64 wdbtest hostile corpus failed" }
 
-      - name: Stage and verify portable zip (and x64 NSIS installer)
+      - name: Stage and verify portable zip and NSIS installer
         if: matrix.config == 'Release'
         shell: pwsh
         run: |
@@ -134,20 +134,18 @@ jobs:
             --zip $zipPath `
             --version "ci-${{ github.sha }}"
           if ($LASTEXITCODE -ne 0) { throw "stage_release.py failed for $variant" }
-          if ("${{ matrix.arch }}" -eq "x64") {
-            $makensis = (Get-Command makensis.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
-            if (-not $makensis -and (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
-              $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
-            }
-            if (-not $makensis) {
-              choco install nsis -y --no-progress
-              $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
-            }
-            $stageAbs = (Resolve-Path "dist/stage").Path
-            $outAbs = Join-Path (Resolve-Path "dist").Path "VWorlds-Setup-$variant.exe"
-            & $makensis "/DVERSION=ci" "/DVARIANT=$variant" "/DARCH=$archTag" "/DSTAGE_DIR=$stageAbs" "/DOUT_FILE=$outAbs" "scripts\dist\vworlds.nsi"
-            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $outAbs)) { throw "NSIS installer build failed for $variant" }
+          $makensis = (Get-Command makensis.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+          if (-not $makensis -and (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
           }
+          if (-not $makensis) {
+            choco install nsis -y --no-progress
+            $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          }
+          $stageAbs = (Resolve-Path "dist/stage").Path
+          $outAbs = Join-Path (Resolve-Path "dist").Path "VWorlds-Setup-$variant.exe"
+          & $makensis "/DVERSION=ci" "/DVARIANT=$variant" "/DARCH=$archTag" "/DSTAGE_DIR=$stageAbs" "/DOUT_FILE=$outAbs" "scripts\dist\vworlds.nsi"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $outAbs)) { throw "NSIS installer build failed for $variant" }
 
       - name: Upload binaries & portable package
         if: matrix.config == 'Release'
@@ -263,6 +261,8 @@ jobs:
             dist/VWorlds-win32-sdl3.zip
 
   # What the other jobs can't see: whether people and agents can really meet in a world, on each of the downloads.
+  # Each download as people get it: two with the setup program, and one with the zip and install.bat. Those who meet
+  # in it have no administrator's rights.
   live:
     name: Live world (${{ matrix.variant }})
     needs: [build, vworlds-sdl3-win32]
@@ -272,9 +272,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { variant: x64-sdl3, artifact: vworlds-x64-release, python: x64 }
-          - { variant: win32-sdl3, artifact: vworlds-sdl3-win32-release, python: x86 }
-          - { variant: win32-classic, artifact: vworlds-win32-release, python: x86 }
+          - { variant: x64-sdl3, artifact: vworlds-x64-release, python: x64, folder: "C:\\Program Files\\VWorlds Revival" }
+          - { variant: win32-classic, artifact: vworlds-win32-release, python: x86, folder: "C:\\Program Files (x86)\\VWorlds Revival" }
+          - { variant: win32-sdl3, artifact: vworlds-sdl3-win32-release, python: x86, folder: "C:\\Мир (x86) & O'Brien", zip: true }
+    env:
+      FOLDER: ${{ matrix.folder }}
     steps:
       - uses: actions/checkout@v7
 
@@ -288,26 +290,41 @@ jobs:
           name: ${{ matrix.artifact }}
           path: release
 
-      - name: Unpack the download
+      - name: Install it with the setup program
+        if: ${{ !matrix.zip }}
         shell: pwsh
-        run: Expand-Archive release/dist/VWorlds-${{ matrix.variant }}.zip C:\VWorlds
+        run: |
+          $setup = Start-Process release/dist/VWorlds-Setup-${{ matrix.variant }}.exe /S -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "the setup program ended with $($setup.ExitCode)" }
 
-      - name: Install it
-        shell: cmd
-        working-directory: C:\VWorlds
-        run: echo.| call install.bat
+      - name: Unpack the zip and install it
+        if: matrix.zip
+        shell: pwsh
+        run: |
+          Expand-Archive release/dist/VWorlds-${{ matrix.variant }}.zip $env:FOLDER
+          Set-Location -LiteralPath $env:FOLDER
+          cmd /c "echo.| call install.bat"
+          if ($LASTEXITCODE -ne 0) { throw "install.bat ended with $LASTEXITCODE" }
 
       - name: Meet in it
+        shell: pwsh
         run: |
           pip install --quiet playwright pillow
-          python tools/live/test_live.py C:\VWorlds --out live-out
+          New-Item C:\live -ItemType Directory | Out-Null
+          "chcp 65001 > nul", "cd /d $PWD", "set `"PATH=$env:PATH`"",
+            "python tools\live\test_live.py `"$env:FOLDER`" --out C:\live > C:\live\log.txt 2>&1",
+            "echo done > C:\live\done.txt" | Set-Content C:\live\test.cmd
+          runas /trustlevel:0x20000 "cmd /c C:\live\test.cmd"
+          for ($i = 0; $i -lt 300 -and -not (Test-Path C:\live\done.txt); $i++) { Start-Sleep 2 }
+          Get-Content C:\live\log.txt -Encoding utf8
+          if (-not (Select-String -Quiet "^All of it works" C:\live\log.txt)) { exit 1 }
 
       - name: Upload the pictures
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: live-${{ matrix.variant }}
-          path: live-out
+          path: C:\live
           if-no-files-found: ignore
 
   fuzz-regression:

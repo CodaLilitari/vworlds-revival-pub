@@ -6,8 +6,9 @@ from ctypes import wintypes
 user32 = ctypes.windll.user32
 user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
 user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_void_p]
-VK_RETURN, VK_CONTROL = 0x0D, 0x11
-WM_GETTEXT, WM_GETTEXTLENGTH = 0x0D, 0x0E
+user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+VK_RETURN, VK_CONTROL, VK_END = 0x0D, 0x11, 0x23
+WM_GETTEXT, WM_GETTEXTLENGTH, WM_CLOSE = 0x0D, 0x0E, 0x10
 HWND_TOPMOST = -1
 KEYEVENTF_KEYUP, KEYEVENTF_UNICODE = 2, 4
 MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 2, 4
@@ -108,6 +109,9 @@ class Window:
         """At a place in the window; a negative one counts from the right or from the bottom."""
         left, top, right, bottom = self.rect
         click((left if x >= 0 else right) + x, (top if y >= 0 else bottom) + y, times)
+
+    def close(self):
+        user32.PostMessageW(self.handle, WM_CLOSE, 0, 0)
 
     def children(self):
         return _windows(lambda each: user32.EnumChildWindows(self.handle, each, 0))
