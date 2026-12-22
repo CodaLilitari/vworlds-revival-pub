@@ -787,29 +787,30 @@ STDMETHODIMP CRoomExemplarObject::TransmitWhisper(BSTR bstrMsg, VARIANT varNameL
 		goto CLEAN_UP;
 
 	{
-		// REVIEW:  CString use inefficient
+		// Wide all the way, so that names and words arrive as they were written, in any alphabet.
 		CComBSTR	bstrName;
-		CString		strName;
-		CString		strMsg;
+		CStringW	strMsg;
 		IThing		*pCurThing;
 
 		pCaller->get_Name(&bstrName.m_str);
-		strName = bstrName;
-		strMsg = strName + " whispers to ";
+		strMsg = bstrName.m_str;
+		strMsg += L" whispers to ";
 
 		for (long i = 0; i < lNumTargets; i++)
 		{
 			pTargetPtrList->get_Thing(i, &pCurThing);
+			bstrName.Empty();
 			pCurThing->get_Name(&bstrName.m_str);
-			strName = bstrName;
-			strMsg = strMsg + strName;
+			strMsg += bstrName.m_str;
 			if (i < (lNumTargets - 2))
-				strMsg = strMsg + ", ";
+				strMsg += L", ";
 			else if (i == (lNumTargets - 2))
-				strMsg = strMsg + " and ";
+				strMsg += L" and ";
 			SAFERELEASE(pCurThing);
 		}
-		strMsg = strMsg + ", \"" + CString(bstrMsg) + "\"";
+		strMsg += L", \"";
+		strMsg += bstrMsg;
+		strMsg += L"\"";
 		bstrFinalMsg = strMsg;
 	}
 

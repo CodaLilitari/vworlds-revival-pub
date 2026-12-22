@@ -24,7 +24,7 @@
 // Helpers
 void	_FinalizeAvatarUnIgnore(IWorld *pWorld, IThing *pUser, IThing *pAvatarToTurf);
 void	_FinalizeAvatarIgnore(IWorld *pWorld, IThing *pUser, IThing *pAvatarToTurf);
-void	_AlertUser(IThing *pUser, CString title, CString strPrompt);
+void	_AlertUser(IThing *pUser, LPCWSTR pszTitle, LPCWSTR pszPrompt);
 HRESULT	_PutClientGeometryIfIgnored(IWorld *pWorld, IThing *pUser, IThing *pAvatar);
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -331,13 +331,14 @@ STDMETHODIMP CFoundationExemplars::AvaIgnoreAvatar(IThing *pToIgnore)
 		// Make sure user isn't already ignored
 		if (_IsObjInProfileKeyList(pProfile, CComBSTR("Ignoring"), pToIgnore))
 		{
-			CComBSTR	bstrName	= "<no name>";
-			CString		strPrompt;
+			CComBSTR	bstrName;
+			CStringW	strPrompt;
 
-			pToIgnore->get_Name(&bstrName.m_str);
-			strPrompt.Format("You are already ignoring %s!", CString(bstrName));
+			if (FAILED(pToIgnore->get_Name(&bstrName.m_str)) || bstrName.Length() == 0)
+				bstrName = L"<no name>";
+			strPrompt.Format(L"You are already ignoring %s!", (LPCWSTR)bstrName);
 
-			_AlertUser(pThis, "Ignore", strPrompt);
+			_AlertUser(pThis, L"Ignore", strPrompt);
 		}
 		else
 		{
@@ -391,13 +392,14 @@ STDMETHODIMP CFoundationExemplars::AvaUnIgnoreAvatar(IThing *pToIgnore)
 		// Make sure user is already a friend
 		if (!_IsObjInProfileKeyList(pProfile, CComBSTR("Ignoring"), pToIgnore))
 		{
-			CComBSTR	bstrName	= "<no name>";
-			CString		strPrompt;
+			CComBSTR	bstrName;
+			CStringW	strPrompt;
 
-			pToIgnore->get_Name(&bstrName.m_str);
-			strPrompt.Format("You are not ignoring %s!", CString(bstrName));
+			if (FAILED(pToIgnore->get_Name(&bstrName.m_str)) || bstrName.Length() == 0)
+				bstrName = L"<no name>";
+			strPrompt.Format(L"You are not ignoring %s!", (LPCWSTR)bstrName);
 
-			_AlertUser(pThis, "Ignore", strPrompt);
+			_AlertUser(pThis, L"Ignore", strPrompt);
 		}
 		else
 		{
@@ -800,15 +802,15 @@ ERROR_ENCOUNTERED:
 // _AlertUser
 // A litter wrapper for calls to Alert
 
-void	_AlertUser(IThing *pUser, CString title, CString strPrompt)
+void	_AlertUser(IThing *pUser, LPCWSTR pszTitle, LPCWSTR pszPrompt)
 {
 	AFX_MANAGE_STATE(AfxGetStaticModuleState())
 	DISPPARAMS	dispparams;
 
 	InitializeDISPPARAMS(&dispparams, 0);
 
-	CComBSTR	bstrTitle	= title;
-	CComBSTR	bstrPrompt	= strPrompt;
+	CComBSTR	bstrTitle(pszTitle);
+	CComBSTR	bstrPrompt(pszPrompt);
 
 	if (SUCCEEDED(InitializeDISPPARAMS(&dispparams, 2)))
     {

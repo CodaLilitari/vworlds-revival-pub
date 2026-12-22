@@ -71,25 +71,16 @@ HRESULT CVWMenu::CreatePopupFromPropList(IPropertyList* pListMenu, WPARAM* pwID)
 				goto ERROR_CONDITION;
 
 			// munge data
-			CString strMenuText(bstrText);
+			CStringW strMenuText(bstrText);
 			::SysFreeString(bstrText);
 
-			// truncate really long items...
+			// truncate really long items, but not in the middle of an emoji (which is two characters here)
 			if (strMenuText.GetLength() > 40 )
 			{
-				try
-				{
-					strMenuText = strMenuText.Left(40);
-				}
-				catch ( CMemoryException* e)
-				{
-				}
-
-				int index = strMenuText.GetLength()-1;
-				for(int i=0;i<3;i++,index--)
-				{
-					strMenuText.SetAt(index,'.');
-				}
+				int nKeep = 37;
+				if (IS_HIGH_SURROGATE(strMenuText[nKeep - 1]))
+					nKeep--;
+				strMenuText = strMenuText.Left(nKeep) + L"...";
 			}
 			UINT nflags;
 			if (lFlagsProp & MI_SEPARATOR)
@@ -137,18 +128,18 @@ HRESULT CVWMenu::CreatePopupFromPropList(IPropertyList* pListMenu, WPARAM* pwID)
 						goto ERROR_CONDITION;
 					}
 					// Add in the sub-menu
-					VERIFY(AppendMenu(nflags | MF_POPUP, (UINT_PTR) hm, strMenuText));
+					VERIFY(::AppendMenuW(m_hMenu, nflags | MF_POPUP, (UINT_PTR) hm, strMenuText));
 				}
 				else
 				{
 					// Add a disabled menu item since the sub-menu didn't create properly
-					VERIFY(AppendMenu(MF_GRAYED, 0, strMenuText));
+					VERIFY(::AppendMenuW(m_hMenu, MF_GRAYED, 0, strMenuText));
 				}
 			}
 			else
 			{
 				// add a regular item
-				VERIFY(AppendMenu(nflags, m_wFirstID+iItem, strMenuText));
+				VERIFY(::AppendMenuW(m_hMenu, nflags, m_wFirstID+iItem, strMenuText));
 			}
 
 			// set flag

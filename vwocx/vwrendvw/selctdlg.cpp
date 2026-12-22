@@ -157,12 +157,17 @@ BOOL CSelectionDialog::AddThingToList(IThing * pThing)
 {
 	int nAdded;
 	CComBSTR bstrName;
-	CString strName;
+	LVITEMW item;
 
 	pThing->get_Name(&bstrName.m_str);
-	strName = bstrName;
-	nAdded = m_listControl.InsertItem( m_listControl.GetItemCount(), strName );
-	
+
+	// The control keeps Unicode; CListCtrl's own functions would send the name through the code page.
+	memset(&item, 0, sizeof(item));
+	item.mask = LVIF_TEXT;
+	item.iItem = m_listControl.GetItemCount();
+	item.pszText = bstrName.m_str ? bstrName.m_str : const_cast<LPWSTR>(L"");
+	nAdded = (int) m_listControl.SendMessage(LVM_INSERTITEMW, 0, (LPARAM) &item);
+
 	m_listControl.SetItemData(nAdded, (DWORD_PTR) pThing);
 
 	return TRUE;

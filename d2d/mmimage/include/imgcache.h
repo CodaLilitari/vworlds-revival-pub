@@ -50,7 +50,7 @@ public:
 
 	HRESULT				GetNamedImage(const char *szName, CMFImage **ppmfi);
 	HRESULT				GetImageFromFile(const char *szFilename, DWORD dwFlags, CMFImage **ppmfi);
-	HRESULT				GetImageFromText(const char *szText, HFONT hFont, COLORREF crFontColor, BOOL bShadowed, COLORREF crShadowColor, SIZE *pSize,
+	HRESULT				GetImageFromText(const wchar_t *szText, HFONT hFont, COLORREF crFontColor, BOOL bShadowed, COLORREF crShadowColor, SIZE *pSize,
 							CMFImage **ppmfi);
 	HRESULT				GetImageFromSurface(const char *szName, LPDIRECTDRAWSURFACE pdds, DWORD dwFlags,
 							CMFImage **ppmfi);

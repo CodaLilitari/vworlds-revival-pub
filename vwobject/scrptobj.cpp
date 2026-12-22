@@ -879,7 +879,7 @@ STDMETHODIMP CScriptModuleObject::AddScriptlet(BSTR bstrCode)
 	// Note: InvokeScriptlet will execute any executable code in 
 	// bstrCode - the caller should assure we've got a SUB or FUNCTION
 
-	hr = m_ScriptSite.InvokeScriptlet(CString(bstrCode), CWorldObject::g_strIDSType, m_iTimeOut);
+	hr = m_ScriptSite.InvokeScriptlet(bstrCode, CWorldObject::g_strIDSType, m_iTimeOut);
 
 	if (FAILED(hr))
 	{

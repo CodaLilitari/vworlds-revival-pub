@@ -3573,6 +3573,10 @@ HRESULT CWorldObject::SaveToScriptInt(BSTR bstrFilename)
 			goto ERROR_ENCOUNTERED;
 		}
 
+		// A program whose code page is UTF-8 writes UTF-8. The mark at the start tells that to whoever reads the file.
+		if (::GetACP() == CP_UTF8)
+			file.WriteString("\xEF\xBB\xBF");
+
 		// write out header
 		// REVIEW: Should probably put all this stuff in resources
 		file.WriteString("Sub AutoRun\n\n");

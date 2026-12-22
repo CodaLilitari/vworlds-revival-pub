@@ -169,7 +169,7 @@ CImageCache::GetImageFromFile(const char *szFilename, DWORD dwFlags, CMFImage **
 }
 
 HRESULT
-CImageCache::GetImageFromText(const char *szText, HFONT hFont, COLORREF crFontColor, BOOL bShadowed, COLORREF crShadowColor, SIZE *pSize,
+CImageCache::GetImageFromText(const wchar_t *szText, HFONT hFont, COLORREF crFontColor, BOOL bShadowed, COLORREF crShadowColor, SIZE *pSize,
 							  CMFImage **ppmfi)
 {
 	LPDIRECTDRAWSURFACE pdds = NULL;
@@ -189,7 +189,7 @@ CImageCache::GetImageFromText(const char *szText, HFONT hFont, COLORREF crFontCo
 	INIT_DXSTRUCT(ddsd);
 	if (FAILED(hr = pdds->GetSurfaceDesc(&ddsd)))
 		goto ERROR_ENCOUNTERED;
-	if (FAILED(hr = (*ppmfi)->Init(szText, (WORD)ddsd.dwWidth, (WORD)ddsd.dwHeight, pciText)))
+	if (FAILED(hr = (*ppmfi)->Init(CStringA(szText), (WORD)ddsd.dwWidth, (WORD)ddsd.dwHeight, pciText)))
 		goto ERROR_ENCOUNTERED;
 	if (FAILED(hr = (*ppmfi)->AddFrame(NULL, pdds, 0)))
 		goto ERROR_ENCOUNTERED;

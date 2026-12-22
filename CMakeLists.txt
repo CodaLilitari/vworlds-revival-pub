@@ -687,6 +687,8 @@ add_executable(serverV2 WIN32
     vwcommon/reghelp.cpp
     # Resources (menu, toolbar, icons, accelerators)
     serverv2/serverv2.rc
+    # Its code page is UTF-8, so worlds, files and people can have names in any alphabet
+    compat/utf8.manifest
 )
 
 target_include_directories(serverV2 PRIVATE
@@ -1537,6 +1539,7 @@ endif() # VWORLDS_HAS_D3DRM
 add_executable(renderhost WIN32
     renderhost/renderhost.cpp
     renderhost/spuck.cpp
+    compat/utf8.manifest
     vwcommon/vwobject_i.c
     vwcommon/vwuiobjs_i.c
     vwcommon/vwprop_i.c
@@ -1642,6 +1645,7 @@ if(VWORLDS_BUILD_WEBVIEW2)
     add_executable(webclient-wv2 WIN32
         webclient-wv2/main.cpp
         webclient-wv2/vworlds_bridge.cpp
+        compat/utf8.manifest
         vwcommon/vwclient_i.c
         vwcommon/vwobject_i.c
         vwcommon/vwprop_i.c

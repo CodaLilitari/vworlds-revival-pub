@@ -7250,6 +7250,11 @@ STDMETHODIMP CMultimediaExemplarObject::DoGestureClient(IThing *pThingOriginator
             return S_OK;
 
 		hr = pVWGeometry->put_CurrentGesture(iGesture);
+
+		// A picture that isn't there (a text-only client never loads it) or that has no gestures has nothing to
+		// show. That is not an error to tell everyone in the room about.
+		if (hr == E_FAIL || hr == E_NOTIMPL)
+			hr = S_OK;
 	}	
 
 	return hr;

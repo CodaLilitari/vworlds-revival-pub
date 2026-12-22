@@ -4426,27 +4426,27 @@ HRESULT CThingObject::CachePropertyBits(BSTR bstrName, VARIANT_BOOL bMethod)
 	// if we're testing a method
 	if (bMethod == VARIANT_TRUE)
 	{
-		CString strMethodName(bstrName);
+		CStringW strMethodName(bstrName);
 
-		if (strMethodName.Left(2) == m_strOn)
+		if (strMethodName.Left(2) == m_bstrOn.m_str)
 		{
 			// does method name fit On<Foo>Access pattern?
-			if (strMethodName.Right(6) == m_strAccess) 
+			if (strMethodName.Right(6) == m_bstrAccess.m_str)
 				bAccess = VARIANT_TRUE;
 			// does method name fit On<Foo>Changed pattern?
-			else if (strMethodName.Right(7) == m_strChanged) 
+			else if (strMethodName.Right(7) == m_bstrChanged.m_str)
 				bChanged = VARIANT_TRUE;
 
 			// if neither set, we won't have a property name to tweak the bits on
 			if (bAccess || bChanged)
 			{
-				CString strPropertyName(bstrName);
+				CStringW strPropertyName(bstrName);
 
 				// strip out "On"
-				strPropertyName.Replace(m_strOn, "");
+				strPropertyName.Replace(m_bstrOn.m_str, L"");
 
 				// strip out "Access" or "Changed"
-				strPropertyName.Replace(bAccess ? m_strAccess : m_strChanged, "");
+				strPropertyName.Replace(bAccess ? m_bstrAccess.m_str : m_bstrChanged.m_str, L"");
 
 				bstrPropertyName = strPropertyName;
 			}

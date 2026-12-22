@@ -2365,7 +2365,7 @@ STDMETHODIMP CSystemExemplarObject::TimeScriptInvokeMethod(long lRepeat, long* p
 		goto ERROR_ENCOUNTERED;
 
 	// stuff inline script into engine
-	hr = m_ScriptSite.InvokeScriptlet(CString(bstrMethodCode), CWorldObject::g_strIDSType, DEFAULT_TIMEOUT);
+	hr = m_ScriptSite.InvokeScriptlet(bstrMethodCode, CWorldObject::g_strIDSType, DEFAULT_TIMEOUT);
 	if (FAILED(hr))
 		goto ERROR_ENCOUNTERED;
 

@@ -287,7 +287,7 @@ CDirect2DRM::CreateImageFromText(BSTR bstrText, DWORD nPointHeight, BOOL bShadow
 	HRESULT hr;
 	LPD2DRMIMAGEPRIVATE pImagePriv = NULL;
 	CMFImage *pmfi = NULL;
-	CString strText(bstrText);
+	CStringW strText(bstrText);
 	IFont *pFont = NULL;
 	HFONT hFont = NULL;
 	CY size;
@@ -341,7 +341,7 @@ CDirect2DRM::CreateImageFromTextExt(
 	HRESULT hr;
 	LPD2DRMIMAGEPRIVATE pImagePriv = NULL;
 	CMFImage *pmfi = NULL;
-	CString strText(bstrText);
+	CStringW strText(bstrText);
 	IFont *pIFont = NULL;
 
 	HFONT hFont = NULL;
@@ -401,7 +401,7 @@ CDirect2DRM::CreateImageFromWrappedTextExt(
 	LPD2DRMIMAGEPRIVATE pImagePriv = NULL;
 	CMFImage *pmfi = NULL;
 	SIZE size = { (LONG)width, (LONG)height };
-	CString strText(bstrText);
+	CStringW strText(bstrText);
 	IFont *pIFont = NULL;
 	CY ptsize;
 	ptsize.int64 = (LONGLONG)nPoint * 10000;

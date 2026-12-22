@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- Makes UTF-8 this program's own code page (Windows 10 version 1903 and later; older ones ignore it).
+
+     V-Worlds keeps text as BSTRs, but much of the code around it uses 8-bit CStrings: names of files and worlds, the
+     registry, messages. Those go through the code page. With UTF-8 there, any alphabet and emoji survive, whatever
+     language Windows is set to.
+
+     GDI's own 8-bit functions (TextOutA, DrawTextA) don't follow this setting, so text is drawn with the wide ones. -->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

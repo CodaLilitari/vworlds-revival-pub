@@ -71,7 +71,7 @@ HRESULT		CreatePlainDefaultSurface(LPDIRECTDRAW pDD, DWORD nWidth, DWORD nHeight
 
 HRESULT		ClearToColor(DWORD dwColor, LPRECT prDst, LPDIRECTDRAWSURFACE pdds);
 HRESULT		CreateSurfaceWithText(LPDIRECTDRAW pDD, CColorManager *pColMgr, 
-				const char *szText, 
+				const wchar_t *szText, 
 				HFONT hFont, COLORREF crFontColor, BOOL bShadowed, COLORREF crShadowColor, const SIZE* fittedSize, 
 				SIZE *psiz, CColorInfo **ppciText, LPDIRECTDRAWSURFACE *ppdds);
 

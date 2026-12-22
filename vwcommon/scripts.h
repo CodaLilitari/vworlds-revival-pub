@@ -111,7 +111,7 @@ public:
 						LPVARIANT pvar = NULL,
 						HRESULT* pinvokehr = NULL);
 
-	HRESULT InvokeScriptlet(CString &strScriptLet, CString &strContext, int timeout = -1, LPVARIANT pVar = NULL);
+	HRESULT InvokeScriptlet(LPCWSTR pszScriptLet, CString &strContext, int timeout = -1, LPVARIANT pVar = NULL);
 
 	HRESULT GetDispatch(CString &strContext, IDispatch **ppDisp)
 	{

@@ -78,7 +78,7 @@ protected:
 	afx_msg void SetScriptURL(LPCTSTR lpszNewValue);
 	afx_msg long GetTimeOut();
 	afx_msg void SetTimeOut(long nNewValue);
-	afx_msg SCODE Invoke(LPCTSTR bstrScriptText);
+	afx_msg SCODE Invoke(LPCWSTR bstrScriptText);
 	//}}AFX_DISPATCH
 	DECLARE_DISPATCH_MAP()
 

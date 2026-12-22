@@ -468,7 +468,7 @@ STDMETHODIMP CPropertyListObject::Remove(VARIANT var)
 					goto ERROR_ENCOUNTERED;
 
 				// did we find it?
-				if (cvar == varTemp) 
+				if (SameValue(cvar, varTemp))
 				{
 					// REVIEW: should check the slot for PS_WRITE
 
@@ -748,7 +748,7 @@ STDMETHODIMP CPropertyListObject::Find(VARIANT var, long* plval)
 				break;
 
 			// did we find it?
-			if (cvar == varTemp)
+			if (SameValue(cvar, varTemp))
 			{
 				bFound = TRUE;
 				break;

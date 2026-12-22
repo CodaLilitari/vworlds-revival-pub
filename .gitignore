@@ -32,6 +32,7 @@ CMakeSettings.json
 *.res
 *.tlb
 *.manifest
+!compat/utf8.manifest
 
 # DLLs and executables (build outputs)
 *.dll

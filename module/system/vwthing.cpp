@@ -3369,8 +3369,8 @@ HRESULT CThingExemplarObject::MergePropertyLists(IPropertyList *pFrom, IProperty
 	CComVariant varToProperty;
 	CComBSTR	bstrFrom;
 	CComBSTR	bstrTo;
-	CString		strFrom;
-	CString		strTo;
+	CStringW	strFrom;
+	CStringW	strTo;
 	BOOL bCanAdd = TRUE;
 
 	if (FAILED(hr = pFrom->get_IsEmpty(&bLastItem)))
@@ -3387,7 +3387,7 @@ HRESULT CThingExemplarObject::MergePropertyLists(IPropertyList *pFrom, IProperty
 			if (varFromProperty.vt == VT_BSTR)
 			{
 				bstrFrom = varFromProperty.bstrVal;
-				strFrom = bstrFrom;
+				strFrom = bstrFrom.m_str;
 				
 				if (!strFrom.IsEmpty())
 				{
@@ -3406,9 +3406,9 @@ HRESULT CThingExemplarObject::MergePropertyLists(IPropertyList *pFrom, IProperty
 							if (varToProperty.vt == VT_BSTR)
 							{
 								bstrTo = varToProperty.bstrVal;
-								strTo = bstrTo;
+								strTo = bstrTo.m_str;
 
-								if (!(strTo.Left(strTo.Find('|'))).CompareNoCase(strFrom.Left(strFrom.Find('|'))))
+								if (!(strTo.Left(strTo.Find(L'|'))).CompareNoCase(strFrom.Left(strFrom.Find(L'|'))))
 									bCanAdd = FALSE;
 							}
 							if (FAILED(hr = pTo->NextItem(&bstrReturnValue, &varToProperty, &bLastToItem)))

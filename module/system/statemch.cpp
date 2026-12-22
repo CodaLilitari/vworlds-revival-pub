@@ -282,7 +282,7 @@ STDMETHODIMP CStateMachineExemplarObject::SMchIsStateMachineInState(BSTR bstrSta
 	CComBSTR bstrStateValue;
 	if (SUCCEEDED(hr = pThis->get_String(bstrStateMachineName, &bstrStateValue.m_str)))
 	    // Test if it's equal
-	    *pboolResult = CString(bstrStateValue) == CString(bstrState);
+	    *pboolResult = SameText(bstrStateValue, bstrState);
 
 	return hr;
 }
@@ -474,22 +474,24 @@ STDMETHODIMP CStateMachineExemplarObject::SMchPutStateMachineInlineStateMethod(l
 		// Create a unique subroutine name
 		long lObjID;
 		time_t lTime;
-		CString cstringUniqueName;
+		CStringW cstringUniqueName;
+		CStringW cstringEmptyFunction;
 		if (FAILED(hr = pThis->get_ID(&lObjID)))
 	        return hr;
 
 		time(&lTime);
-		cstringUniqueName.Format("_%lx%lx", lObjID, lTime);
-		bstrUniqueName = CComBSTR(CString(bstrStateMethodName) + cstringUniqueName);
+		cstringUniqueName.Format(L"%s_%lx%lx", (LPCWSTR)bstrStateMethodName, lObjID, (long)lTime);
+		bstrUniqueName = cstringUniqueName;
+		cstringEmptyFunction = L"function ";
+		cstringEmptyFunction += bstrUniqueName.m_str;
+		cstringEmptyFunction += L"(";
+		cstringEmptyFunction += varParams.bstrVal;
+		cstringEmptyFunction += L") : end function";
 
 		// Create the inline method
 		if (FAILED(hr = m_pWorld->CreateInlineMethod(   lFlags, CComBSTR("VBScript"),
 												        bstrUniqueName,
-												        CComBSTR(CString("function ") +
-														bstrUniqueName.m_str +
-														CString("(") +
-														varParams.bstrVal +
-														CString(") : end function")),
+												        CComBSTR(cstringEmptyFunction),
 												        &pMethod)))
 	        return hr;
 
@@ -526,10 +528,14 @@ STDMETHODIMP CStateMachineExemplarObject::SMchPutStateMachineInlineStateMethod(l
 	}
 
 	// Now insert the code
-	hr = pMethod->put_Code( CComBSTR(CString("function ") +
-							bstrUniqueName.m_str + CString("(") +
-							varParams.bstrVal + CString(") : ") + bstrCode +
-							CString(" : end function")));
+	CStringW cstringFunction(L"function ");
+	cstringFunction += bstrUniqueName.m_str;
+	cstringFunction += L"(";
+	cstringFunction += varParams.bstrVal;
+	cstringFunction += L") : ";
+	cstringFunction += bstrCode;
+	cstringFunction += L" : end function";
+	hr = pMethod->put_Code(CComBSTR(cstringFunction));
 
 	return hr;
 }
@@ -539,7 +545,7 @@ STDMETHODIMP CStateMachineExemplarObject::SMchGetInlineStateMethod(BSTR bstrStat
 {
 	CComBSTR bstrMethodCode;
 	CComBSTR bstrStateMethodName;
-	CString cstringCode;
+	CStringW cstringCode;
 	CComPtr<IMethod> pMethod;
 	CComPtr<IThing> pThis;
     HRESULT         hr = S_OK;
@@ -569,11 +575,11 @@ STDMETHODIMP CStateMachineExemplarObject::SMchGetInlineStateMethod(BSTR bstrStat
     	return hr;
 
 	// Convert to a CString for processing
-	cstringCode = bstrMethodCode;
+	cstringCode = bstrMethodCode.m_str;
 
 	// Find the actual code within the function
-	iStart = cstringCode.Find(':')+2;
-	iCount = cstringCode.ReverseFind(':') - iStart - 1;
+	iStart = cstringCode.Find(L':')+2;
+	iCount = cstringCode.ReverseFind(L':') - iStart - 1;
 
 	// Return the code
 	if (iCount > 0)

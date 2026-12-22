@@ -42,6 +42,40 @@ static CString ErrnoText(int nErr)
 	return CString(szErr);
 }
 
+// What a script file says: UTF-16 or UTF-8 if it is one of these, otherwise text in the code page Windows is set to.
+// (Not CP_ACP, because that is the program's own, and a program can have UTF-8 for it.)
+static CStringW DecodeScript(const char* pText, int cb)
+{
+	const unsigned char* p = (const unsigned char*)pText;
+	UINT nCodePage = CP_UTF8;
+
+	if (cb >= 2 && p[0] == 0xFF && p[1] == 0xFE)
+		return CStringW((LPCWSTR)(pText + 2), (cb - 2) / sizeof(WCHAR));
+
+	if (cb >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF)
+	{
+		pText += 3;
+		cb -= 3;
+	}
+	else if (cb > 0 && ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, pText, cb, NULL, 0) == 0)
+	{
+		DWORD dwSystem = 0;
+		::GetLocaleInfoW(LOCALE_SYSTEM_DEFAULT, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER,
+			(LPWSTR)&dwSystem, sizeof(dwSystem) / sizeof(WCHAR));
+		nCodePage = dwSystem != 0 ? dwSystem : CP_ACP;
+	}
+
+	const int cch = cb > 0 ? ::MultiByteToWideChar(nCodePage, 0, pText, cb, NULL, 0) : 0;
+	CStringW strText;
+
+	if (cch > 0)
+	{
+		::MultiByteToWideChar(nCodePage, 0, pText, cb, strText.GetBuffer(cch), cch);
+		strText.ReleaseBuffer(cch);
+	}
+	return strText;
+}
+
 #define SCRIPTSITE_DEBUG
 
 #define E_MAX 17
@@ -848,7 +882,7 @@ HRESULT CScriptSite::CreateScriptEngine(CString strItemName)
 void CScriptSite::SkipWhite(char **ppsz, BOOL fSkipNewLines)
 {
 	// Skip white space
-	while (**ppsz && **ppsz<=' ')
+	while (**ppsz && (unsigned char)**ppsz <= ' ')
 	{
 		if (**ppsz == '\r' || **ppsz == '\n')
 		{
@@ -910,7 +944,7 @@ int CScriptSite::FindToken(
         }
       pszCur++;
       SkipWhite(&pszCur, FALSE);
-      if (*pszCur <= ' ')
+      if ((unsigned char)*pszCur <= ' ')
         {
 		m_ERROR = E_BAD_DIRECTIVE_ARG;
         *phr = E_FAIL;
@@ -933,7 +967,7 @@ int CScriptSite::FindToken(
       else
         {
         // Skip non-white space
-        while (*pszCur > ' ')
+        while ((unsigned char)*pszCur > ' ')
           pszCur++;
         }
       ch = *pszCur;
@@ -986,6 +1020,7 @@ HRESULT CScriptSite::ParseFile(CString& pszFileName, CString& pstrItemName, int 
 	EXCEPINFO    ei;
 	char        *pszT;
 	char        *pszAlloc;
+	CStringA     strUtf8;
 	FILE        *pfile;
 	HRESULT      hr = S_OK;
 	int          tk = 0;
@@ -1035,7 +1070,8 @@ HRESULT CScriptSite::ParseFile(CString& pszFileName, CString& pstrItemName, int 
 
 	// Parse lines begining w/$
 	pszAlloc[cch] = 0;
-	pszT = pszAlloc;
+	strUtf8 = CW2A(DecodeScript(pszAlloc, (int)cch), CP_UTF8);
+	pszT = strUtf8.GetBuffer();
 	while (tk=FindToken(pszT, &pszArg, &pszT, &hr))
 	{
 		switch (tk)
@@ -1088,23 +1124,24 @@ HRESULT CScriptSite::ParseFile(CString& pszFileName, CString& pstrItemName, int 
 			char idir[_MAX_DIR];
 			char iext[_MAX_EXT];
 			char ifname[_MAX_FNAME];
-			CString strFile = pszArg;
+			const CString strArg(CA2W(pszArg, CP_UTF8));	// the file system's functions take the code page
+			CString strFile = strArg;
 
-			_splitpath_s( pszArg, idrive, idir, ifname, iext );
+			_splitpath_s( LPCSTR(strArg), idrive, idir, ifname, iext );
 			// Separate absolute from relative path names
 			// Fully qualified path name
 			if (( strlen(idrive) > 0 ) ||
 				( idir[0] == '\\' ) ||
 				( idir[0] == '/' ))
 			{
-				strFile = pszArg;
+				strFile = strArg;
 			}
 			else // relative path
 			{
 				char full[_MAX_PATH], part[_MAX_PATH];
 				strncpy_s(part, drive, _TRUNCATE);
 				strncat_s(part, dir, _TRUNCATE);
-				strncat_s(part, pszArg, _TRUNCATE);
+				strncat_s(part, strArg, _TRUNCATE);
 
 				if( _fullpath( full, part, _MAX_PATH ) != NULL )
 				{
@@ -1157,10 +1194,10 @@ HRESULT CScriptSite::ParseFile(CString& pszFileName, CString& pstrItemName, int 
 		// ##### BEGIN ACTIVEX SCRIPTING SUPPORT #####
 
 		// Hand it the code
-		MAKE_WIDEPTR_FROMANSI(pwszCode, pszT);
+		CStringW strCode(CA2W(pszT, CP_UTF8));
 		//hr = m_psp->ParseScriptText(pwszCode, pstrItemName, NULL, NULL, 0, 0, 0L, NULL, &ei);
 		BSTR bstr = pstrItemName.AllocSysString();
-		hr = m_psp->ParseScriptText(pwszCode, bstr, NULL, NULL, 0, 0, SCRIPTTEXT_ISVISIBLE |SCRIPTTEXT_ISPERSISTENT  , NULL, &ei);
+		hr = m_psp->ParseScriptText(strCode, bstr, NULL, NULL, 0, 0, SCRIPTTEXT_ISVISIBLE |SCRIPTTEXT_ISPERSISTENT  , NULL, &ei);
 		::SysFreeString(bstr);
 		//hr = S_OK;    // Ignore parse errors, so user can press F9 to view source...
 
@@ -1169,7 +1206,7 @@ HRESULT CScriptSite::ParseFile(CString& pszFileName, CString& pstrItemName, int 
 	}
 
 Error:
-  delete pszAlloc;
+  delete [] pszAlloc;
   return hr;
 }
 
@@ -1585,8 +1622,11 @@ errout:
   	return hresult;
 }
 
-HRESULT CScriptSite::InvokeScriptlet(CString &strScript, CString &strContext, int timeout, LPVARIANT pVariant)
+HRESULT CScriptSite::InvokeScriptlet(LPCWSTR pszScript, CString &strContext, int timeout, LPVARIANT pVariant)
 {
+	if (pszScript == NULL)
+		pszScript = L"";
+
 	HRESULT hresult = E_FAIL;
 	DWORD dwFlags = SCRIPTTEXT_ISVISIBLE | SCRIPTTEXT_ISPERSISTENT;
 	EXCEPINFO ei;
@@ -1600,7 +1640,7 @@ HRESULT CScriptSite::InvokeScriptlet(CString &strScript, CString &strContext, in
 	if (m_bUseQuickJs && m_pQjs)
 	{
 		vwscript::ScriptLanguage lang = m_bQuickJsNative ? vwscript::ScriptLanguage::JavaScript : vwscript::ScriptLanguage::VBScript;
-		hresult = m_pQjs->EvalScriptletCom((LPCSTR)strScript, lang, pVariant, timeout);
+		hresult = m_pQjs->EvalScriptletCom((LPCSTR)CW2A(pszScript, CP_UTF8), lang, pVariant, timeout);
 		if (FAILED(hresult))
 		{
 			runtime_error = m_pQjs->GetLastError().message.c_str();
@@ -1626,7 +1666,7 @@ HRESULT CScriptSite::InvokeScriptlet(CString &strScript, CString &strContext, in
 	TRACE("CScriptSite::InvokeScriptlet: this 0x%0x, before ParseScriptText\n", this);
 #endif
 
-	hresult = m_psp->ParseScriptText(CComBSTR(strScript), CComBSTR(strContext), NULL, NULL, 0, 0, dwFlags, pVariant, &ei);
+	hresult = m_psp->ParseScriptText(pszScript, CComBSTR(strContext), NULL, NULL, 0, 0, dwFlags, pVariant, &ei);
 
 #ifdef SCRIPTSITE_DEBUG
 	TRACE("CScriptSite::InvokeScriptlet: this 0x%0x, after ParseScriptText\n", this);

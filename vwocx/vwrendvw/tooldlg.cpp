@@ -428,8 +428,8 @@ BOOL CToolDialog::OnUpdateUserInterface(IVWControlManager* pCtrlManager, IVWRend
 					hr = thingPtr->get_Name(&bstrName.m_str);
 					if( FAILED(hr) ) goto ERROR_DONE;
 
-					szTmp.Format("%s",CString(bstrName));//, (nCount > 1) ? "..." : "");
-					nAdded = SendDlgItemMessage(IDC_DB_SELECTED, CB_ADDSTRING, 0, (LPARAM) (LPCTSTR) szTmp);
+					nAdded = (int) ::SendDlgItemMessageW(m_hWnd, IDC_DB_SELECTED, CB_ADDSTRING, 0,
+						(LPARAM) (bstrName.m_str ? bstrName.m_str : L""));
 					SendDlgItemMessage(IDC_DB_SELECTED, CB_SETITEMDATA, nAdded, (LPARAM) thingPtr.p);
 					nSelNum++;
 				}

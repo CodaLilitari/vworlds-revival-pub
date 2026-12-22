@@ -23,16 +23,16 @@ IWorld *m_pWorld = NULL;
 
 #endif // LOCALTEST
 
-static void TranslateCString(IWorld *pWorld, CString *cstrIn, IPropertyList *pObjects,
-							 IThing *pPOV, CString *cstrOut);
-static void SubstituteCString(IWorld *pWorld, CString *cstrIn, IPropertyList *pObjects,
-							  IThing *pPOV, CString *cstrOut);
-static void GetVarFromCString(IWorld *pWorld, CString cstrIn, IPropertyList *pObjects,
+static void TranslateCString(IWorld *pWorld, CStringW *cstrIn, IPropertyList *pObjects,
+							 IThing *pPOV, CStringW *cstrOut);
+static void SubstituteCString(IWorld *pWorld, CStringW *cstrIn, IPropertyList *pObjects,
+							  IThing *pPOV, CStringW *cstrOut);
+static void GetVarFromCString(IWorld *pWorld, CStringW cstrIn, IPropertyList *pObjects,
 							  IThing *pPOV, VARIANT *varResult);
 static int GetAltIndex(IPropertyList *pObjects, IThing *pPOV);
-static void GetMainObject(IWorld *pWorld, CString cstrName, IPropertyList *pObjects,
+static void GetMainObject(IWorld *pWorld, CStringW cstrName, IPropertyList *pObjects,
 						  IThing *pPOV, VARIANT *varResult);
-static void GetSubObject(CString cstrName, VARIANT *varResult);
+static void GetSubObject(CStringW cstrName, VARIANT *varResult);
 
 //----------------------------------------------------------------------------------
 #ifndef LOCALTEST
@@ -45,8 +45,8 @@ HRESULT Format(BSTR bstrIn, IPropertyList *pObjects, IThing *pPOV, BSTR *bstrOut
 	// Catch any CString exceptions
 	try
 	{
-		CString cstrIn = bstrIn;
-		CString cstrOut;
+		CStringW cstrIn = bstrIn;
+		CStringW cstrOut;
 
 		// Translate
 		TranslateCString(m_pWorld, &cstrIn, pObjects, pPOV, &cstrOut);
@@ -79,8 +79,8 @@ HRESULT FormatSentences(BSTR bstrIn, IPropertyList *pObjects, IThing *pPOV, BSTR
 	// Catch any CString exceptions
 	try
 	{
-		CString cstrIn = bstrIn;
-		CString cstrOut;
+		CStringW cstrIn = bstrIn;
+		CStringW cstrOut;
 
 		// Translate
 		TranslateCString(m_pWorld, &cstrIn, pObjects, pPOV, &cstrOut);
@@ -102,10 +102,8 @@ HRESULT FormatSentences(BSTR bstrIn, IPropertyList *pObjects, IThing *pPOV, BSTR
 						boolCapitalizeNext = VARIANT_TRUE;
 					else if (boolCapitalizeNext)
 					{
-						// Use CString to capitalize so we handle multi-byte properly
-						CString cstrLetter = cstrOut[i];
-						cstrLetter.MakeUpper();
-						cstrOut.SetAt(i, cstrLetter[0]);
+						// A letter of any alphabet
+						cstrOut.SetAt(i, (wchar_t)(DWORD_PTR) ::CharUpperW((LPWSTR)(DWORD_PTR) cstrOut[i]));
 						boolCapitalizeNext = VARIANT_FALSE;
 					}
 				}
@@ -130,14 +128,14 @@ HRESULT FormatSentences(BSTR bstrIn, IPropertyList *pObjects, IThing *pPOV, BSTR
 }
 
 //----------------------------------------------------------------------------------
-static void TranslateCString(IWorld *pWorld, CString *cstrIn, IPropertyList *pObjects,
-							 IThing *pPOV, CString *cstrOut)
+static void TranslateCString(IWorld *pWorld, CStringW *cstrIn, IPropertyList *pObjects,
+							 IThing *pPOV, CStringW *cstrOut)
 {
 	int i;
 
 	// Figure out which of the alternate strings to use
 	int iAltIndex = GetAltIndex(pObjects, pPOV)+1;
-	CString cstrAlternate;
+	CStringW cstrAlternate;
 
 	// Truncate everything up to the indexed alternate
 	while (iAltIndex--)
@@ -148,7 +146,7 @@ static void TranslateCString(IWorld *pWorld, CString *cstrIn, IPropertyList *pOb
 		while (TRUE)
 		{
 			// Cycle through all the bracketed strings
-			while (((i = cstrIn->FindOneOf("{|")) >= 0) && ((*cstrIn)[i] == '{'))
+			while (((i = cstrIn->FindOneOf(L"{|")) >= 0) && ((*cstrIn)[i] == '{'))
 			{
 				// Only process if it's not quoted
 				if ((i <= 0) || ((*cstrIn)[i-1] != '\\'))
@@ -168,16 +166,19 @@ static void TranslateCString(IWorld *pWorld, CString *cstrIn, IPropertyList *pOb
 			if ((i > 0) && ((*cstrIn)[i-1] == '\\'))
 			{
 				cstrAlternate += cstrIn->Left(i-1);
-				cstrAlternate += "|";
+				cstrAlternate += L"|";
 				*cstrIn = cstrIn->Mid(i+1);
 			}
 			else
 				// Otherwise, we're ready to continue
 				break;
 		}
-		// If there was nothing left, this must have been it
+		// If there was nothing left, this must have been it, up to the end of the text
 		if (i < 0)
+		{
+			cstrAlternate += *cstrIn;
 			break;
+		}
 
 		// Otherwise, copy the remainder and try again
 		cstrAlternate += cstrIn->Left(i);
@@ -193,7 +194,7 @@ static void TranslateCString(IWorld *pWorld, CString *cstrIn, IPropertyList *pOb
 		{
 			// If not, then output minus the escape character
 			*cstrOut += cstrIn->Left(i-1);
-			*cstrOut += "{";
+			*cstrOut += L"{";
 			*cstrIn = cstrIn->Mid(i+1);
 			continue;
 		}
@@ -211,8 +212,8 @@ static void TranslateCString(IWorld *pWorld, CString *cstrIn, IPropertyList *pOb
 }
 
 //----------------------------------------------------------------------------------
-static void SubstituteCString(IWorld *pWorld, CString *cstrIn, IPropertyList *pObjects,
-							  IThing *pPOV, CString *cstrOut)
+static void SubstituteCString(IWorld *pWorld, CStringW *cstrIn, IPropertyList *pObjects,
+							  IThing *pPOV, CStringW *cstrOut)
 {
 	// Find the end of the substitution
 	int iSubEnd = cstrIn->Find('}');
@@ -274,7 +275,7 @@ static void SubstituteCString(IWorld *pWorld, CString *cstrIn, IPropertyList *pO
 }
 
 //----------------------------------------------------------------------------------
-static void GetVarFromCString(IWorld *pWorld, CString cstrIn, IPropertyList *pObjects,
+static void GetVarFromCString(IWorld *pWorld, CStringW cstrIn, IPropertyList *pObjects,
 							  IThing *pPOV, VARIANT *varResult)
 {
 	// Find the first element
@@ -285,7 +286,7 @@ static void GetVarFromCString(IWorld *pWorld, CString cstrIn, IPropertyList *pOb
 		iSegEnd = cstrIn.GetLength();
 
 	// Get the object
-	CString cstrName = cstrIn.Left(iSegEnd);
+	CStringW cstrName = cstrIn.Left(iSegEnd);
 	cstrName.TrimLeft();
 	cstrName.TrimRight();
 	GetMainObject(pWorld, cstrName, pObjects, pPOV, varResult);
@@ -315,7 +316,7 @@ static void GetVarFromCString(IWorld *pWorld, CString cstrIn, IPropertyList *pOb
 
 	// If we still have an object, try to get it's name
 	if (varResult->vt == VT_DISPATCH)
-		GetSubObject(CString("name"), varResult);
+		GetSubObject(CStringW(L"name"), varResult);
 }
 
 #ifndef LOCALTEST
@@ -340,7 +341,7 @@ static int GetAltIndex(IPropertyList *pObjects, IThing *pPOV)
 }
 
 //----------------------------------------------------------------------------------
-static void GetMainObject(IWorld *pWorld, CString cstrName, IPropertyList *pObjects,
+static void GetMainObject(IWorld *pWorld, CStringW cstrName, IPropertyList *pObjects,
 						  IThing *pPOV, VARIANT *varResult)
 {
 	// Default to IDispatch return
@@ -348,7 +349,7 @@ static void GetMainObject(IWorld *pWorld, CString cstrName, IPropertyList *pObje
 	varResult->pdispVal = NULL;
 
 	// First try for an index
-	if (cstrName.SpanIncluding("0123456789") == cstrName)
+	if (cstrName.SpanIncluding(L"0123456789") == cstrName)
 	{
 		CComVariant var;
 		CComBSTR bstrName = cstrName;
@@ -362,43 +363,43 @@ static void GetMainObject(IWorld *pWorld, CString cstrName, IPropertyList *pObje
 		TestHRESULT(pObjects->get_Property(var.lVal, varResult));
 	}
 	// Otherwise, check for keywords
-	else if (cstrName.CompareNoCase("world") == 0)
+	else if (cstrName.CompareNoCase(L"world") == 0)
 	{
 		varResult->pdispVal = pWorld;
 		SAFEADDREF(varResult->pdispVal);
 	}
-	else if (cstrName.CompareNoCase("user") == 0)
+	else if (cstrName.CompareNoCase(L"user") == 0)
 	{
 		TestHRESULT(pWorld->get_User((IThing**) &varResult->pdispVal));
 	}
-	else if (cstrName.CompareNoCase("room") == 0)
+	else if (cstrName.CompareNoCase(L"room") == 0)
 	{
 		CComPtr<IThing> pUser;
 		TestHRESULT(pWorld->get_User(&pUser));
 		TestHRESULT(pUser->get_Container((IThing**) &varResult->pdispVal));
 	}
-	else if (cstrName.CompareNoCase("this") == 0)
+	else if (cstrName.CompareNoCase(L"this") == 0)
 	{
 		TestHRESULT(pWorld->get_This((IThing**) &varResult->pdispVal));
 	}
-	else if (cstrName.CompareNoCase("global") == 0)
+	else if (cstrName.CompareNoCase(L"global") == 0)
 	{
 		TestHRESULT(pWorld->get_Global((IThing**) &varResult->pdispVal));
 	}
-	else if (cstrName.CompareNoCase("pov") == 0)
+	else if (cstrName.CompareNoCase(L"pov") == 0)
 	{
 		varResult->pdispVal = pPOV;
 		SAFEADDREF(pPOV);
 	}
-	else if (cstrName.CompareNoCase("subject") == 0)
+	else if (cstrName.CompareNoCase(L"subject") == 0)
 	{
 		TestHRESULT(pObjects->get_Property(0, varResult));
 	}
-	else if (cstrName.CompareNoCase("object") == 0)
+	else if (cstrName.CompareNoCase(L"object") == 0)
 	{
 		TestHRESULT(pObjects->get_Property(1, varResult));
 	}
-	else if (cstrName.CompareNoCase("indirectObject") == 0)
+	else if (cstrName.CompareNoCase(L"indirectObject") == 0)
 	{
 		TestHRESULT(pObjects->get_Property(2, varResult));
 	}
@@ -411,7 +412,7 @@ static void GetMainObject(IWorld *pWorld, CString cstrName, IPropertyList *pObje
 }
 
 //----------------------------------------------------------------------------------
-static void GetSubObject(CString cstrName, VARIANT *varResult)
+static void GetSubObject(CStringW cstrName, VARIANT *varResult)
 {
 	// Only object have subs
 	if (varResult->vt == VT_DISPATCH)
@@ -462,13 +463,13 @@ static int GetAltIndex(IPropertyList *pObjects, IThing *pPOV)
 }
 
 //----------------------------------------------------------------------------------
-static void GetMainObject(IWorld *pWorld, CString cstrName, IPropertyList *pObjects,
+static void GetMainObject(IWorld *pWorld, CStringW cstrName, IPropertyList *pObjects,
 						  IThing *pPOV, VARIANT *varResult)
 {
 	int iResult = 100;
 
 	// First try for an index
-	if (cstrName.SpanIncluding("0123456789") == cstrName)
+	if (cstrName.SpanIncluding(L"0123456789") == cstrName)
 	{
 		CComVariant var;
 		CComBSTR bstrName = cstrName;
@@ -479,21 +480,21 @@ static void GetMainObject(IWorld *pWorld, CString cstrName, IPropertyList *pObje
 		TestHRESULT(var.ChangeType(VT_I4));
 		iResult = 100*var.lVal;
 	}
-	else if (cstrName.CompareNoCase("world") == 0)
+	else if (cstrName.CompareNoCase(L"world") == 0)
 		iResult = 1100;
-	else if (cstrName.CompareNoCase("user") == 0)
+	else if (cstrName.CompareNoCase(L"user") == 0)
 		iResult = 1200;
-	else if (cstrName.CompareNoCase("room") == 0)
+	else if (cstrName.CompareNoCase(L"room") == 0)
 		iResult = 1300;
-	else if (cstrName.CompareNoCase("this") == 0)
+	else if (cstrName.CompareNoCase(L"this") == 0)
 		iResult = 1400;
-	else if (cstrName.CompareNoCase("global") == 0)
+	else if (cstrName.CompareNoCase(L"global") == 0)
 		iResult = 1500;
-	else if (cstrName.CompareNoCase("subject") == 0)
+	else if (cstrName.CompareNoCase(L"subject") == 0)
 		iResult = 0;
-	else if (cstrName.CompareNoCase("object") == 0)
+	else if (cstrName.CompareNoCase(L"object") == 0)
 		iResult = 100;
-	else if (cstrName.CompareNoCase("indirectObject") == 0)
+	else if (cstrName.CompareNoCase(L"indirectObject") == 0)
 		iResult = 200;
 
 	varResult->vt = VT_DISPATCH;
@@ -534,10 +535,10 @@ char *szText[] = {
 	"a global"
 };
 
-static void GetSubObject(CString cstrName, VARIANT *varResult)
+static void GetSubObject(CStringW cstrName, VARIANT *varResult)
 {
 	// First try for an index
-	if (cstrName.SpanIncluding("0123456789") == cstrName)
+	if (cstrName.SpanIncluding(L"0123456789") == cstrName)
 	{
 		CComVariant var;
 		CComBSTR bstrName = cstrName;
@@ -554,11 +555,11 @@ static void GetSubObject(CString cstrName, VARIANT *varResult)
 	else
 	{
 		// Check for key properties
-		if (cstrName.CompareNoCase("name") == 0)
+		if (cstrName.CompareNoCase(L"name") == 0)
 			varResult->pdispVal = (IDispatch*) (((int) varResult->pdispVal)+1);
-		else if (cstrName.CompareNoCase("description") == 0)
+		else if (cstrName.CompareNoCase(L"description") == 0)
 			varResult->pdispVal = (IDispatch*) (((int) varResult->pdispVal)+2);
-		else if (cstrName.CompareNoCase("container") == 0)
+		else if (cstrName.CompareNoCase(L"container") == 0)
 			varResult->pdispVal = (IDispatch*) 1300;
 
 		// If we've got a property, convert to a return value

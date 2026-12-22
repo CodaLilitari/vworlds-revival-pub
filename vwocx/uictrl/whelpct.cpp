@@ -289,6 +289,25 @@ void CWebBrowserHelperCtrl::RestoreBrowserAdornments()
 
 #include <wininet.h>
 
+// What a file or an answer from a server says: UTF-8 if it is that, otherwise text in this program's code page.
+static CComBSTR TextFromBytes(const CStringA &strData)
+{
+	const int cb = strData.GetLength();
+	UINT nCodePage = CP_UTF8;
+	int cch = ::MultiByteToWideChar(nCodePage, MB_ERR_INVALID_CHARS, strData, cb, NULL, 0);
+
+	if (cch == 0 && cb > 0)
+	{
+		nCodePage = CP_ACP;
+		cch = ::MultiByteToWideChar(nCodePage, 0, strData, cb, NULL, 0);
+	}
+
+	CComBSTR bstrText(cch);
+	if (cch > 0 && bstrText.m_str != NULL)
+		::MultiByteToWideChar(nCodePage, 0, strData, cb, bstrText, cch);
+	return bstrText;
+}
+
 BSTR CWebBrowserHelperCtrl::FetchURLText(LPCTSTR strURL) 
 {
 	CComBSTR	bstrResult = "no data found";
@@ -312,7 +331,7 @@ BSTR CWebBrowserHelperCtrl::FetchURLText(LPCTSTR strURL)
 			memset(strBuffer, 0x00, dwBufSize);
 			theFile.Read(strBuffer, dwBufSize-1);
 			strData.ReleaseBuffer();
-			bstrResult = strData;
+			bstrResult = TextFromBytes(strData);
 			theFile.Close();
 		}
 	}
@@ -336,7 +355,8 @@ BSTR CWebBrowserHelperCtrl::FetchURLText(LPCTSTR strURL)
 
 				do
 				{
-					if (InternetReadFile(hUrlFile, strBuffer, dwBufSize, &dwBytesRead))
+					// leave room for the zero at the end
+					if (InternetReadFile(hUrlFile, strBuffer, dwBufSize - 1, &dwBytesRead))
 					{
 						if (dwBytesRead)
 						{
@@ -351,7 +371,7 @@ BSTR CWebBrowserHelperCtrl::FetchURLText(LPCTSTR strURL)
 				while 
 					(dwBytesRead);
 
-				bstrResult = strData;
+				bstrResult = TextFromBytes(strData);
 				InternetCloseHandle(hUrlFile);
 			}
 

@@ -9,6 +9,7 @@
 #define __PROPBASE_H
 
 #include "vwtempl.h"
+#include "vwtext.h"
 
 #define nDefaultSocketPort		2525
 
@@ -24,8 +25,6 @@ interface IPropertyList;
 //#define ENABLE_VW_MACROS
 
 #define INLINE_VW_HELPERS
-
-#define VWToLower(c) (((c >= L'A') && (c <= L'Z')) ? (c - L'A' + L'a') : c)
 
 #ifdef _DEBUG
 void _cdecl VWTrace(IWorld* pworld, LPCTSTR lpszComponent, int iLevel, LPCTSTR lpszFormat, ...);
@@ -283,16 +282,7 @@ inline BOOL AFXAPI CompareElements(const CComBSTR* pElement1, const BSTR* pEleme
 	else if (pElement1->m_str == NULL || *pElement2 == NULL)
 		return FALSE;
 
-	wchar_t e1 = *(const wchar_t *)pElement1->m_str;
-	wchar_t e2 = *(const wchar_t *)*pElement2;
-
-	e1 = VWToLower(e1);
-	e2 = VWToLower(e2);
-
-	// REVIEW: test first byte equivalence, then string length, then actual string equivalence
-	return (e1 == e2) &&
-		(::SysStringByteLen(pElement1->m_str) == ::SysStringByteLen(*pElement2)) &&
-		(::_wcsicmp((const wchar_t *)pElement1->m_str, (const wchar_t *)*pElement2) == 0);
+	return SameName(pElement1->m_str, *pElement2);
 }
 
 inline BOOL AFXAPI CompareElements(BSTR* pElement1, BSTR* pElement2)
@@ -312,16 +302,7 @@ inline BOOL AFXAPI CompareElements(BSTR* pElement1, BSTR* pElement2)
 	else if (*pElement1 == NULL || *pElement2 == NULL)
 		return FALSE;
 
-	wchar_t e1 = *(const wchar_t *)*pElement1;
-	wchar_t e2 = *(const wchar_t *)*pElement2;
-
-	e1 = VWToLower(e1);
-	e2 = VWToLower(e2);
-
-	// REVIEW: test first byte equivalence, then string length, then actual string equivalence
-	return (e1 == e2) &&
-		(::SysStringByteLen(*pElement1) == ::SysStringByteLen(*pElement2)) &&
-		(::_wcsicmp((const wchar_t *)*pElement1, (const wchar_t *)*pElement2) == 0);
+	return SameName(*pElement1, *pElement2);
 }
 inline BOOL AFXAPI CompareElements(const CBSTRAdapt<CComBSTR>* pElement1, const BSTR* pElement2)
 {
@@ -342,16 +323,7 @@ inline BOOL AFXAPI CompareElements(const CBSTRAdapt<CComBSTR>* pElement1, const 
 	else if (pAdaptElement1->m_str == NULL || *pElement2 == NULL)
 		return FALSE;
 
-	wchar_t e1 = *(const wchar_t *)pAdaptElement1->m_str;
-	wchar_t e2 = *(const wchar_t *)*pElement2;
-
-	e1 = VWToLower(e1);
-	e2 = VWToLower(e2);
-
-	// REVIEW: test first byte equivalence, then string length, then actual string equivalence
-	return (e1 == e2) &&
-		(::SysStringByteLen(pAdaptElement1->m_str) == ::SysStringByteLen(*pElement2)) &&
-		(::_wcsicmp((const wchar_t *)pAdaptElement1->m_str, (const wchar_t *)*pElement2) == 0);
+	return SameName(pAdaptElement1->m_str, *pElement2);
 }
 #else
 
@@ -496,7 +468,7 @@ public: \
 #define PROPERTY_BASE_TYPE() \
 	STDMETHOD(IsOfType)(BSTR bstr, VARIANT_BOOL* pbool) \
 	{ \
-		*pbool = (CString(bstr) == CString(m_bstrType)) ? TRUE : FALSE; \
+		*pbool = SameText(bstr, m_bstrType) ? TRUE : FALSE; \
 		return S_OK; \
 	}; \
  \

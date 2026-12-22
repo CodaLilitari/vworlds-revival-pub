@@ -159,7 +159,8 @@ BEGIN_MESSAGE_MAP(CVWRenderViewCtrl, CVWUIView)
 
 	
 	//}}AFX_MSG_MAP
-	ON_NOTIFY_EX(TTN_NEEDTEXT, 0, OnToolTipNeedText)
+	ON_NOTIFY_EX(TTN_NEEDTEXTA, 0, OnToolTipNeedText)
+	ON_NOTIFY_EX(TTN_NEEDTEXTW, 0, OnToolTipNeedText)
 	ON_OLEVERB(AFX_IDS_VERB_PROPERTIES, OnProperties)
 	ON_COMMAND_RANGE(WM_USER, (WM_USER+200), OnCommandRange)
 	ON_UPDATE_COMMAND_UI_RANGE(WM_USER, (WM_USER+200), OnCommandRangeUI)
@@ -382,6 +383,7 @@ CVWRenderViewCtrl::DoCreateTooltip()
 	CRect ClientRect(0,0,2000,2000);
 	if (m_ToolTip.Create(this, TTS_ALWAYSTIP) && m_ToolTip.AddTool(this, LPSTR_TEXTCALLBACK, ClientRect, MAIN_TOOLTIP)) 
 	{
+		m_ToolTip.SendMessage(CCM_SETUNICODEFORMAT, TRUE);	// names of things can be in any alphabet
 		m_ToolTip.SendMessage(TTM_SETMAXTIPWIDTH, 0, SHRT_MAX);
 		m_ToolTip.SendMessage(TTM_SETDELAYTIME, TTDT_AUTOPOP, SHRT_MAX);
 		m_ToolTip.SendMessage(TTM_SETDELAYTIME, TTDT_INITIAL, 800);
@@ -2253,7 +2255,9 @@ BOOL CVWRenderViewCtrl::OnToolTipNeedText(UINT id, NMHDR * pNMHDR, LRESULT *pRes
 	CPoint CursorPos;
 	VERIFY(::GetCursorPos(&CursorPos));
 	ScreenToClient(&CursorPos);
-	TOOLTIPTEXT *pTTT = (TOOLTIPTEXT *)pNMHDR;
+	TOOLTIPTEXTA *pTTT = (TOOLTIPTEXTA *)pNMHDR;
+	TOOLTIPTEXTW *pTTTW = (TOOLTIPTEXTW *)pNMHDR;
+	const BOOL bWide = (pNMHDR->code == TTN_NEEDTEXTW);
 	static CComBSTR	bstrName("Name");
 	static CComBSTR	bstrLButtonDown("OnLButtonDown");
 	static CComBSTR	bstrLButtonUp("OnLButtonUp");
@@ -2326,9 +2330,19 @@ BOOL CVWRenderViewCtrl::OnToolTipNeedText(UINT id, NMHDR * pNMHDR, LRESULT *pRes
 						if (FAILED(hr = pThing->get_String(bstrName, &bstrObjName)))
 							goto ERROR_ENCOUNTERED;
 
-						CString strTip(bstrObjName);
-						strncpy_s(pTTT->szText, strTip, _TRUNCATE);
-						pTTT->szText[79] = 0;
+						if (bWide)
+						{
+							wcsncpy_s(pTTTW->szText, bstrObjName ? bstrObjName : L"", _TRUNCATE);
+							// don't leave half an emoji at the end of a long name
+							const size_t nLen = wcslen(pTTTW->szText);
+							if (nLen > 0 && IS_HIGH_SURROGATE(pTTTW->szText[nLen - 1]))
+								pTTTW->szText[nLen - 1] = 0;
+						}
+						else
+						{
+							CString strTip(bstrObjName);
+							strncpy_s(pTTT->szText, strTip, _TRUNCATE);
+						}
 						bHandled = TRUE;
 						m_ToolTipShown = TRUE;
 						m_ToolTipPos = CursorPos;
@@ -2339,7 +2353,12 @@ BOOL CVWRenderViewCtrl::OnToolTipNeedText(UINT id, NMHDR * pNMHDR, LRESULT *pRes
 	}
 
 	if (!bHandled)
-		pTTT->szText[0] = 0;
+	{
+		if (bWide)
+			pTTTW->szText[0] = 0;
+		else
+			pTTT->szText[0] = 0;
+	}
 
 
 ERROR_ENCOUNTERED:

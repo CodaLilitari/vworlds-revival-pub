@@ -55,9 +55,24 @@ static UINT __cdecl HttpListenerThread(LPVOID pParam)
 			continue;
 		}
 
-		// Read the HTTP request (we don't really parse it — any GET returns the world list)
+		// Read the HTTP request (we don't really parse it — any GET returns the world list). It has to be read
+		// to its end: a socket that is closed with something left in it can take the answer down with it. The socket
+		// starts out non-blocking, like the one it came from.
+		u_long blocking = 0;
+		ioctlsocket(clientSock, FIONBIO, &blocking);
+		DWORD timeoutMs = 2000;
+		setsockopt(clientSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
+		setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
+
+		CStringA request;
 		char reqBuf[1024];
-		recv(clientSock, reqBuf, sizeof(reqBuf) - 1, 0);
+		while (request.Find("\r\n\r\n") < 0 && request.GetLength() < 16384)
+		{
+			const int got = recv(clientSock, reqBuf, sizeof(reqBuf), 0);
+			if (got <= 0)
+				break;
+			request.Append(reqBuf, got);
+		}
 
 		// Build tab-delimited world list (same format as the original ds.asp)
 		// Format per line: URL\tFriendlyName\tUserCount\tInfoURL
@@ -80,17 +95,22 @@ static UINT __cdecl HttpListenerThread(LPVOID pParam)
 			body += line;
 		}
 
-		// Send HTTP response
-		CString response;
+		// Send HTTP response, in UTF-8 so that worlds can have names in any alphabet. The modern client's own pages
+		// (https://vworlds.local exists only inside it) are allowed to read it.
+		const CStringA utf8 = CW2A(CStringW(body), CP_UTF8);
+		CStringA response;
 		response.Format(
 			"HTTP/1.0 200 OK\r\n"
-			"Content-Type: text/plain\r\n"
+			"Content-Type: text/plain; charset=utf-8\r\n"
+			"Access-Control-Allow-Origin: https://vworlds.local\r\n"
 			"Content-Length: %d\r\n"
 			"Connection: close\r\n"
-			"\r\n%s",
-			body.GetLength(), (LPCSTR)body);
+			"\r\n",
+			utf8.GetLength());
+		response += utf8;
 
 		send(clientSock, (LPCSTR)response, response.GetLength(), 0);
+		shutdown(clientSock, SD_SEND);
 		closesocket(clientSock);
 	}
 

@@ -42,7 +42,7 @@ BEGIN_DISPATCH_MAP(CScriptCtrl, CVWViewCtrl)
 	DISP_PROPERTY_EX(CScriptCtrl, "VWClient", GetVWClient, SetVWClient, VT_DISPATCH)
 	DISP_PROPERTY_EX(CScriptCtrl, "ScriptURL", GetScriptURL, SetScriptURL, VT_BSTR)
 	DISP_PROPERTY_EX(CScriptCtrl, "TimeOut", GetTimeOut, SetTimeOut, VT_I4)
-	DISP_FUNCTION(CScriptCtrl, "Invoke", Invoke, VT_ERROR, VTS_BSTR)
+	DISP_FUNCTION(CScriptCtrl, "Invoke", Invoke, VT_ERROR, VTS_WBSTR)
 	//}}AFX_DISPATCH_MAP
 END_DISPATCH_MAP()
 
@@ -416,7 +416,7 @@ HRESULT CScriptCtrl::HandleOnUserReconnect(IVWClient* newClient,
 	return S_OK; 
 }
 
-SCODE CScriptCtrl::Invoke(LPCTSTR bstrScriptText) 
+SCODE CScriptCtrl::Invoke(LPCWSTR bstrScriptText) 
 {
 	CComVariant	varResult;
 	CComBSTR	bstrText	= bstrScriptText;
@@ -430,7 +430,7 @@ SCODE CScriptCtrl::Invoke(LPCTSTR bstrScriptText)
 	m_inScript++;
 
 	// sending in a return variant switches the script mode to expression evaluation, which screws up reporting
-	hr = m_ScriptSite.InvokeScriptlet(CString(bstrScriptText), CString("World"), m_TimeOut); //, &varResult);
+	hr = m_ScriptSite.InvokeScriptlet(bstrScriptText, CString("World"), m_TimeOut); //, &varResult);
 	if (FAILED(hr))
 	{
 		int err = m_ScriptSite.GetLastError();

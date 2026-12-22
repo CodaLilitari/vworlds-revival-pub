@@ -594,8 +594,6 @@ int CALLBACK CompareInv(LPARAM lParam1, LPARAM lParam2, LPARAM lParamSort)
 	IThing* pParam2Thing = NULL;
 	CComBSTR szParam1Name;
 	CComBSTR szParam2Name;
-	CString strParam1Name;
-	CString strParam2Name;
 	int nResult = 0;
 
 	CSelfCtrl* pParent = (CSelfCtrl*)lParamSort;
@@ -616,15 +614,11 @@ int CALLBACK CompareInv(LPARAM lParam1, LPARAM lParam2, LPARAM lParamSort)
 			hr = pParam1Thing->get_Name(&szParam1Name.m_str);
 			if(FAILED(hr)) goto EXIT;
 
-			strParam1Name = szParam1Name;
-
 			hr = pParam2Thing->get_Name(&szParam2Name.m_str);
 			if(FAILED(hr)) goto EXIT;
 
-			strParam2Name = szParam2Name;
-
 			// now compare these suckers
-			nResult = strParam1Name.CompareNoCase(strParam2Name);
+			nResult = ::lstrcmpiW(szParam1Name, szParam2Name);
 		}
 	}
 
@@ -669,7 +663,7 @@ void CInvList::InsertThing(IThing * pNewThing)
 			lImage = AssignIcon(pNewThing);
 
 		//int item = ctl.InsertItem(0,CString(bstrName.m_str));
-		int item = InsertItem(0, CString(bstrName.m_str), lImage);
+		int item = InsertRow(*this, bstrName, lImage);
 
 		if ( item >= 0 )
 		{

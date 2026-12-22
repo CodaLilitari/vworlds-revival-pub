@@ -335,7 +335,7 @@ e_CopyPixelsToDDS:
 
 HRESULT
 CreateSurfaceWithText(LPDIRECTDRAW pDD, CColorManager *pColMgr, 
-					  const char *szText, 
+					  const wchar_t *szText, 
 					  HFONT hFont, COLORREF crFontColor, BOOL bShadowed, COLORREF crShadowColor, const SIZE* fittedSize, 
 					  SIZE *psiz, LPCOLORINFO *ppciText, LPDIRECTDRAWSURFACE *ppdds)
 {
@@ -349,7 +349,7 @@ CreateSurfaceWithText(LPDIRECTDRAW pDD, CColorManager *pColMgr,
 	PALETTEENTRY		rgpe[256];
 	SIZE				sizText;
 	RECT				rText, rDrawText;
-	int					cTextLength = (int)strlen(szText), px, py, nXOffset = 0, nYOffset = 0, i = 0, j = 0;
+	int					cTextLength = szText ? (int)wcslen(szText) : 0, px, py, nXOffset = 0, nYOffset = 0, i = 0, j = 0;
     DDCOLORKEY          ddck;
 	DWORD				dwTransColorBGR, dwTransColorDD;
 	UINT				fuOptions;
@@ -358,7 +358,7 @@ CreateSurfaceWithText(LPDIRECTDRAW pDD, CColorManager *pColMgr,
 
 	// Check arguments.
 	MMASSERT(ppdds && psiz);
-	if ((szText == NULL) || (szText[0] == '\0') || (hFont == NULL) || (pDD == NULL))
+	if ((cTextLength == 0) || (hFont == NULL) || (pDD == NULL))
 	{
 		hr = E_INVALIDARG;
 		goto ERROR_ENCOUNTERED;
@@ -369,7 +369,7 @@ CreateSurfaceWithText(LPDIRECTDRAW pDD, CColorManager *pColMgr,
 		// select the font into the DC
 		((hOldFont = SelectObject(hDC, hFont)) == NULL) ||
 		// compute the size of the fontified string in pixels
-		(GetTextExtentPoint32(hDC, szText, cTextLength, &sizText) == 0))
+		(GetTextExtentPoint32W(hDC, szText, cTextLength, &sizText) == 0))
 	{
 		hr = E_FAIL;
 		goto ERROR_ENCOUNTERED;
@@ -493,7 +493,7 @@ CreateSurfaceWithText(LPDIRECTDRAW pDD, CColorManager *pColMgr,
 		// Set the color of the shadow text
 		if ((SetTextColor(hdcDDS, crShadowColor) == CLR_INVALID) ||
 			// output the shadow text
-			(DrawText( hdcDDS, szText,cTextLength, &rect,fuOptions) == 0))
+			(DrawTextW( hdcDDS, szText,cTextLength, &rect,fuOptions) == 0))
 		{
 			hr = E_FAIL;
 			goto ERROR_ENCOUNTERED;
@@ -503,7 +503,7 @@ CreateSurfaceWithText(LPDIRECTDRAW pDD, CColorManager *pColMgr,
 	// Foreground text
 	if ((SetTextColor(hdcDDS, crFontColor) == CLR_INVALID) || // specified font color
 		// output the foreground text to the surface
-		(DrawText( hdcDDS, szText,cTextLength, &rDrawText,fuOptions) == 0))
+		(DrawTextW( hdcDDS, szText,cTextLength, &rDrawText,fuOptions) == 0))
 	{
 		hr = E_FAIL;
 		goto ERROR_ENCOUNTERED;

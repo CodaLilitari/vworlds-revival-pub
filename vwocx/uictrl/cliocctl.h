@@ -64,13 +64,14 @@ protected:
 	void FireOnUserReconnect(LPDISPATCH VWClient, LPDISPATCH World, LPDISPATCH User)
 		{FireEvent(eventidOnUserReconnect,EVENT_PARAM(VTS_DISPATCH  VTS_DISPATCH  VTS_DISPATCH), VWClient, World, User);}
 
-	void FireOnTrace(LPCTSTR bstr)
-		{FireEvent(eventidOnTrace,EVENT_PARAM(VTS_BSTR), bstr);}
-	void FireOnReport(LPCTSTR bstr, long lType)
-		{FireEvent(eventidOnReport,EVENT_PARAM(VTS_BSTR VTS_I4), bstr, lType);}
+	// These carry what people write, so they are wide: VTS_BSTR would send it through the Windows code page.
+	void FireOnTrace(LPCWSTR bstr)
+		{FireEvent(eventidOnTrace,EVENT_PARAM(VTS_WBSTR), bstr);}
+	void FireOnReport(LPCWSTR bstr, long lType)
+		{FireEvent(eventidOnReport,EVENT_PARAM(VTS_WBSTR VTS_I4), bstr, lType);}
 
-	void FireOnUIEvent(LPDISPATCH Thing, LPCTSTR bstr, VARIANT varArg)
-		{FireEvent(eventidOnUIEvent,EVENT_PARAM(VTS_DISPATCH  VTS_BSTR  VTS_VARIANT), Thing, bstr, &varArg);}
+	void FireOnUIEvent(LPDISPATCH Thing, LPCWSTR bstr, VARIANT varArg)
+		{FireEvent(eventidOnUIEvent,EVENT_PARAM(VTS_DISPATCH  VTS_WBSTR  VTS_VARIANT), Thing, bstr, &varArg);}
 	//}}AFX_EVENT
 	DECLARE_EVENT_MAP()
 
@@ -129,20 +130,20 @@ public:
 
 	virtual HRESULT HandleOnTrace( BSTR bstr,BOOL bFromClient)
 	{
-		if ( bFromClient) FireOnTrace( CString(bstr) );
+		if ( bFromClient) FireOnTrace( bstr );
 		return S_OK; 
 	};
 
 	virtual HRESULT HandleOnReport( BSTR bstr, long lType, BOOL bFromClient)
 	{
-		if ( bFromClient) FireOnReport( CString(bstr) , lType);
+		if ( bFromClient) FireOnReport( bstr , lType);
 		return S_OK; 
 	};
 
 	virtual HRESULT HandleOnUIEvent(IThing *pthing, BSTR bstrEventName, VARIANT varArg, BOOL bFromClient)
 	{
 		if (bFromClient)
-			FireOnUIEvent(pthing, CString(bstrEventName), varArg);
+			FireOnUIEvent(pthing, bstrEventName, varArg);
 		return S_OK;
 	}
 };

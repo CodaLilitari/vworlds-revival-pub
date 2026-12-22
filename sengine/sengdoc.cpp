@@ -391,7 +391,7 @@ BOOL CSEngineDoc::AddScriptlet(CString &code, BOOL bSilent, CString *pstrErrorMs
 		AfxGetMainWnd()->SendMessage(WM_COMMAND, ID_FILE_SAVE );
 		if ( IsModified() ) return FALSE;
 	}
-	if ( m_ScriptSite.InvokeScriptlet( code, CString("Document"), DEFAULT_TIMEOUT ) != S_OK )
+	if ( m_ScriptSite.InvokeScriptlet( CStringW(code), CString("Document"), DEFAULT_TIMEOUT ) != S_OK )
 	{
 		int err = m_ScriptSite.GetLastError();
 		CString strError = m_ScriptSite.strerror( err );
