@@ -267,17 +267,18 @@ jobs:
   # Each download as people get it: two with the setup program, and one with the zip and install.bat. Those who meet
   # in it have no administrator's rights.
   live:
-    name: Live world (${{ matrix.variant }})
+    name: Live world (${{ matrix.variant }}, ${{ matrix.os }})
     needs: [build, vworlds-sdl3-win32]
-    runs-on: windows-2022
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { variant: x64-sdl3, artifact: vworlds-x64-release, python: x64, folder: "C:\\Program Files\\VWorlds Revival" }
-          - { variant: win32-classic, artifact: vworlds-win32-release, python: x86, folder: "C:\\Program Files (x86)\\VWorlds Revival" }
-          - { variant: win32-sdl3, artifact: vworlds-sdl3-win32-release, python: x86, folder: "C:\\Мир (x86) & O'Brien", zip: true }
+          - { variant: x64-sdl3, os: windows-2025, artifact: vworlds-x64-release, python: x64, folder: "C:\\Program Files\\VWorlds Revival" }
+          - { variant: x64-sdl3, os: windows-2022, artifact: vworlds-x64-release, python: x64, folder: "C:\\Program Files\\VWorlds Revival" }
+          - { variant: win32-classic, os: windows-2022, artifact: vworlds-win32-release, python: x86, folder: "C:\\Program Files (x86)\\VWorlds Revival" }
+          - { variant: win32-sdl3, os: windows-2025, artifact: vworlds-sdl3-win32-release, python: x86, folder: "C:\\Мир (x86) & O'Brien", zip: true }
     env:
       FOLDER: ${{ matrix.folder }}
     steps:
@@ -309,6 +310,14 @@ jobs:
           cmd /c "echo.| call install.bat"
           if ($LASTEXITCODE -ne 0) { throw "install.bat ended with $LASTEXITCODE" }
 
+      # The test's own way, an environment variable, is ignored in an elevated session.
+      - name: Let the test look into WebView2
+        shell: pwsh
+        run: |
+          $key = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name webclient-wv2.exe -Value "--remote-debugging-port=9333" | Out-Null
+
       - name: Meet in it
         shell: pwsh
         run: |
@@ -326,7 +335,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: live-${{ matrix.variant }}
+          name: live-${{ matrix.variant }}-${{ matrix.os }}
           path: C:\live
           if-no-files-found: ignore
 

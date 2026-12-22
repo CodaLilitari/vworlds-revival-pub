@@ -70,8 +70,8 @@ with a real keyboard's events. In the last one, it makes the avatar `Марія�
 300 newcomers greet the server and each has to get an answer, and an agent comes and goes alone, so that the server
 closes and opens the world 40 times. Every program has to end properly when its window is closed.
 
-The CI does this for each of the three downloads on every push, on a Windows machine of GitHub's, and keeps the
-pictures (`live-x64-sdl3`, `live-win32-sdl3`, `live-win32-classic`). Two are installed with the setup program, and one
+The CI does this for each of the three downloads on every push, on GitHub's Windows Server 2022 or 2025 (the base of
+Windows 11), and keeps the pictures (`live-x64-sdl3-windows-2025` and so on). Two are installed with the setup program, and one
 with `install.bat` into `C:\Мир (x86) & O'Brien`. The test runs without an administrator's rights. To run it on your own
 computer:
 

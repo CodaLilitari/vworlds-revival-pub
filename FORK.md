@@ -101,9 +101,11 @@ All six checks in `docs/runtime-retest-2026-12.md` plus native 64-bit (`x64-sdl3
 
 ### Live worlds in the CI (since 21 December 2026 — Red)
 
-`tools/live/test_live.py` uses each of the three downloads on a Windows Server 2022 of GitHub's, without an administrator's rights: installed by the setup program (`x64-sdl3`, `win32-classic`) or by `install.bat` (`win32-sdl3`), then `serverV2.exe`, both chat pages of `webclient-wv2.exe`, two agents over MCP, then `renderhost.exe` with its Object Explorer and the classic Internet Explorer client, typed into with a keyboard's events. It checks what each one sees of the others, lets a crowd of agents come and go in front of the 3D client, looks for things and names in the 3D views of the older clients, greets the server 300 times, lets the world empty 40 times, closes every program by its window, and keeps pictures of the windows. [docs/languages.md](docs/languages.md) says how to run it at home.
+`tools/live/test_live.py` uses each of the three downloads on GitHub's Windows Server 2022 or 2025 (the base of Windows 11), without an administrator's rights: installed by the setup program (`x64-sdl3`, `win32-classic`) or by `install.bat` (`win32-sdl3`), then `serverV2.exe`, both chat pages of `webclient-wv2.exe`, two agents over MCP, then `renderhost.exe` with its Object Explorer and the classic Internet Explorer client, typed into with a keyboard's events. It checks what each one sees of the others, lets a crowd of agents come and go in front of the 3D client, looks for things and names in the 3D views of the older clients, greets the server 300 times, lets the world empty 40 times, closes every program by its window, and keeps pictures of the windows. [docs/languages.md](docs/languages.md) says how to run it at home.
 
 On 22 December 2026, the six sample worlds were also photographed with Microsoft's `d3drm.dll` and with ours, with somebody standing in them: the pictures match, but for the texture of the ground far away and for thin bars in Office's windows, which only ours shows. Two of the worlds, Home and Office, ask for 13 models that Microsoft's release doesn't have, such as `tree.x` and `sofacol.x`.
+
+On the same day, the six files of v0.10.0 were fetched from its release page and went through the whole test on both.
 
 The test doesn't listen to sounds or use the Authoring client, and no person has tried the changes since v0.9.1 by hand.
 
