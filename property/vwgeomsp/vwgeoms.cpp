@@ -40,6 +40,10 @@ CVWGeometrySprite::CVWGeometrySprite()
 	m_pvwfGeometry = NULL;
 	m_bThumbnailMode = VARIANT_FALSE;
 	m_lpd3drmMeshBuilder = NULL;
+	m_pUserVisual = NULL;
+	m_bShowMesh = FALSE;
+	m_bDrawn = FALSE;
+	m_nHolds = 0;
 	m_pd3drmTexture = NULL;
 	m_pddsTexture = NULL;
 	m_pd2drmfAccessoryScene = NULL;
@@ -78,6 +82,10 @@ STDMETHODIMP CVWGeometrySprite::Terminate(void)
 
 	CVWGeometrySpriteBase::Terminate();
 
+	// The user visual knows this object, so it can't stay in the scene.
+	SetDrawn(FALSE);
+	SAFERELEASE(m_pUserVisual);
+
 	SAFERELEASE(m_pd2drmfAccessoryScene);
 	SAFERELEASE(m_pINetFileManager);
 	SAFERELEASE(m_pDirect3DRM);
@@ -87,11 +95,32 @@ STDMETHODIMP CVWGeometrySprite::Terminate(void)
 	return S_OK;
 }
 
+// Puts the sprite's visuals into its frame or takes them out. The user visual comes first, because its callback turns the
+// sprite and picks the image, before the mesh is drawn.
+void CVWGeometrySprite::SetDrawn(BOOL bDrawn)
+{
+	if (bDrawn == m_bDrawn || !m_pSpriteFrame || !m_pUserVisual)
+		return;
+
+	if (bDrawn)
+	{
+		m_pSpriteFrame->AddVisual(m_pUserVisual);
+		if (m_bShowMesh)
+			m_pSpriteFrame->AddVisual(m_lpd3drmMeshBuilder);
+	}
+	else
+	{
+		m_pSpriteFrame->DeleteVisual(m_pUserVisual);
+		if (m_bShowMesh)
+			m_pSpriteFrame->DeleteVisual(m_lpd3drmMeshBuilder);
+	}
+	m_bDrawn = bDrawn;
+}
+
 // use this for creating user visuals
 HRESULT CVWGeometrySprite::CreateSprite()
 {
 	IDirect3DRMFrame		*prlFrame = NULL;
-    LPDIRECT3DRMUSERVISUAL	prlUvis = NULL;
 	LPDIRECT3DRMFACE		lpD3DRMFace = NULL;
 	IPropertyMap			*pWornAccessories = NULL;
 	IThing			*pThing = NULL;
@@ -103,13 +132,13 @@ HRESULT CVWGeometrySprite::CreateSprite()
 	float			fPosX, fPosY;
 	long			lWornAccessories;
 	HRESULT hr = S_OK;
+	CHold			hold(this);
 
 	// Create the 3D frame for the object.
 	m_pDirect3DRM->CreateFrame(NULL, &prlFrame);
 	
 	// now create the user visual itself
-	m_pDirect3DRM->CreateUserVisual(CVWGeometrySprite::UpdateCallBack, (void*)this, &prlUvis);
-	prlFrame->AddVisual( prlUvis );
+	m_pDirect3DRM->CreateUserVisual(CVWGeometrySprite::UpdateCallBack, (void*)this, &m_pUserVisual);
 	m_pSpriteFrame = prlFrame;
 	SAFEADDREF(prlFrame);
 	m_pDirect3DRM->CreateMeshBuilder(&m_lpd3drmMeshBuilder);
@@ -128,7 +157,7 @@ HRESULT CVWGeometrySprite::CreateSprite()
 	lpD3DRMFace->AddVertexAndNormalIndexed(2, 0);
 	lpD3DRMFace->AddVertexAndNormalIndexed(3, 0);
 	m_lpd3drmMeshBuilder->SetQuality(D3DRMRENDER_UNLITFLAT);
-	prlFrame->AddVisual(m_lpd3drmMeshBuilder);
+	m_bShowMesh = TRUE;
 
 	// Now, create the VWFrame for this geometry which will be returned to the caller.
 	// After this point, we will not return a failure since the geometry frame has been
@@ -176,7 +205,6 @@ HRESULT CVWGeometrySprite::CreateSprite()
 
 ERROR_ENCOUNTERED:
 
-	SAFERELEASE(prlUvis);
 	SAFERELEASE(prlFrame);
 	SAFERELEASE(lpD3DRMFace);
 	SAFERELEASE(pThing);
@@ -189,7 +217,6 @@ ERROR_ENCOUNTERED:
 STDMETHODIMP CVWGeometrySprite::InitializeSprite(VARIANT_BOOL bForceDownload)
 {
 	CComPtr<IThing>				pThing, pUser, pGlobal;
-	CComPtr<IDirect3DRMFrame>	pd3drmfGeometry;
 	CComBSTR					bstrImageFileURL;
 	VARIANT_BOOL				bIsAvatar = VARIANT_FALSE, bFound, bAutoDownload = VARIANT_TRUE;
 	char						szExt[_MAX_EXT];
@@ -197,8 +224,8 @@ STDMETHODIMP CVWGeometrySprite::InitializeSprite(VARIANT_BOOL bForceDownload)
 	HRESULT						hr = S_OK;
 
 	// First, uninitialize the sprite.
-	m_pvwfGeometry->get_Frame3D(&pd3drmfGeometry);
-	pd3drmfGeometry->DeleteVisual(m_lpd3drmMeshBuilder);
+	CHold						hold(this);
+	m_bShowMesh = FALSE;
 	SAFERELEASE(m_pSpriteImage);
 	SAFERELEASE(m_pddsTexture);
 	m_lpd3drmMeshBuilder->SetTexture(NULL);
@@ -303,7 +330,7 @@ STDMETHODIMP CVWGeometrySprite::InitializeSprite(VARIANT_BOOL bForceDownload)
 	m_lpd3drmMeshBuilder->SetTexture(m_pd3drmTexture);
 	m_lpd3drmMeshBuilder->SetPerspective(TRUE);
 	m_iSpriteImageFrame = -1;
-	pd3drmfGeometry->AddVisual(m_lpd3drmMeshBuilder);
+	m_bShowMesh = TRUE;
 
 	if (m_bThumbnailMode)
 		InitializeThumbnailImage();
@@ -423,7 +450,6 @@ ERROR_ENCOUNTERED:
 
 STDMETHODIMP CVWGeometrySprite::OnDone_T2(HRESULT hresult, BSTR bstrFinalPath, long lCookie, BSTR bstrFullURL)
 {
-	CComPtr<IDirect3DRMFrame>	pd3drmfGeometry;
 	CComPtr<IThing>				pThing;
 	VARIANT_BOOL				bIsAvatar = VARIANT_FALSE;
 	CComBSTR					bstrGeometryName;
@@ -457,6 +483,9 @@ STDMETHODIMP CVWGeometrySprite::OnDone_T2(HRESULT hresult, BSTR bstrFinalPath, l
 	if (!m_lpd3drmMeshBuilder)
 		goto ERROR_ENCOUNTERED;  // We must have released the sprite.
 
+	{
+	CHold						hold(this);
+
 	// Store the Final Path and URL for reloading purposes.
 	m_bstrImageFilePath = bstrFinalPath;
 	m_bstrImageFileURL = bstrFullURL;
@@ -483,8 +512,8 @@ STDMETHODIMP CVWGeometrySprite::OnDone_T2(HRESULT hresult, BSTR bstrFinalPath, l
 	m_lpd3drmMeshBuilder->SetTexture(m_pd3drmTexture);
 	m_lpd3drmMeshBuilder->SetPerspective(TRUE);
 	m_iSpriteImageFrame = -1;
-	m_pvwfGeometry->get_Frame3D(&pd3drmfGeometry);
-	pd3drmfGeometry->AddVisual(m_lpd3drmMeshBuilder);
+	m_bShowMesh = TRUE;
+	}
 
 ERROR_ENCOUNTERED:
 
@@ -583,6 +612,8 @@ STDMETHODIMP CVWGeometrySprite::ReleaseGeometry()
 STDMETHODIMP CVWGeometrySprite::ReleaseSprite()
 {
 	//SAFERELEASE(m_pSpriteManager);
+	SetDrawn(FALSE);
+	SAFERELEASE(m_pUserVisual);
 	SAFERELEASE(m_pddsTexture);
 	if (m_lpd3drmMeshBuilder)
 		m_lpd3drmMeshBuilder->SetTexture(NULL);
@@ -843,7 +874,6 @@ STDMETHODIMP CVWGeometrySprite::ReloadImage()
 	VARIANT_BOOL bShouldRemote = VARIANT_FALSE;
 	VARIANT_BOOL bShouldNotify = VARIANT_FALSE;
 	CComBSTR	bstrFullURL;
-	CComPtr<IDirect3DRMFrame>	pd3drmfGeometry;
 	DISPPARAMS	dispparams;
 
 	GetMarshallingFlags(&bShouldExecute, &bShouldRemote, &bShouldNotify);
@@ -871,9 +901,10 @@ STDMETHODIMP CVWGeometrySprite::ReloadImage()
 
 		if (m_pvwfTransform && !m_bOccluded)
 		{
+			CHold	hold(this);
+			m_bShowMesh = FALSE;
+
 			// Tell d2d to release the image file from its cache
-			m_pvwfGeometry->get_Frame3D(&pd3drmfGeometry);
-			pd3drmfGeometry->DeleteVisual(m_lpd3drmMeshBuilder);
 			SAFERELEASE(m_pddsTexture);
 			if (FAILED(m_lpd3drmMeshBuilder->SetTexture(NULL)))
 				goto ERROR_ENCOUNTERED;
@@ -905,7 +936,7 @@ STDMETHODIMP CVWGeometrySprite::ReloadImage()
 			}
 			m_lpd3drmMeshBuilder->SetTexture(m_pd3drmTexture);
 			m_lpd3drmMeshBuilder->SetPerspective(TRUE);
-			pd3drmfGeometry->AddVisual(m_lpd3drmMeshBuilder);
+			m_bShowMesh = TRUE;
 		}
 	}
 
@@ -952,15 +983,6 @@ STDMETHODIMP CVWGeometrySprite::AddAccessory(BSTR bstrImageFileName, long lID, f
 	if (m_bstrPropertyName == bstrClientGeometry)
 		goto ERROR_ENCOUNTERED;
 
-	if (!m_pd2drmfAccessoryScene)
-	{
-		if (FAILED(hr = m_pDirect2DRM->CreateFrame(NULL, &m_pd2drmfAccessoryScene)))
-			goto ERROR_ENCOUNTERED;
-	}
-	if (FAILED(hr = m_pDirect2DRM->CreateFrame(m_pd2drmfAccessoryScene, &pFrame)))
-		goto ERROR_ENCOUNTERED;
-	if (FAILED(hr = pFrame->SetTranslation(fPosX, fPosY)))
-		goto ERROR_ENCOUNTERED;
 	if (FAILED(hr = m_pINetFileManager->FindCachedFile(bstrImageFileName, &bstrFullURL.m_str, &bstrLocalName, &bFound)) || !bFound)
 	{
 		if (FAILED(hr = m_pINetFileManager->GetFileEx(bstrImageFileName, VARIANT_FALSE, &bstrFullURL.m_str, &bstrLocalName)))
@@ -972,6 +994,19 @@ STDMETHODIMP CVWGeometrySprite::AddAccessory(BSTR bstrImageFileName, long lID, f
 	if (FAILED(hr = m_pDirect2DRM->CreateImageFromImageFile(bstrLocalName, 
 						flagCREATE_IGNOREANIMATION, &pImage)))
 		goto ERROR_ENCOUNTERED;
+
+	{
+	CHold				hold(this);
+
+	if (!m_pd2drmfAccessoryScene)
+	{
+		if (FAILED(hr = m_pDirect2DRM->CreateFrame(NULL, &m_pd2drmfAccessoryScene)))
+			goto ERROR_ENCOUNTERED;
+	}
+	if (FAILED(hr = m_pDirect2DRM->CreateFrame(m_pd2drmfAccessoryScene, &pFrame)))
+		goto ERROR_ENCOUNTERED;
+	if (FAILED(hr = pFrame->SetTranslation(fPosX, fPosY)))
+		goto ERROR_ENCOUNTERED;
 	if (FAILED(hr = pFrame->AddVisual(pImage)))
 		goto ERROR_ENCOUNTERED;
 	if (FAILED(hr = pFrame->put_AppData(lID)))
@@ -979,6 +1014,7 @@ STDMETHODIMP CVWGeometrySprite::AddAccessory(BSTR bstrImageFileName, long lID, f
 		
 	// We need to ensure that the accessories are marked as dirty.
 	OnAccessoriesChanged();
+	}
 
 ERROR_ENCOUNTERED:
 
@@ -1010,6 +1046,9 @@ STDMETHODIMP CVWGeometrySprite::RemoveAccessory(long lID)
 	if (FAILED(hr = AccessoryFrameFromID(lID, &pFrame)))
 		goto ERROR_ENCOUNTERED;
 	
+	{
+	CHold				hold(this);
+
 	if (FAILED(hr = m_pd2drmfAccessoryScene->DeleteChild(pFrame)))
 		goto ERROR_ENCOUNTERED;
 
@@ -1022,6 +1061,7 @@ STDMETHODIMP CVWGeometrySprite::RemoveAccessory(long lID)
 
 	// We need to ensure that the accessories are marked as dirty.
 	OnAccessoriesChanged();
+	}
 
 ERROR_ENCOUNTERED:
 

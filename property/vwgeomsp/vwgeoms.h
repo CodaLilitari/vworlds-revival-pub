@@ -100,6 +100,10 @@ private:
 	IDirect3DRMTexture	*m_pd3drmTexture;
 	IDirectDrawSurface	*m_pddsTexture;
 	LPDIRECT3DRMMESHBUILDER m_lpd3drmMeshBuilder;
+	LPDIRECT3DRMUSERVISUAL	m_pUserVisual;		// calls UpdateCallBack while a picture is drawn
+	BOOL			m_bShowMesh;				// whether the mesh is drawn, too
+	BOOL			m_bDrawn;
+	int				m_nHolds;					// see CHold
 	VARIANT_BOOL	m_bOccluded;
 	int				m_iAxis;
 	VARIANT_BOOL	m_bAccessoriesShown;
@@ -121,6 +125,28 @@ private:
 	STDMETHOD(InitializeThumbnailImage)();
 	HRESULT CreateSprite();
 	STDMETHOD(ReleaseSprite)();
+	void SetDrawn(BOOL bDrawn);
+
+	// Keeps a sprite out of the pictures while something is changed that UpdateCallBack uses. That one is called on the
+	// painter's thread, in the middle of a picture, and Direct3DRM lets nobody change the scene before it is finished.
+	// So once the user visual is out of the scene, nobody is in the callback, and nobody gets into it.
+	class CHold
+	{
+	public:
+		CHold(CVWGeometrySprite *pSprite) : m_pSprite(pSprite)
+		{
+			m_pSprite->m_nHolds++;
+			m_pSprite->SetDrawn(FALSE);
+		}
+		~CHold()
+		{
+			if (--m_pSprite->m_nHolds == 0)
+				m_pSprite->SetDrawn(TRUE);
+		}
+	private:
+		CVWGeometrySprite *m_pSprite;
+	};
+	friend class CHold;
 
 public:
 	static int CVWGeometrySprite::UpdateCallBack(LPDIRECT3DRMUSERVISUAL obj, LPVOID arg,

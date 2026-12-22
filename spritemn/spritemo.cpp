@@ -39,6 +39,7 @@ HRESULT CSpriteManagerObject::ReadSpriteFile(BSTR bstrSpriteFile, BSTR *pbstrErr
 	CComBSTR		bstrImageFileURL;
 	char			drive[_MAX_DRIVE];
 	HRESULT	hr = S_OK;
+	CComCritSecLock<CComAutoCriticalSection>	lock(m_csTables);
 
 	// Release old data (if any).
 	if (m_bSpriteFileLoaded)
@@ -248,6 +249,7 @@ STDMETHODIMP CSpriteManagerObject::CreateSpriteFileData(IDirect2DRMImage *pSprit
 	IMAGEFRAME		*pImageFrame;
 	DWORD			dwFrame, dwDelay, dwTotalTime = 0, 
 					dwCurrentGestureFrame = 0, dwCurrentImageFrame = 0;
+	CComCritSecLock<CComAutoCriticalSection>	lock(m_csTables);
 
 	// Release old data (if any).
 	if (m_bSpriteFileLoaded)
@@ -357,6 +359,7 @@ STDMETHODIMP CSpriteManagerObject::CalcCurrentGestureFrame()
 {
 	DWORD			dwTimeSinceGestureStarted;
 	GESTUREFRAME	*pCurrentGestureFrame;
+	CComCritSecLock<CComAutoCriticalSection>	lock(m_csTables);
 
 	// Find out which gesture frame should be displayed based on the gesture and time.
 
@@ -406,6 +409,7 @@ STDMETHODIMP CSpriteManagerObject::GetImageFrame(float fAngle, int *piImageFrame
 	POSITION		posCurrentImageFrameTable, posStartImageFrameTable;
 	IMAGEFRAME		*pCurrentImageFrame;
 	VARIANT_BOOL	bLooped = VARIANT_FALSE;
+	CComCritSecLock<CComAutoCriticalSection>	lock(m_csTables);
 
 	// Find out which image frame should be displayed based on the current gesture frame
 	// and fAngle.
@@ -462,6 +466,8 @@ STDMETHODIMP CSpriteManagerObject::GetImageFrame(float fAngle, int *piImageFrame
 
 STDMETHODIMP CSpriteManagerObject::put_CurrentGesture(int iGesture)
 {
+	CComCritSecLock<CComAutoCriticalSection>	lock(m_csTables);
+
 	// Set the current gesture and image frames appropriately.
 	if ((iGesture < 0) || (iGesture >= m_aGestureFrameTables.GetSize()))
 		return E_FAIL;

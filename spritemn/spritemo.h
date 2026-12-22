@@ -113,6 +113,7 @@ private:
 	CComBSTR		m_bstrThumbNailImage;
 	CComBSTR		m_bstrImageFilePath;
 	CComBSTR		m_bstrSprFilePath;
+	CComAutoCriticalSection	m_csTables;		// a gesture can change while the painter's thread asks for the image
 	VARIANT_BOOL	m_bSpriteFileLoaded;
 	int				m_iCurrentGestureFrameTable;
 	CPtrList		*m_plistCurrentGestureFrameTable;
