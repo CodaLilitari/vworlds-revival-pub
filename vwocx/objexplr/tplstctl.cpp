@@ -74,7 +74,7 @@ BEGIN_DISPATCH_MAP(CTPListCtrl, CPropEdCtrl)
 	DISP_FUNCTION(CTPListCtrl, "DoFocus", DoFocus, VT_EMPTY, VTS_NONE)
 	DISP_STOCKPROP_FONT()
 	//}}AFX_DISPATCH_MAP
-	// Re-expose base class VWClient (MFC dispatch maps don't chain to base)
+	// Re-expose base class VWClient. Its name is looked up in objexplr.odl, where its id is this place in the map.
 	DISP_PROPERTY_EX(CTPListCtrl, "VWClient", GetVWClient, SetVWClient, VT_DISPATCH)
 END_DISPATCH_MAP()
 

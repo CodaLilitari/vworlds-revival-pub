@@ -72,6 +72,10 @@ library OBJEXPLRLib
 			IFontDisp* Font;
 			//}}AFX_ODL_PROP
 
+			// The id is the place in CTPListCtrl's dispatch map.
+			[id(7), helpstring("VWClient property used to advise on the IVWClientSite ConnectionPt for client event handling through VWView")]
+			IDispatch* VWClient;
+
 		methods:
 			// NOTE - ClassWizard will maintain method information here.
 			//    Use extreme caution when editing this section.

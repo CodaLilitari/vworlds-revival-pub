@@ -22,6 +22,7 @@ CComModule _Module;
 #include <vwuiobjs.h>    // IVWControlManager
 #include <vwclient.h>    // IVWClientSite, IID_IVWClientSite
 #include <vector.h>      // IVector
+#include <mfcwide.h>     // CTextBox, PumpWideMessage
 #include <math.h>
 
 // Spuck demo (spuck.cpp)
@@ -208,8 +209,8 @@ public:
 class CCommandFrame : public CFrameWnd
 {
 public:
-    CEdit m_editOutput;
-    CEdit m_editInput;
+    CTextBox m_editOutput;
+    CTextBox m_editInput;
     CFont m_font;
     CString m_outputText;
     CComPtr<IActiveScript> m_pScript;
@@ -242,22 +243,20 @@ public:
             WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_BORDER |
             ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
             CRect(4, 4, rc.Width() - 4, rc.Height() - inputH - 8),
-            this, 201);
-        m_editOutput.SetFont(&m_font);
+            this, 201, &m_font);
 
         // Input pane (bottom)
         m_editInput.Create(
             WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
             CRect(4, rc.Height() - inputH - 4, rc.Width() - 4, rc.Height() - 4),
-            this, 202);
-        m_editInput.SetFont(&m_font);
-        m_editInput.SetFocus();
+            this, 202, &m_font);
+        ::SetFocus(m_editInput.m_hWnd);
 
         // Initialize VBScript engine
         InitScriptEngine();
 
         m_outputText = "VWorlds Command Window\r\nType VBScript commands. World object is available.\r\n\r\n";
-        m_editOutput.SetWindowText(m_outputText);
+        ShowOutput();
 
         return TRUE;
     }
@@ -305,6 +304,12 @@ public:
         Log("CmdWin: VBScript engine initialized OK");
     }
 
+    void ShowOutput()
+    {
+        m_editOutput.SetText(CStringW(m_outputText));
+        m_editOutput.ScrollToEnd();
+    }
+
     void ExecuteCommand(const CString& cmd)
     {
         if (!m_pParse) return;
@@ -319,15 +324,13 @@ public:
                 m_pWorldDisp->QueryInterface(IID_IWorld, (void**)&pWorld);
             CreateSpuck(pWorld);
             m_outputText += "Spuck created! Type 'animate' to wave.\r\n";
-            m_editOutput.SetWindowText(m_outputText);
-            m_editOutput.LineScroll(m_editOutput.GetLineCount());
+            ShowOutput();
             return;
         }
         if (cmd.CompareNoCase("animate") == 0) {
             AnimateSpuck();
             m_outputText += "Animating...\r\n";
-            m_editOutput.SetWindowText(m_outputText);
-            m_editOutput.LineScroll(m_editOutput.GetLineCount());
+            ShowOutput();
             return;
         }
 
@@ -366,18 +369,15 @@ public:
         }
 
         // Update display
-        m_editOutput.SetWindowText(m_outputText);
-        m_editOutput.LineScroll(m_editOutput.GetLineCount());
+        ShowOutput();
     }
 
     afx_msg void OnSize(UINT nType, int cx, int cy)
     {
         CFrameWnd::OnSize(nType, cx, cy);
         int inputH = 24;
-        if (m_editOutput.m_hWnd)
-            m_editOutput.MoveWindow(4, 4, cx - 8, cy - inputH - 12);
-        if (m_editInput.m_hWnd)
-            m_editInput.MoveWindow(4, cy - inputH - 4, cx - 8, inputH);
+        m_editOutput.MoveWindow(4, 4, cx - 8, cy - inputH - 12);
+        m_editInput.MoveWindow(4, cy - inputH - 4, cx - 8, inputH);
     }
 
     virtual BOOL PreTranslateMessage(MSG* pMsg)
@@ -386,12 +386,11 @@ public:
         if (pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_RETURN &&
             pMsg->hwnd == m_editInput.m_hWnd)
         {
-            CString cmd;
-            m_editInput.GetWindowText(cmd);
+            CString cmd(m_editInput.GetText());
             cmd.Trim();
             if (!cmd.IsEmpty()) {
                 ExecuteCommand(cmd);
-                m_editInput.SetWindowText("");
+                m_editInput.SetText(L"");
             }
             return TRUE;
         }
@@ -592,18 +591,18 @@ public:
     CWnd m_soundWnd;    // Vwsound OCX (1x1 hidden child for audio playback)
     CComPtr<IDispatch> m_pRendererDisp;
     CComPtr<IDispatch> m_pSoundDisp;
-    CEdit m_chatHistory;   // Chat log (multiline readonly)
-    CEdit m_chatInput;     // Chat input (single line)
+    CTextBox m_chatHistory;   // Chat log (multiline readonly)
+    CTextBox m_chatInput;     // Chat input (single line)
     CFont m_chatFont;
-    CString m_chatText;
+    CStringW m_chatText;
     static const int CHAT_HEIGHT = 120;
 
-    void AppendChat(const CString& text)
+    void AppendChat(const CStringW& text)
     {
-        m_chatText += text + "\r\n";
+        m_chatText += text + L"\r\n";
         if (m_chatHistory.m_hWnd) {
-            m_chatHistory.SetWindowText(m_chatText);
-            m_chatHistory.LineScroll(m_chatHistory.GetLineCount());
+            m_chatHistory.SetText(m_chatText);
+            m_chatHistory.ScrollToEnd();
         }
     }
 
@@ -657,18 +656,15 @@ public:
             WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_BORDER |
             ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
             CRect(0, chatTop, rc.Width(), rc.Height() - inputH),
-            this, 110);
-        m_chatHistory.SetFont(&m_chatFont);
+            this, 110, &m_chatFont);
 
         // Chat input (very bottom)
         m_chatInput.Create(
             WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
             CRect(0, rc.Height() - inputH, rc.Width(), rc.Height()),
-            this, 111);
-        m_chatInput.SetFont(&m_chatFont);
+            this, 111, &m_chatFont);
 
-        m_chatText = "*** Welcome to VWorlds ***\r\n";
-        m_chatHistory.SetWindowText(m_chatText);
+        AppendChat(L"*** Welcome to VWorlds ***");
 
         // Host Vwsound OCX as 1x1 hidden child (audio only, no visual)
         BOOL bSound = m_soundWnd.CreateControl(
@@ -698,10 +694,8 @@ public:
         int inputH = 22;
         if (m_ocxWnd.m_hWnd)
             m_ocxWnd.MoveWindow(0, 0, cx, chatTop);
-        if (m_chatHistory.m_hWnd)
-            m_chatHistory.MoveWindow(0, chatTop, cx, CHAT_HEIGHT - inputH);
-        if (m_chatInput.m_hWnd)
-            m_chatInput.MoveWindow(0, cy - inputH, cx, inputH);
+        m_chatHistory.MoveWindow(0, chatTop, cx, CHAT_HEIGHT - inputH);
+        m_chatInput.MoveWindow(0, cy - inputH, cx, inputH);
     }
 
     afx_msg void OnTimer(UINT_PTR nIDEvent)
@@ -1209,6 +1203,8 @@ public:
         }
     }
 
+    virtual BOOL PumpMessage() { return PumpWideMessage(); }
+
     virtual int ExitInstance()
     {
         _Module.Term();
@@ -1229,16 +1225,15 @@ STDMETHODIMP CClientEventSink::Invoke(DISPID id, REFIID, LCID, WORD, DISPPARAMS*
     switch (id) {
     case 1: // OnTell(BSTR)
         if (dp->cArgs >= 1 && dp->rgvarg[0].vt == VT_BSTR) {
-            CString msg(dp->rgvarg[0].bstrVal);
-            Log("OnTell: '%s'", (LPCSTR)msg);
-            g_pRenderFrame->AppendChat(msg);
+            Log("OnTell: '%s'", (LPCSTR)CString(dp->rgvarg[0].bstrVal));
+            g_pRenderFrame->AppendChat(CStringW(dp->rgvarg[0].bstrVal));
         }
         break;
     case 2: // OnReport(BSTR, long)
         if (dp->cArgs >= 2 && dp->rgvarg[1].vt == VT_BSTR) {
             long lType = (dp->rgvarg[0].vt == VT_I4) ? dp->rgvarg[0].lVal : 0;
             if (lType != 4) // skip perflog
-                g_pRenderFrame->AppendChat("*** " + CString(dp->rgvarg[1].bstrVal));
+                g_pRenderFrame->AppendChat(L"*** " + CStringW(dp->rgvarg[1].bstrVal));
         }
         break;
     case 3: // OnUserConnect(IThing)
@@ -1248,7 +1243,7 @@ STDMETHODIMP CClientEventSink::Invoke(DISPID id, REFIID, LCID, WORD, DISPPARAMS*
             if (pThing) {
                 CComBSTR name;
                 pThing->get_Name(&name);
-                g_pRenderFrame->AppendChat(CString(name) + " has connected.");
+                g_pRenderFrame->AppendChat(CStringW(name) + L" has connected.");
             }
         }
         break;
@@ -1259,7 +1254,7 @@ STDMETHODIMP CClientEventSink::Invoke(DISPID id, REFIID, LCID, WORD, DISPPARAMS*
             if (pThing) {
                 CComBSTR name;
                 pThing->get_Name(&name);
-                g_pRenderFrame->AppendChat(CString(name) + " has disconnected.");
+                g_pRenderFrame->AppendChat(CStringW(name) + L" has disconnected.");
             }
         }
         break;
@@ -1278,7 +1273,7 @@ STDMETHODIMP CClientEventSink::OnUserConnect(IThing* pThing)
     if (!g_pRenderFrame || !pThing) return S_OK;
     CComBSTR name;
     pThing->get_Name(&name);
-    g_pRenderFrame->AppendChat(CString(name) + " has connected.");
+    g_pRenderFrame->AppendChat(CStringW(name) + L" has connected.");
     return S_OK;
 }
 
@@ -1287,7 +1282,7 @@ STDMETHODIMP CClientEventSink::OnUserDisconnect(IThing* pThing)
     if (!g_pRenderFrame || !pThing) return S_OK;
     CComBSTR name;
     pThing->get_Name(&name);
-    g_pRenderFrame->AppendChat(CString(name) + " has disconnected.");
+    g_pRenderFrame->AppendChat(CStringW(name) + L" has disconnected.");
     return S_OK;
 }
 
@@ -1295,7 +1290,7 @@ STDMETHODIMP CClientEventSink::OnReport(BSTR bstr, long lType)
 {
     if (!g_pRenderFrame) return S_OK;
     if (lType != 4) // skip perflog
-        g_pRenderFrame->AppendChat("*** " + CString(bstr));
+        g_pRenderFrame->AppendChat(L"*** " + CStringW(bstr));
     return S_OK;
 }
 
@@ -1317,22 +1312,22 @@ STDMETHODIMP CClientEventSink::OnUIEvent(IThing* pThing, BSTR bstrEventName, VAR
                     // Get speaker (index 0)
                     CComPtr<IObjectProperty> pSpeakerObj;
                     pList->get_ObjectProperty(0, &pSpeakerObj);
-                    CString speakerName = "Someone";
+                    CStringW speakerName = L"Someone";
                     if (pSpeakerObj) {
                         CComPtr<IThing> pSpeaker;
                         pSpeakerObj->QueryInterface(IID_IThing, (void**)&pSpeaker);
                         if (pSpeaker) {
                             CComBSTR bstrName;
                             pSpeaker->get_Name(&bstrName);
-                            speakerName = CString(bstrName);
+                            speakerName = bstrName;
                         }
                     }
                     // Get text (index 2)
                     CComVariant varText;
                     pList->get_Property(2, &varText);
-                    CString text;
+                    CStringW text;
                     if (varText.vt == VT_BSTR)
-                        text = CString(varText.bstrVal);
+                        text = varText.bstrVal;
 
                     // Get type (index 3)
                     CComVariant varType;
@@ -1340,13 +1335,15 @@ STDMETHODIMP CClientEventSink::OnUIEvent(IThing* pThing, BSTR bstrEventName, VAR
                     long talkType = (varType.vt == VT_I4) ? varType.lVal : 0;
 
                     if (!text.IsEmpty()) {
-                        CString msg;
+                        CStringW msg;
                         switch (talkType) {
-                        case 0: msg.Format("%s says, \"%s\"", (LPCSTR)speakerName, (LPCSTR)text); break;
-                        case 1: msg.Format("%s %s", (LPCSTR)speakerName, (LPCSTR)text); break; // emote
-                        case 3: msg.Format("%s whispers, \"%s\"", (LPCSTR)speakerName, (LPCSTR)text); break;
-                        case 6: msg.Format("%s shouts, \"%s\"", (LPCSTR)speakerName, (LPCSTR)text); break;
-                        default: msg.Format("%s: %s", (LPCSTR)speakerName, (LPCSTR)text); break;
+                        case 0: msg = speakerName + L" says, \"" + text + L"\""; break;
+                        case 1:                                         // emote
+                        case 5: msg = speakerName + L" " + text; break; // the same, in one's own words (SayGesture)
+                        case 3: msg = speakerName + L" whispers, \"" + text + L"\""; break;
+                        case 6: msg = speakerName + L" shouts, \"" + text + L"\""; break;
+                        case 8: msg = text; break; // what somebody does, as a sentence of its own
+                        default: msg = speakerName + L": " + text; break;
                         }
                         g_pRenderFrame->AppendChat(msg);
                     }
@@ -1375,8 +1372,7 @@ BOOL CRenderFrame::PreTranslateMessage(MSG* pMsg)
     if (pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_RETURN &&
         m_chatInput.m_hWnd && pMsg->hwnd == m_chatInput.m_hWnd)
     {
-        CString text;
-        m_chatInput.GetWindowText(text);
+        CStringW text = m_chatInput.GetText();
         text.Trim();
         if (!text.IsEmpty() && theApp.m_pWorld) {
             // Get user avatar and call Say
@@ -1400,7 +1396,7 @@ BOOL CRenderFrame::PreTranslateMessage(MSG* pMsg)
                 }
             }
             // Don't echo locally — OnTell event will show it
-            m_chatInput.SetWindowText("");
+            m_chatInput.SetText(L"");
         }
         return TRUE;
     }

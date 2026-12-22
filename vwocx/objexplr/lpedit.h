@@ -17,6 +17,7 @@ class CLPEdit : public CEdit
 public:
 	CLPEdit(CString strValue, RECT rect, CEditorListCtrl *plc);
 	void GotReturn();
+	void Cancel();
 
 // Attributes
 public:
@@ -40,16 +41,8 @@ public:
 public:
 	virtual ~CLPEdit();
 
-	// Generated message map functions
 protected:
-	//{{AFX_MSG(CLPEdit)
-	afx_msg void OnMaxtext();
-	afx_msg void OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags);
-	afx_msg int OnMouseActivate(CWnd* pDesktopWnd, UINT nHitTest, UINT message);
-	afx_msg void OnKillFocus(CWnd* pNewWnd);
-	//}}AFX_MSG
-
-	DECLARE_MESSAGE_MAP()
+	static LRESULT CALLBACK EditProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR dwThis);
 };
 
 /////////////////////////////////////////////////////////////////////////////

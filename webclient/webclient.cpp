@@ -18,6 +18,7 @@
 CComModule _Module;
 #include <atlcom.h>
 #include <exdisp.h>    // IWebBrowser2
+#include <mfcwide.h>   // PumpWideMessage
 
 // CLSID_WebBrowser comes from uuid.lib via exdisp.h
 
@@ -241,6 +242,8 @@ public:
 
         return TRUE;
     }
+
+    virtual BOOL PumpMessage() { return PumpWideMessage(); }
 
     virtual int ExitInstance()
     {
