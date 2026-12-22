@@ -118,17 +118,21 @@ Measured across all **688** `.x` files in `content/`:
 
 ### Dual-Mode Rendering Pipeline (`VWORLDS_RENDER_MODE=classic|modern`)
 - **Classic mode (default)**: Faithful D3DRM aesthetic — nearest-neighbor texture sampling, Gouraud/flat/unlit/wireframe shading honoring `D3DRMRENDERQUALITY`, exact scene background color & directional/point/spot/ambient lighting, per-face color/texture/material evaluation, perspective-correct texture coordinates, and color-key decal transparency.
-- **Modern mode (`VWORLDS_RENDER_MODE=modern`)**: SDL3 GPU API (`SDL_GPUDevice`) path with bilinear texture filtering, hardware depth buffer, smooth Phong-style lighting, optional MSAA, and high-DPI aware presentation.
+- **Decals** (both modes): a texture added to a frame with `AddVisual` is drawn facing the viewer, at the frame's place, in the size and around the origin of `SetDecalSize` and `SetDecalOrigin`; the frame's rotation and scale don't count. V-Worlds writes the names of people and things this way (`CVWFrameObject::CreateDecalFromTextExt`).
+- **The backs of faces** (both modes) aren't drawn, and `IDirect3DRMViewport::Pick` doesn't find them, as in Microsoft's library.
+- **No direction**: `SetOrientation` with a direction of (0, 0, 0) means (1, 0, 0), as in Microsoft's library. V-Worlds' sample worlds have such things, among them the ground of Landscape and Spuck.
+- **Modern mode (`VWORLDS_RENDER_MODE=modern`)**: bilinear texture filtering. It is meant to draw on the graphics card, but doesn't do that yet (see below).
 
 ### Device & Window Integration
 - **RGBA Framebuffer + Depth Buffer**: Owned by each `DeviceImpl` (`width x height`), cleanly resized on `Init*` / viewport `Configure`.
 - **SDL3 GPU Acceleration (`renderer_sdl3.cpp`)**:
-  - Attempts `SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL, ...)` when modern GPU rendering is active and a GPU driver is available.
-  - Compiles / embeds pre-built SPIR-V / DXIL vertex + fragment shaders (via `glslc` / precompiled bytecode) for hardware rasterization with depth testing, lighting, and texture sampling, plus GPU-to-CPU readback when `HandlePaint(HDC)` or `IDirectDrawSurface` sync is required.
+  - Attempts `SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, ...)` in modern mode. The embedded shaders are SPIR-V, so it takes a Vulkan driver; Direct3D 12 would take DXIL shaders, which don't exist yet.
+  - Draws with depth testing and texture sampling, lights the corners on the CPU as the software renderer does, and reads the picture back for `HandlePaint(HDC)` or the `IDirectDrawSurface`.
+  - **It has never been on in V-Worlds.** `SDL_CreateGPUDevice` fails unless SDL's video part has been started, and nothing starts it, so the software renderer takes over in modern mode, too. Up to 21 December 2026, this file and others said that modern mode had been seen running on Direct3D 12; that was a mistake. With SDL's video part started, all tests in `d3drm_sdl3/tests` pass on Mesa's software Vulkan driver (checked by hand on Linux, 22 December 2026). What is left to do: start it without changing how the host program deals with high DPI, and try it on real graphics cards.
   - **Automatic deterministic software rasterizer fallback**: When running in classic mode OR on headless CI runners without a GPU (`SDL_VIDEODRIVER=dummy` / Windows Server CI), uses our clean-room perspective-correct z-buffered triangle rasterizer supporting wireframe, unlit-flat, flat, Gouraud, textured (nearest + bilinear), alpha/color-key transparency, and directional/point/spot/ambient lights.
 - **Win32 Presentation (`HandlePaint` + `Update`)**:
   - `CreateDeviceFromClipper(clipper, ...)`: queries `clipper->GetHWnd(&hwnd)`. `Update()` blits the RGBA framebuffer to the window DC via `StretchDIBits` (or presents via SDL3 window) and `IDirect3DRMWinDevice::HandlePaint(hdc)` blits cleanly to the supplied `HDC` — DPI-safe at 300% scaling!
-  - `CreateDeviceFromSurface(guid, ddraw, surface, ...)`: locks `surface` via `IDirectDrawSurface::Lock`/`Unlock` on `Update()` to copy the rendered RGBA pixels (converting to the surface's 16/24/32-bit RGB masks) so V-Worlds' DirectDraw backbuffer/2D-overlay composition path also works seamlessly!
+  - `CreateDeviceFromSurface(guid, ddraw, surface, ...)`: locks `surface` via `IDirectDrawSurface::Lock`/`Unlock` at the end of `Viewport::Render()` to copy the rendered RGBA pixels (converting to the surface's 16/24/32-bit RGB masks). It can't wait for `Update()`: with a back buffer (software mode, or `ForceBackBuffering`), V-Worlds draws its 2D things on top and copies the surface to the window itself, without calling it.
   - `CreateTextureFromSurface(surface, ...)`: ingests pixels from any `IDirectDrawSurface` via `Lock`/`Unlock` (with `GetDC` + `GetDIBits` fallback) into our RGBA8 texture buffer!
 
 ### Module Layout under `d3drm_sdl3/`

@@ -507,7 +507,7 @@ public:
     DWORD shades_ = 16;
     D3DVALUE decalW_ = 1.0f, decalH_ = 1.0f;
     LONG decalOriginX_ = 0, decalOriginY_ = 0;
-    DWORD decalScale_ = 0;
+    DWORD decalScale_ = 1;
     BOOL decalTransparent_ = FALSE;
     D3DCOLOR decalTransColor_ = 0;
     bool surfaceColorKey_ = false;
@@ -1516,6 +1516,7 @@ public:
     Mat4 BuildViewMatrix() const;
     Mat4 BuildProjMatrix() const;
     void ComputeEffectivePlane(float& outL, float& outR, float& outB, float& outT) const;
+    bool AppendDecal(std::vector<RenderBatch>& out, TextureImpl* tex, const D3DVECTOR& pos, bool zbuffer) const;
 
     DeviceImpl* device_ = nullptr; // non-owning (device knows about vp, vp clears ptr on device dtor)
     FrameImpl* camera_ = nullptr;  // owning AddRef

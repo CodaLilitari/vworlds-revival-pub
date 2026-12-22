@@ -1,6 +1,6 @@
 # D3DRM replacement verdict (FORK.md planned item 6)
 
-> **Update (16 December 2026):** Following this verdict, a clean-room Win32 + x64 SDL3-backed `d3drm.dll` façade (`d3drm_sdl3/`) with exact 23-symbol PE exports, 46 COM interfaces, unified text+binary `.x` loader, and Classic + Modern (SDL3 GPU Direct3D 12) modes was implemented and live-verified on Windows 11 Build 26300 (see [`docs/d3drm-sdl3-design.md`](d3drm-sdl3-design.md) and [`FORK.md`](../FORK.md)). The original assessment of isle-portable's `miniwin` is preserved below.
+> **Update (16 December 2026):** Following this verdict, a clean-room Win32 + x64 SDL3-backed `d3drm.dll` façade (`d3drm_sdl3/`) with exact 23-symbol PE exports, 46 COM interfaces, unified text+binary `.x` loader, and a classic and a modern mode was implemented and live-verified on Windows 11 Build 26300 (see [`docs/d3drm-sdl3-design.md`](d3drm-sdl3-design.md) and [`FORK.md`](../FORK.md)). The original assessment of isle-portable's `miniwin` is preserved below.
 
 **Verdict: isle-portable's D3DRM ("miniwin") is not a drop-in
 `d3drm.dll` for VWorlds. Partial reuse only — as a rendering backend

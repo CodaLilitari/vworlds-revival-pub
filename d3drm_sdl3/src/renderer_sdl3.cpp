@@ -501,7 +501,7 @@ private:
         pi.vertex_input_state.num_vertex_attributes = 3;
         pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
         pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
-        pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+        pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_BACK; // as in renderer_sw.cpp
         pi.rasterizer_state.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;
         pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
         pi.depth_stencil_state.enable_depth_test = true;

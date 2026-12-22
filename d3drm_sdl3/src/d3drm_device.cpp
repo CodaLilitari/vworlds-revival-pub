@@ -18,6 +18,7 @@ bool RayTriangleHit(
     const D3DVECTOR& v0,
     const D3DVECTOR& v1,
     const D3DVECTOR& v2,
+    float front, // 1: only from the front, -1: the same for a mirrored thing, 0: from both sides
     float& outT)
 {
     constexpr float kEps = 1e-6f;
@@ -26,7 +27,7 @@ bool RayTriangleHit(
     D3DVECTOR h{};
     D3DRMVectorCrossProduct(&h, const_cast<D3DVECTOR*>(&dir), &e2);
     float a = D3DRMVectorDotProduct(&e1, &h);
-    if (std::fabs(a) < kEps) return false;
+    if (std::fabs(a) < kEps || a * front < 0.0f) return false;
     float f = 1.0f / a;
     D3DVECTOR s{ orig.x - v0.x, orig.y - v0.y, orig.z - v0.z };
     float u = f * D3DRMVectorDotProduct(&s, &h);
@@ -71,6 +72,7 @@ bool RayHitBatches(
     const std::vector<RenderBatch>& batches,
     const D3DVECTOR& localOrig,
     const D3DVECTOR& localDir,
+    float front,
     float& bestLocalT,
     D3DVECTOR& bestLocalPos,
     D3DVECTOR& bestLocalNormal,
@@ -86,7 +88,7 @@ bool RayHitBatches(
             uint32_t i2 = b.indices[i + 2];
             if (i0 >= b.vertices.size() || i1 >= b.vertices.size() || i2 >= b.vertices.size()) continue;
             float t = 0.0f;
-            if (RayTriangleHit(localOrig, localDir, b.vertices[i0].pos, b.vertices[i1].pos, b.vertices[i2].pos, t)) {
+            if (RayTriangleHit(localOrig, localDir, b.vertices[i0].pos, b.vertices[i1].pos, b.vertices[i2].pos, front, t)) {
                 if (t < bestLocalT) {
                     hit = true;
                     bestLocalT = t;
@@ -146,6 +148,7 @@ HRESULT RayPickHierarchy(
     const D3DVECTOR& worldOrig,
     const D3DVECTOR& worldDir,
     DWORD flags,
+    bool frontOnly,
     std::vector<PickEntry>& out)
 {
     if (!root) return D3DRM_OK;
@@ -161,6 +164,14 @@ HRESULT RayPickHierarchy(
         if (!frame->visuals_.empty()) {
             Mat4 invWorld;
             if (world.Invert(invWorld)) {
+                D3DVECTOR ax{ world.m[0][0], world.m[0][1], world.m[0][2] };
+                D3DVECTOR ay{ world.m[1][0], world.m[1][1], world.m[1][2] };
+                D3DVECTOR az{ world.m[2][0], world.m[2][1], world.m[2][2] };
+                D3DVECTOR across{};
+                D3DRMVectorCrossProduct(&across, &ax, &ay);
+                const bool mirrored = D3DRMVectorDotProduct(&across, &az) < 0.0f;
+                const float front = !frontOnly ? 0.0f : (mirrored ? -1.0f : 1.0f);
+
                 D3DVECTOR localOrig = invWorld.TransformPoint(worldOrig);
                 D3DVECTOR localDir = invWorld.TransformDir(worldDir);
                 float dirLen = D3DRMVectorModulus(&localDir);
@@ -218,7 +229,7 @@ HRESULT RayPickHierarchy(
                                 }
                             }
                             if (!batches.empty()) {
-                                hit = RayHitBatches(batches, localOrig, localDir, localT, localPos, localNorm, faceIdx);
+                                hit = RayHitBatches(batches, localOrig, localDir, front, localT, localPos, localNorm, faceIdx);
                             }
                         }
 
@@ -495,7 +506,6 @@ void DeviceImpl::SyncToDirectDrawSurface() {
 }
 
 STDMETHODIMP DeviceImpl::Update() {
-    SyncToDirectDrawSurface();
 #if defined(_WIN32)
     if (hwnd_ && IsWindow(hwnd_)) {
         HDC hdc = GetDC(hwnd_);
@@ -720,6 +730,45 @@ Mat4 ViewportImpl::BuildProjMatrix() const {
     return P;
 }
 
+// A texture that is in the scene by itself is a decal: a picture that always faces the viewer. V-Worlds writes the names
+// of people and things that way. The frame gives its place, but not its rotation or scale, so the corners are in view
+// space, and pos is where the frame is there.
+bool ViewportImpl::AppendDecal(std::vector<RenderBatch>& out, TextureImpl* tex, const D3DVECTOR& pos, bool zbuffer) const {
+    if (tex->width_ == 0 || tex->height_ == 0) return false;
+    const float texW = static_cast<float>(tex->width_);
+    const float texH = static_cast<float>(tex->height_);
+
+    float w = tex->decalW_;
+    float h = tex->decalH_;
+    if (!tex->decalScale_) {
+        // As many pixels on the screen as it has itself, no matter how far away it is.
+        float L, R, B, T;
+        ComputeEffectivePlane(L, R, B, T);
+        const float depth = projection_ == D3DRMPROJECT_ORTHOGRAPHIC ? 1.0f : pos.z / std::max(1e-4f, front_);
+        w = texW * depth * (R - L) / static_cast<float>(std::max<DWORD>(1, width_));
+        h = texH * depth * (T - B) / static_cast<float>(std::max<DWORD>(1, height_));
+    }
+
+    // The origin is the pixel of the picture that is at the frame's place, counted from its top left corner.
+    const float left = pos.x - w * static_cast<float>(tex->decalOriginX_) / texW;
+    const float top = pos.y + h * static_cast<float>(tex->decalOriginY_) / texH;
+
+    RenderBatch batch;
+    batch.texture = tex;
+    batch.quality = D3DRMRENDER_UNLITFLAT;
+    batch.zbuffer = zbuffer;
+    const D3DVECTOR normal{ 0.0f, 0.0f, -1.0f };
+    batch.vertices = {
+        { { left, top, pos.z }, normal, 0.0f, 0.0f },
+        { { left + w, top, pos.z }, normal, 1.0f, 0.0f },
+        { { left + w, top - h, pos.z }, normal, 1.0f, 1.0f },
+        { { left, top - h, pos.z }, normal, 0.0f, 1.0f },
+    };
+    batch.indices = { 0, 1, 2, 0, 2, 3 };
+    out.push_back(std::move(batch));
+    return true;
+}
+
 HRESULT ViewportImpl::ClearInternal(DWORD flags) {
     if (!device_ || !device_->backend_) return D3DRMERR_BADDEVICE;
     std::lock_guard<std::mutex> lk(device_->fbMutex_);
@@ -755,11 +804,8 @@ STDMETHODIMP ViewportImpl::Render(LPDIRECT3DRMFRAME scene) {
     Mat4 view = BuildViewMatrix();
     Mat4 proj = BuildProjMatrix();
     Mat4 viewProj = Mat4::Mul(view, proj);
-    D3DVECTOR camWorldPos{ 0, 0, 0 };
-    if (camera_) {
-        Mat4 cw = camera_->GetWorldMatrix();
-        camWorldPos = { cw.m[3][0], cw.m[3][1], cw.m[3][2] };
-    }
+    const Mat4 camWorld = camera_ ? camera_->GetWorldMatrix() : Mat4::Identity();
+    const D3DVECTOR camWorldPos{ camWorld.m[3][0], camWorld.m[3][1], camWorld.m[3][2] };
 
     // Owned storage for batches during this Render call
     std::vector<RenderBatch> batchStorage;
@@ -794,6 +840,13 @@ STDMETHODIMP ViewportImpl::Render(LPDIRECT3DRMFRAME scene) {
             }
 
             size_t startIdx = batchStorage.size();
+            if (ob->Kind() == ObjKind::Texture) {
+                const D3DVECTOR pos = view.TransformPoint({ world.m[3][0], world.m[3][1], world.m[3][2] });
+                if (AppendDecal(batchStorage, static_cast<TextureImpl*>(ob), pos, zbuf)) {
+                    pending.push_back({ startIdx, 1, camWorld, Mat4::Identity(), proj });
+                }
+                continue;
+            }
             if (ob->Kind() == ObjKind::MeshBuilder) {
                 static_cast<MeshBuilderImpl*>(ob)->BuildRenderBatches(batchStorage, f->color_, f->texture_, f->material_, f->materialMode_, zbuf);
             } else if (ob->Kind() == ObjKind::Mesh) {
@@ -842,7 +895,7 @@ STDMETHODIMP ViewportImpl::Render(LPDIRECT3DRMFRAME scene) {
         }
     }
 
-    std::lock_guard<std::mutex> lk(device_->fbMutex_);
+    std::unique_lock<std::mutex> lk(device_->fbMutex_);
     RenderFrameParams params{};
     params.fbWidth = device_->width_;
     params.fbHeight = device_->height_;
@@ -863,6 +916,11 @@ STDMETHODIMP ViewportImpl::Render(LPDIRECT3DRMFRAME scene) {
     params.mode = GetConfiguredRenderMode();
 
     device_->trianglesDrawn_ = device_->backend_->Render(params, drawCalls, lights);
+    lk.unlock();
+
+    // A device on a surface draws right into it. V-Worlds then draws its own things on top and copies the surface to the
+    // window, all without calling Update().
+    device_->SyncToDirectDrawSurface();
     return D3DRM_OK;
 }
 
@@ -927,7 +985,7 @@ STDMETHODIMP ViewportImpl::Pick(LONG x, LONG y, LPDIRECT3DRMPICKEDARRAY* out) {
     D3DRMVectorNormalize(&rayDir);
 
     std::vector<PickEntry> hits;
-    RayPickHierarchy(sceneRoot, rayOrig, rayDir, 0, hits);
+    RayPickHierarchy(sceneRoot, rayOrig, rayDir, 0, true, hits); // what can be seen there: no backs of faces
     *out = new PickedArrayImpl(std::move(hits));
     return D3DRM_OK;
 }

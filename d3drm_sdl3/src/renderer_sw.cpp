@@ -149,16 +149,13 @@ void RasterizeTriangle(
         return (px - ax) * (by - ay) - (py - ay) * (bx - ax);
     };
 
-    float area = edge(v0.sx, v0.sy, v1.sx, v1.sy, v2.sx, v2.sy);
-    if (std::fabs(area) < 1e-5f) return;
+    // A face shows only from its front, where its corners go around clockwise. Microsoft's d3drm.dll doesn't draw the
+    // backs either, and V-Worlds counts on that: people can stand inside of things.
+    const float area = edge(v0.sx, v0.sy, v2.sx, v2.sy, v1.sx, v1.sy);
+    if (area < 1e-5f) return;
 
-    // Normalize winding so barycentric weights are always >= 0 inside the triangle
-    // (supports both single-sided and two-sided V-Worlds meshes; Z-buffer handles occlusion)
-    ScreenVert a = v0, b = v1, c = v2;
-    if (area < 0.0f) {
-        std::swap(b, c);
-        area = -area;
-    }
+    // The other way around, so that the weights below are positive inside of the triangle.
+    const ScreenVert &a = v0, &b = v2, &c = v1;
     const float invArea = 1.0f / area;
 
     int minX = std::max(clipX0, static_cast<int>(std::floor(std::min({ a.sx, b.sx, c.sx }))));

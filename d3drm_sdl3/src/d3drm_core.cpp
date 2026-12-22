@@ -11,7 +11,7 @@
 namespace d3drm {
 
 // Defined in d3drm_device.cpp
-HRESULT RayPickHierarchy(FrameImpl* root, const D3DVECTOR& worldOrig, const D3DVECTOR& worldDir, DWORD flags, std::vector<PickEntry>& out);
+HRESULT RayPickHierarchy(FrameImpl* root, const D3DVECTOR& worldOrig, const D3DVECTOR& worldDir, DWORD flags, bool frontOnly, std::vector<PickEntry>& out);
 
 namespace {
 
@@ -70,7 +70,9 @@ D3DRMQUATERNION MatrixToQuat(const Mat4& m) {
 }
 
 void MakeOrientationBasis(D3DVECTOR dir, D3DVECTOR up, D3DVECTOR& outRight, D3DVECTOR& outUp, D3DVECTOR& outDir) {
-    if (!D3DRMVectorNormalize(&dir)) dir = { 0.0f, 0.0f, 1.0f };
+    // No direction at all counts as (1, 0, 0), which D3DRMVectorNormalize makes of it. Microsoft's d3drm.dll does so, and
+    // V-Worlds' sample worlds have such things: their skies and grounds would be turned by 90 degrees otherwise.
+    D3DRMVectorNormalize(&dir);
     if (!D3DRMVectorNormalize(&up)) up = { 0.0f, 1.0f, 0.0f };
     // Left-handed: right = up x dir, trueUp = dir x right
     D3DRMVectorCrossProduct(&outRight, &up, &dir);
@@ -792,7 +794,7 @@ STDMETHODIMP FrameImpl::RayPick(LPDIRECT3DRMFRAME ref, LPD3DRMRAY ray, DWORD fla
     D3DVECTOR wDir = refWorld.TransformDir(ray->dvDir);
     D3DRMVectorNormalize(&wDir);
     std::vector<PickEntry> hits;
-    RayPickHierarchy(this, wOrig, wDir, flags, hits);
+    RayPickHierarchy(this, wOrig, wDir, flags, false, hits);
     *out = new Picked2ArrayImpl(std::move(hits));
     return D3DRM_OK;
 }

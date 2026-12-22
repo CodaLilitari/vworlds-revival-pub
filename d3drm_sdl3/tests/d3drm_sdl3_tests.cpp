@@ -161,6 +161,26 @@ void TestMathAndColor() {
 }
 
 // =============================================================================
+// Test 2b: A frame without a direction is turned the way Microsoft's d3drm.dll turns it
+// =============================================================================
+void TestNoDirection() {
+    std::printf("--- Test 2b: SetOrientation without a direction ---\n");
+    LPDIRECT3DRM rm = nullptr;
+    CHECK_HR(Direct3DRMCreate(&rm), "Direct3DRMCreate for orientations");
+    LPDIRECT3DRMFRAME scene = nullptr, thing = nullptr;
+    rm->CreateFrame(nullptr, &scene);
+    rm->CreateFrame(scene, &thing);
+    CHECK_HR(thing->SetOrientation(scene, 0, 0, 0, 0, 1, 0), "SetOrientation(0, 0, 0)");
+    D3DVECTOR dir{}, up{};
+    thing->GetOrientation(scene, &dir, &up);
+    CHECK(Near(dir.x, 1) && Near(dir.y, 0) && Near(dir.z, 0), "No direction counts as (1, 0, 0)");
+    CHECK(Near(up.x, 0) && Near(up.y, 1) && Near(up.z, 0), "Up stays up");
+    thing->Release();
+    scene->Release();
+    rm->Release();
+}
+
+// =============================================================================
 // Helper: Build exact d3drm_probe/cube_main.cpp colored cube
 // =============================================================================
 HRESULT BuildProbeCube(LPDIRECT3DRM rm, LPDIRECT3DRMMESHBUILDER* outMesh) {
@@ -307,6 +327,64 @@ void TestCubeRenderAndPick(const char* modeName) {
     amb->Release();
     cubeFrame->Release();
     lightFrame->Release();
+    cam->Release();
+    scene->Release();
+    dev->Release();
+    rm->Release();
+}
+
+// =============================================================================
+// Test 3b: Faces are drawn and picked from the front only, so one can look out of a thing
+// =============================================================================
+void TestInsideOfThings(const char* modeName) {
+    std::printf("--- Test 3b (%s mode): Looking out of a cube ---\n", modeName);
+#if defined(_WIN32)
+    _putenv_s("VWORLDS_RENDER_MODE", modeName);
+#else
+    setenv("VWORLDS_RENDER_MODE", modeName, 1);
+#endif
+    LPDIRECT3DRM rm = nullptr;
+    CHECK_HR(Direct3DRMCreate(&rm), "Direct3DRMCreate for a look out of a cube");
+    LPDIRECT3DRMDEVICE dev = nullptr;
+    rm->CreateDevice(160, 120, &dev);
+    LPDIRECT3DRMFRAME scene = nullptr, cam = nullptr, around = nullptr, ahead = nullptr;
+    rm->CreateFrame(nullptr, &scene);
+    rm->CreateFrame(scene, &cam);
+    rm->CreateFrame(scene, &around);
+    rm->CreateFrame(scene, &ahead);
+    LPDIRECT3DRMLIGHT amb = nullptr;
+    rm->CreateLightRGB(D3DRMLIGHT_AMBIENT, 1.0f, 1.0f, 1.0f, &amb);
+    scene->AddLight(amb);
+    LPDIRECT3DRMMESHBUILDER cube = nullptr;
+    CHECK_HR(BuildProbeCube(rm, &cube), "BuildProbeCube");
+    around->AddVisual(cube);
+    ahead->AddVisual(cube);
+    around->SetName("around");
+    ahead->SetName("ahead");
+    ahead->SetPosition(scene, 0, 0, 8.0f);
+
+    LPDIRECT3DRMVIEWPORT vp = nullptr;
+    rm->CreateViewport(dev, cam, 0, 0, 160, 120, &vp);
+    vp->SetFront(0.5f); vp->SetBack(50.0f); vp->SetField(0.25f);
+    vp->Clear();
+    vp->Render(scene);
+    const uint32_t* fb = nullptr; uint32_t w = 0, h = 0;
+    uint8_t r = 0, g = 0, b = 0;
+    d3drm::GetDeviceFramebufferForTest(dev, &fb, &w, &h);
+    GetPixelRGB(fb, w, 80, 60, r, g, b);
+    CHECK(g > 180 && r < 80 && b < 80, "The green front of the cube ahead shows through the cube around the viewer");
+    GetPixelRGB(fb, w, 20, 60, r, g, b);
+    CHECK(r == 0 && g == 0 && b == 0, "and nothing of the one around");
+
+    LPDIRECT3DRMPICKEDARRAY picks = nullptr;
+    CHECK_HR(vp->Pick(80, 60, &picks), "Pick out of a cube");
+    CHECK(picks && picks->GetSize() == 1, "Only what can be seen is picked");
+    if (picks) picks->Release();
+    vp->Release();
+    cube->Release();
+    amb->Release();
+    ahead->Release();
+    around->Release();
     cam->Release();
     scene->Release();
     dev->Release();
@@ -595,6 +673,7 @@ public:
 
     bool colorKeyQueriedBeforeLock = false;
     bool colorKeyRejectedWhileLocked = false;
+    const std::vector<uint32_t>& Pixels() const { return pixels_; }
 
     STDMETHODIMP QueryInterface(REFIID, LPVOID* ppv) override { if (ppv) *ppv = nullptr; return E_NOINTERFACE; }
     STDMETHODIMP_(ULONG) AddRef() override { return ++refs_; }
@@ -634,7 +713,13 @@ public:
         return DDERR_NOPALETTEATTACHED;
     }
     STDMETHODIMP GetPixelFormat(LPDDPIXELFORMAT) override { return E_NOTIMPL; }
-    STDMETHODIMP GetSurfaceDesc(LPDDSURFACEDESC) override { return E_NOTIMPL; }
+    STDMETHODIMP GetSurfaceDesc(LPDDSURFACEDESC ddsd) override {
+        if (!ddsd) return DDERR_INVALIDPARAMS;
+        ddsd->dwFlags = DDSD_WIDTH | DDSD_HEIGHT;
+        ddsd->dwWidth = w_;
+        ddsd->dwHeight = h_;
+        return DD_OK;
+    }
     STDMETHODIMP Initialize(LPDIRECTDRAW, LPDDSURFACEDESC) override { return E_NOTIMPL; }
     STDMETHODIMP IsLost() override { return DD_OK; }
     STDMETHODIMP Lock(LPRECT, LPDDSURFACEDESC ddsd, DWORD, HANDLE) override {
@@ -800,6 +885,138 @@ void TestColorKeyTransparency(const char* modeName) {
     mb->Release();
     tex->Release();
     amb->Release();
+    obj->Release();
+    cam->Release();
+    scene->Release();
+    dev->Release();
+    rm->Release();
+}
+
+// =============================================================================
+// Test 5c: Decals: textures in the scene by themselves, such as the names of people
+// =============================================================================
+void TestDecals(const char* modeName) {
+    std::printf("--- Test 5c (%s mode): Decals that face the viewer ---\n", modeName);
+#if defined(_WIN32)
+    _putenv_s("VWORLDS_RENDER_MODE", modeName);
+#else
+    setenv("VWORLDS_RENDER_MODE", modeName, 1);
+#endif
+
+    LPDIRECT3DRM rm = nullptr;
+    CHECK_HR(Direct3DRMCreate(&rm), "Direct3DRMCreate for decals");
+    LPDIRECT3DRMDEVICE dev = nullptr;
+    CHECK_HR(rm->CreateDevice(160, 120, &dev), "CreateDevice(160,120) for decals");
+
+    LPDIRECT3DRMFRAME scene = nullptr, cam = nullptr, obj = nullptr;
+    rm->CreateFrame(nullptr, &scene);
+    rm->CreateFrame(scene, &cam);
+    rm->CreateFrame(scene, &obj);
+    scene->SetSceneBackgroundRGB(0.0f, 1.0f, 0.0f);
+    cam->SetPosition(scene, 0, 0, -4.0f);
+    // Neither of these may show: a decal looks the same from everywhere, in the size it was given.
+    obj->AddRotation(D3DRMCOMBINE_REPLACE, 0, 1, 0, kPi / 2);
+    obj->AddScale(D3DRMCOMBINE_BEFORE, 3.0f, 3.0f, 3.0f);
+
+    // The left half is red. The right half is blue above and white below.
+    uint8_t texPixels[8 * 8 * 4]{};
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            uint8_t* p = texPixels + static_cast<size_t>(y * 8 + x) * 4;
+            p[0] = (x < 4 || y >= 4) ? 255 : 0;
+            p[1] = (x >= 4 && y >= 4) ? 255 : 0;
+            p[2] = x >= 4 ? 255 : 0;
+            p[3] = 255;
+        }
+    }
+    D3DRMIMAGE img{};
+    img.width = 8; img.height = 8; img.aspectx = 1; img.aspecty = 1;
+    img.depth = 32; img.rgb = TRUE; img.bytes_per_line = 32;
+    img.buffer1 = texPixels;
+    img.red_mask = 0x000000FFu; img.green_mask = 0x0000FF00u;
+    img.blue_mask = 0x00FF0000u; img.alpha_mask = 0xFF000000u;
+    LPDIRECT3DRMTEXTURE tex = nullptr;
+    CHECK_HR(rm->CreateTexture(&img, &tex), "CreateTexture(8x8) for a decal");
+    CHECK(tex->GetDecalScale() != 0, "Decals get smaller with the distance unless told otherwise");
+    CHECK_HR(obj->AddVisual(tex), "A texture can be a visual");
+
+    LPDIRECT3DRMVIEWPORT vp = nullptr;
+    rm->CreateViewport(dev, cam, 0, 0, 160, 120, &vp);
+    vp->SetFront(1.0f); vp->SetBack(50.0f); vp->SetField(0.5f); // at 4 units, 40 pixels are one unit
+
+    const uint32_t* fb = nullptr; uint32_t w = 0, h = 0;
+    uint8_t r = 0, g = 0, b = 0;
+    auto at = [&](uint32_t x, uint32_t y) {
+        d3drm::GetDeviceFramebufferForTest(dev, &fb, &w, &h);
+        GetPixelRGB(fb, w, x, y, r, g, b);
+        return (r > 180 ? 100 : 0) + (g > 180 ? 10 : 0) + (b > 180 ? 1 : 0);
+    };
+    enum { kRed = 100, kGreen = 10, kBlue = 1, kWhite = 111 };
+
+    // 1) One unit wide and high, with the middle of its lower edge at the frame's place: 40x40 pixels above the center.
+    tex->SetDecalSize(1.0f, 1.0f);
+    tex->SetDecalOrigin(4, 8);
+    vp->Clear();
+    vp->Render(scene);
+    CHECK(at(70, 25) == kRed && at(70, 55) == kRed, "The decal's left half is on the left");
+    CHECK(at(90, 25) == kBlue, "Its upper right quarter is blue");
+    CHECK(at(90, 55) == kWhite, "Its lower right quarter is white");
+    CHECK(at(80, 65) == kGreen, "Nothing below the origin");
+    CHECK(at(55, 40) == kGreen && at(105, 40) == kGreen && at(80, 15) == kGreen, "Nothing outside of its size");
+
+    // 2) Twice as far away, it is half as big. Without scaling, it keeps its own 8x8 pixels.
+    obj->SetPosition(scene, 0, 0, 4.0f);
+    vp->Clear();
+    vp->Render(scene);
+    CHECK(at(75, 45) == kRed && at(85, 45) == kBlue && at(85, 57) == kWhite, "A decal further away is smaller");
+    CHECK(at(65, 50) == kGreen && at(80, 35) == kGreen, "and covers less");
+    tex->SetDecalScale(FALSE);
+    vp->Clear();
+    vp->Render(scene);
+    CHECK(at(78, 54) == kRed && at(82, 54) == kBlue && at(82, 58) == kWhite, "An unscaled decal has its own size");
+    CHECK(at(74, 56) == kGreen && at(86, 56) == kGreen && at(80, 50) == kGreen, "and not a pixel more");
+    tex->SetDecalScale(TRUE);
+
+    // 3) Behind the viewer there is nothing to see.
+    obj->SetPosition(scene, 0, 0, -8.0f);
+    vp->Clear();
+    vp->Render(scene);
+    CHECK(at(75, 45) == kGreen && at(85, 57) == kGreen && at(80, 65) == kGreen, "A decal behind the viewer isn't drawn");
+    obj->SetPosition(scene, 0, 0, 0);
+
+#if defined(_WIN32)
+    // 4) A name as V-Worlds makes it: white letters on a surface whose background color is the transparent one.
+    uint32_t name[8 * 8]{};
+    for (int i = 0; i < 64; ++i) name[i] = (i % 8 < 4) ? 0x00FFFFFFu : 0x00808080u;
+    auto* nameSurf = new MockColorKeySurface(8, 8, name, 0x00808080u, 0x00808080u);
+    LPDIRECT3DRMTEXTURE nameTex = nullptr;
+    CHECK_HR(rm->CreateTextureFromSurface(nameSurf, &nameTex), "CreateTextureFromSurface for a name");
+    nameTex->SetDecalOrigin(4, 8);
+    obj->DeleteVisual(tex);
+    obj->AddVisual(nameTex);
+
+    // The device draws into a surface, too, and V-Worlds never calls Update() on such a one.
+    std::vector<uint32_t> empty(160 * 120);
+    auto* backBuffer = new MockColorKeySurface(160, 120, empty.data(), 0, 0);
+    LPDIRECT3DRMDEVICE surfDev = nullptr;
+    LPDIRECT3DRMVIEWPORT surfVp = nullptr;
+    CHECK_HR(rm->CreateDeviceFromSurface(nullptr, nullptr, backBuffer, &surfDev), "CreateDeviceFromSurface");
+    rm->CreateViewport(surfDev, cam, 0, 0, 160, 120, &surfVp);
+    surfVp->SetFront(1.0f); surfVp->SetBack(50.0f); surfVp->SetField(0.5f);
+    surfVp->Clear();
+    surfVp->Render(scene);
+    const auto& shown = backBuffer->Pixels();
+    CHECK((shown[40 * 160 + 70] & 0xFFFFFFu) == 0xFFFFFFu, "The letters reach the surface as soon as they are drawn");
+    CHECK((shown[40 * 160 + 90] & 0xFFFFFFu) == 0x00FF00u, "and the scene shows between them");
+    surfVp->Release();
+    surfDev->Release();
+    backBuffer->Release();
+    nameTex->Release();
+    nameSurf->Release();
+#endif
+
+    vp->Release();
+    tex->Release();
     obj->Release();
     cam->Release();
     scene->Release();
@@ -1005,12 +1222,17 @@ fs::path FindContentDir(int argc, char** argv) {
 int main(int argc, char** argv) {
     TestComAndVtableSlots();
     TestMathAndColor();
+    TestNoDirection();
     TestCubeRenderAndPick("classic");
     TestCubeRenderAndPick("modern");
+    TestInsideOfThings("classic");
+    TestInsideOfThings("modern");
     TestAnimationSetAndInterpolators();
     TestProgressiveMeshTextureAndUserVisual();
     TestColorKeyTransparency("classic");
     TestColorKeyTransparency("modern");
+    TestDecals("classic");
+    TestDecals("modern");
     TestRealXCorpus(FindContentDir(argc, argv));
 
     std::printf("\n=== d3drm_sdl3_tests: %d passed, %d failed ===\n", g_passed, g_failed);
