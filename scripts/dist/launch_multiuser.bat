@@ -6,7 +6,7 @@ setlocal
 set WORLD=%~1
 if "%WORLD%"=="" set WORLD=Gallery
 
-set BIN=%~dp0bin
+set "BIN=%~dp0bin"
 
 echo ============================================
 echo   VWorlds Revival: %WORLD% (Multi-user)

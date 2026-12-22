@@ -8,15 +8,15 @@ if "%WORLD%"=="" set WORLD=Gallery
 set CLIENT=%~2
 if "%CLIENT%"=="" set CLIENT=basic
 
-set ROOT=%~dp0
-set BIN=%ROOT%bin
-set WORLDS=%ROOT%worlds
-set SCRIPTS=%ROOT%scripts
+set "ROOT=%~dp0"
+set "BIN=%ROOT%bin"
+set "WORLDS=%ROOT%worlds"
+set "SCRIPTS=%ROOT%scripts"
 
 REM Detect x86 vs x64 from PE header of vwsystem.dll
 set ARCH=x86
 set CSCRIPT=C:\Windows\SysWOW64\cscript.exe
-for /f "usebackq delims=" %%a in (`powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes('%BIN%\vwsystem.dll');$o=[BitConverter]::ToInt32($b,60);if([BitConverter]::ToUInt16($b,$o+4)-eq 0x8664){'x64'}else{'x86'}" 2^>nul`) do set ARCH=%%a
+for /f "usebackq delims=" %%a in (`powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes($env:BIN+'\vwsystem.dll');$o=[BitConverter]::ToInt32($b,60);if([BitConverter]::ToUInt16($b,$o+4)-eq 0x8664){'x64'}else{'x86'}" 2^>nul`) do set ARCH=%%a
 if /i "%ARCH%"=="x64" set CSCRIPT=C:\Windows\System32\cscript.exe
 
 echo ============================================
@@ -44,6 +44,12 @@ if not exist "%WORLDS%\%WORLD%.vwc" (
             "%CSCRIPT%" /nologo "%SCRIPTS%\create_allworlds.vbs" %WORLD%
         )
     )
+    if not exist "%WORLDS%\%WORLD%.vwc" (
+        echo ERROR: Failed to create world %WORLD%
+        echo Make sure install.bat was run as Administrator.
+        pause
+        exit /b 1
+    )
 )
 
 echo Starting server...
@@ -51,6 +57,6 @@ start "VWorlds Server" "%BIN%\serverV2.exe"
 timeout /t 3 /nobreak >nul
 
 echo Launching WebView2 client (%CLIENT%)...
-"%BIN%\webclient-wv2.exe" --client %CLIENT% --server localhost --world %WORLD% --content "%ROOT%content"
+"%BIN%\webclient-wv2.exe" --client %CLIENT% --server localhost --world "%WORLD%" --content "%ROOT%content"
 
 taskkill /f /im serverV2.exe 2>nul

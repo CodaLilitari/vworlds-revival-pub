@@ -10,11 +10,11 @@ if %errorLevel% neq 0 (
     exit /b 1
 )
 
-set BIN=%~dp0bin
+set "BIN=%~dp0bin"
 set ARCH=x86
 set REGSVR=C:\Windows\SysWOW64\regsvr32.exe
 if exist "%BIN%\vwsystem.dll" (
-    for /f "usebackq delims=" %%a in (`powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes('%BIN%\vwsystem.dll');$o=[BitConverter]::ToInt32($b,60);if([BitConverter]::ToUInt16($b,$o+4)-eq 0x8664){'x64'}else{'x86'}" 2^>nul`) do set ARCH=%%a
+    for /f "usebackq delims=" %%a in (`powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes($env:BIN+'\vwsystem.dll');$o=[BitConverter]::ToInt32($b,60);if([BitConverter]::ToUInt16($b,$o+4)-eq 0x8664){'x64'}else{'x86'}" 2^>nul`) do set ARCH=%%a
 )
 if /i "%ARCH%"=="x64" set REGSVR=C:\Windows\System32\regsvr32.exe
 

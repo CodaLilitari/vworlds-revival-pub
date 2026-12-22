@@ -156,7 +156,7 @@ def build_portable_readme(variant: str, version: str) -> str:
     title = spec["title"]
     renderer_note = (
         "This package ships the clean-room SDL3-backed d3drm.dll facade.\n"
-        "Set VWORLDS_RENDER_MODE=modern for SDL3 GPU rendering, or leave it\n"
+        "Set VWORLDS_RENDER_MODE=modern for smooth textures, or leave it\n"
         "unset / set to 'classic' for the original D3DRM look.\n"
         if d3drm_kind == "sdl3"
         else "This package ships Microsoft's legacy 32-bit d3drm.dll runtime\n"
@@ -243,12 +243,18 @@ def stage_release(
         shutil.rmtree(out_dir)
     bin_dir = out_dir / "bin"
     worlds_dir = out_dir / "worlds"
+    avatars_dir = out_dir / "avatars"
     scripts_dir = out_dir / "scripts"
     bin_dir.mkdir(parents=True)
     worlds_dir.mkdir(parents=True)
+    avatars_dir.mkdir(parents=True)
     scripts_dir.mkdir(parents=True)
     (worlds_dir / "README.txt").write_text(
         "Created V-Worlds checkpoint (.vwc) files are stored here.\n",
+        encoding="utf-8",
+    )
+    (avatars_dir / "README.txt").write_text(
+        "The avatars of the people who use this computer are stored here.\n",
         encoding="utf-8",
     )
 
