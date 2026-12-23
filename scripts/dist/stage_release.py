@@ -88,6 +88,8 @@ THIRD_PARTY_CONTENT: Tuple[Tuple[str, str], ...] = (
     ("The names of emoji (in content/Client-WV2/shared/emoji-data.js)", "content/Client-WV2/shared/emoji-license.txt"),
 )
 NOTICES_NAME = "THIRD-PARTY-NOTICES.txt"
+# VWorlds.exe contains the Python that it was made with, and that is the one which runs this script.
+PYTHON_LICENSE = Path(sys.base_prefix) / "LICENSE.txt"
 
 VARIANT_SPECS: Dict[str, Dict[str, object]] = {
     "win32-classic": {
@@ -172,7 +174,9 @@ def build_portable_readme(variant: str, version: str) -> str:
         "  1. Extract the full archive to any folder (do not run from inside the zip).\n"
         f"  2. Right-click install.bat -> Run as administrator (registers {arch} COM\n"
         "     DLLs including d2d.dll and writes registry content/world paths).\n"
-        "  3. Launch a client:\n"
+        "  3. Open VWorlds.exe. It makes a sample world, starts a server, opens any of\n"
+        "     the clients, and builds meshes and avatars (docs\\tools-gui.md).\n"
+        "     Or launch a client on a sample world directly:\n"
         "       launch_webclient_wv2.bat [World] [basic|mud|authoring]\n"
         "           Modern Microsoft Edge WebView2 HTML5/ES6 client (recommended).\n"
         "       launch.bat [World]\n"
@@ -231,6 +235,7 @@ def stage_release(
     zip_path: Optional[Path] = None,
     version: str = "dev",
     skip_content: bool = False,
+    launcher: Optional[Path] = None,
 ) -> Dict[str, object]:
     if variant not in VARIANT_SPECS:
         raise ValueError(f"Unknown variant {variant!r}; expected one of {sorted(VARIANT_SPECS)}")
@@ -239,8 +244,8 @@ def stage_release(
     expected_machine = int(spec["pe_machine"])
     d3drm_kind = str(spec["d3drm_kind"])
 
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
+    if out_dir.exists() and any(out_dir.iterdir()):
+        raise FileExistsError(f"Choose an empty staging folder to preserve existing worlds: {out_dir}")
     bin_dir = out_dir / "bin"
     worlds_dir = out_dir / "worlds"
     avatars_dir = out_dir / "avatars"
@@ -357,6 +362,17 @@ def stage_release(
 
     # 5. Stage root launchers, scripts, and license/readme
     dist_scripts = repo_root / "scripts" / "dist"
+    # The desktop tools: as a program, and as the scripts it is made of, which are the agents' bridge as well.
+    if launcher:
+        if read_pe_machine(launcher) != expected_machine:
+            raise ValueError(f"Launcher architecture does not match {variant}")
+        shutil.copy2(launcher, out_dir / "VWorlds.exe")
+    shutil.copy2(repo_root / "VWorlds.pyw", out_dir / "VWorlds.pyw")
+    package = Path("tools/agent/vworlds_agent")
+    shutil.copytree(repo_root / package, out_dir / package, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    (out_dir / "docs").mkdir()
+    for name in ("tools-gui.md", "modern-network.md"):
+        shutil.copy2(repo_root / "docs" / name, out_dir / "docs" / name)
     for bat in REQUIRED_ROOT_BATS:
         src = dist_scripts / bat
         if not src.is_file():
@@ -382,7 +398,16 @@ def stage_release(
         if src_doc.is_file():
             shutil.copy2(src_doc, out_dir / doc_name)
 
-    (out_dir / NOTICES_NAME).write_text(collect_notices(repo_root, build_dir.parent, d3drm_kind), encoding="utf-8")
+    notices = collect_notices(repo_root, build_dir.parent, d3drm_kind)
+    if launcher:
+        title = "Python and the libraries that come with it, Tcl/Tk among them (in VWorlds.exe)"
+        text = PYTHON_LICENSE.read_text(encoding="utf-8-sig", errors="replace").strip()
+        notices += (f"\n{'=' * 78}\n{title}\n{'=' * 78}\n\n"
+                    "VWorlds.exe is made with PyInstaller (https://pyinstaller.org). Its bootloader is under the GNU\n"
+                    "General Public License, version 2 or later, with an exception that lets programs made with it be\n"
+                    "distributed under any license, and its run-time hooks are under the Apache License 2.0.\n\n"
+                    f"{text}\n")
+    (out_dir / NOTICES_NAME).write_text(notices, encoding="utf-8")
 
     (out_dir / "README-PORTABLE.txt").write_text(
         build_portable_readme(variant, version), encoding="utf-8"
@@ -433,6 +458,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Stage and verify a V-Worlds Revival portable zip.")
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--build-dir", type=Path, required=True)
+    parser.add_argument("--launcher", type=Path, help="Matching windowed VWorlds.exe built with PyInstaller")
     parser.add_argument("--variant", choices=sorted(VARIANT_SPECS), required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--zip", dest="zip_path", type=Path, default=None)
@@ -448,6 +474,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         zip_path=args.zip_path.resolve() if args.zip_path else None,
         version=args.version,
         skip_content=args.skip_content,
+        launcher=args.launcher,
     )
     print(
         f"Staged {summary['variant']}: {summary['binaries']} PE-verified binaries, "

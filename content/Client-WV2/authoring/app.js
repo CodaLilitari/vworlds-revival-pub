@@ -3,6 +3,7 @@ import { VWorldsBridgeClient, parseCsv } from '../shared/bridge.js';
 const bridge = new VWorldsBridgeClient();
 const els = {
   status: document.getElementById('status-pill'),
+  inServer: document.getElementById('in-server'),
   inWorld: document.getElementById('in-world'),
   inUser: document.getElementById('in-user'),
   btnConnect: document.getElementById('btn-connect'),
@@ -123,7 +124,7 @@ els.propEditForm.addEventListener('submit', async (e) => {
 els.btnConnect.addEventListener('click', async () => {
   try {
     const snap = await bridge.call('connect', {
-      server: 'localhost',
+      server: els.inServer.value.trim() || 'localhost',
       world: els.inWorld.value.trim() || 'Gallery',
       user: els.inUser.value.trim() || 'Author',
     });
@@ -190,6 +191,7 @@ els.consoleForm.addEventListener('submit', async (e) => {
 
 logConsole('V-Worlds Authoring Explorer ready (QuickJS-ng console + fetch CSV kit loader).', 'system');
 bridge.call('getConfig').then((cfg) => {
+  if (cfg.server) els.inServer.value = cfg.server;
   if (cfg.world) els.inWorld.value = cfg.world;
   if (cfg.user) els.inUser.value = cfg.user;
 }).catch(() => {});

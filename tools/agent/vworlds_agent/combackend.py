@@ -55,6 +55,9 @@ class ComBackend:
 
     def connect(self, world=None, user="agent", password="", server=None,
                 local_file=None, bootstrap=False, avatar=None):
+        if self.client is not None:
+            self.disconnect()
+        self._events.clear()
         try:
             self.client = com_dispatch.dispatch("VWSYSTEM.Client.1")
         except Exception as error:
@@ -89,8 +92,10 @@ class ComBackend:
             else:
                 self.avatar = None
         except AgentError:
+            self.disconnect()
             raise
         except Exception as error:
+            self.disconnect()
             raise AgentError(f"connect/login failed: {error}") from error
         try:
             self.world.Synchronize()
@@ -243,7 +248,8 @@ class ComBackend:
         return []
 
     def find(self, name):
-        """What has this name: in the room, with the avatar, a room of the world, or somebody anywhere in it."""
+        """What has this name: in the room, with the avatar, a room of the world, or somebody anywhere in it.
+        Without an avatar, when a world is only being worked on, anything in any room."""
         if name in self._created:
             return self._created[name]
         if self.avatar is not None:
@@ -254,6 +260,10 @@ class ComBackend:
         for room in _safe(lambda: _items(self.world.Global.Rooms)) or []:
             if (_name(room) or "").casefold() == str(name).casefold():
                 return room
+            if self.avatar is None:
+                thing = _safe(lambda: room.FindWithin(name, True))
+                if thing is not None:
+                    return thing
         return _safe(lambda: self.world.Global.Avatars.Property(name))
 
     def _stable_id(self, thing):

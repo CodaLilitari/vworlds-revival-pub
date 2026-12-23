@@ -163,10 +163,11 @@ def connect(port, name):
         check_dll("vwmm.dll")
         require(info.get("room") == "Lobby", f"{name} did not enter the saved Lobby")
         require(info["user"] == session.backend.user().Name == name, f"Login failed for {name}")
-        require(session.backend._listener is not None, "No OnTell subscription")
+        require(session.backend._site is not None, "No OnTell subscription")
         yield session
     finally:
         session.close()
+    require(session.backend._site is None, "Native listener remained attached after disconnect")
 
 
 def visit(session, door, destination):
@@ -175,10 +176,14 @@ def visit(session, door, destination):
              f"Did not arrive in {destination} through {door}")
 
 
+def sees(session, name):
+    return any(p["name"] == name and p["connected"] for p in session.look()["people"])
+
+
 def clients(phase, port):
     with connect(port, "Alice") as first, connect(port, "Bob") as second:
         alice = first.backend.user()
-        wait_for(lambda: first.backend.find("Bob") is not None, "Bob is missing")
+        wait_for(lambda: sees(first, "Bob"), "Bob is missing")
         if phase == 1:
             first.set_property(None, "Description", "Saved in the first session")
         require(first.get_property(None, "Description")["value"] == "Saved in the first session",
@@ -187,15 +192,15 @@ def clients(phase, port):
         online = [p["name"] for p in lobby["people"] if p["connected"]]
         require(online == ["Bob"], f"Unexpected live members: {online}")
         require([p["name"] for p in lobby["portals"]] == ["ToGallery"], "Missing portal")
-        messages = {("Alice", f"Hello {phase}"), ("Bob", f"Reply {phase}")}
-        first.say(f"Hello {phase}")
-        second.say(f"Reply {phase}")
+        hello, reply = messages = ("Alice", f"Hello {phase}"), ("Bob", f"Reply {phase}")
+        first.say(hello[1])
+        second.say(reply[1])
 
-        def heard(session):
-            events = session.backend._sink_events
-            return messages.issubset((e.get("who"), e.get("text")) for e in events)
+        # The backend hears others. What an agent says itself, its session writes down.
+        def heard(session, message):
+            return message in [(e.get("who"), e.get("text")) for e in session.backend._events]
 
-        wait_for(lambda: heard(first) and heard(second),
+        wait_for(lambda: heard(first, reply) and heard(second, hello),
                  "Missing OnTell sender or message on one or both clients")
         for session in (first, second):
             speech = [(e["who"], e["text"]) for e in session.look()["events"] if e["kind"] == "said"]
@@ -204,14 +209,14 @@ def clients(phase, port):
 
         def whispered(session):
             return any(event["kind"] == "whisper" and "Only Bob" in event["text"]
-                       for event in session.backend._sink_events)
+                       for event in session.backend._events)
 
         with connect(port, "Observer") as observer:
             first.whisper("Bob", "Only Bob")
             wait_for(lambda: whispered(second), "Bob missed Alice's whisper")
             first.say("Back to public")
             wait_for(lambda: any(event.get("text") == "Back to public"
-                                 for event in observer.backend._sink_events),
+                                 for event in observer.backend._events),
                      "Observer missed public speech")
             require(not whispered(observer), "Whisper appeared on the observer")
             print(f"Round {phase}  Bob received the whisper, observer saw only public speech")
@@ -230,11 +235,10 @@ def clients(phase, port):
         visit(first, "ToGallery", "Gallery")
         marker = first.backend.find("Marker")
         require(marker.Description == "Saved by the author", "Marker data lost")
-        wait_for(lambda: second.backend.find("Alice") is None, "Alice is still in Bob's room")
+        wait_for(lambda: not sees(second, "Alice"), "Alice is still in Bob's room")
         visit(first, "ToLobby", "Lobby")
-        wait_for(lambda: second.backend.find("Alice") is not None, "Bob did not see Alice return")
+        wait_for(lambda: sees(second, "Alice"), "Bob did not see Alice return")
         print(f"Round {phase}  Bob saw Alice walk, leave for Gallery and return. Marker persisted.")
-    require(not TellListener._live, "Native listener remained attached after disconnect")
 
 
 if __name__ == "__main__":
@@ -242,7 +246,6 @@ if __name__ == "__main__":
     private_handles = isolate()
     sys.path.insert(0, agent_dir)
     from vworlds_agent import com_dispatch as com
-    from vworlds_agent.client_site import TellListener
     from vworlds_agent.combackend import ComBackend
     from vworlds_agent.session import Session
 

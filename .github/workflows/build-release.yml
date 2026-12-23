@@ -61,11 +61,17 @@ jobs:
       - name: Build Release (${{ matrix.variant }})
         run: cmake --build build --config Release -- /m
 
+      - name: Make VWorlds Tools
+        uses: ./.github/actions/launcher
+        with:
+          arch: ${{ matrix.arch_tag }}
+
       - name: Stage and verify portable zip
         shell: pwsh
         run: |
           $zipPath = "release_out/VWorlds-Revival-${{ github.ref_name }}-${{ matrix.variant }}.zip"
           python scripts/dist/stage_release.py `
+            --launcher dist/gui/VWorlds.exe `
             --build-dir build/Release `
             --variant "${{ matrix.variant }}" `
             --out-dir dist/stage `

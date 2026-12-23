@@ -1,6 +1,8 @@
 # VWorlds Revival
 
 > **CodaLilitari fork.** This fork of [cmoski/vworlds-revival-pub](https://github.com/cmoski/vworlds-revival-pub) adds modernization, fixes and quality-of-life work; see [FORK.md](FORK.md). Upstream merging is welcome. The license is unchanged: the Microsoft Research Source License.
+>
+> [OpenVWorlds](https://github.com/CodaLilitari/OpenVWorlds), a repository of its own, puts a server in Rust and a small Windows program around this engine: worlds that run without being installed.
 
 **Microsoft Virtual Worlds v1.5 (February 2000)** — modernized to build and run on Windows 11 (both classic 32-bit Win32 and native 64-bit x64) with Visual Studio 2022, an optional clean-room SDL3 `d3drm.dll` (with the original look, or smoother), Microsoft Edge WebView2 HTML5/ES6 clients, and embedded QuickJS-ng scripting.
 
@@ -21,9 +23,10 @@ The easiest way to try VWorlds is to download a pre-built release. No Visual Stu
 1. Download a release from this fork's [Releases](https://github.com/CodaLilitari/vworlds-revival-pub/releases) (a setup program, which does the next two steps by itself, or a zip; `x64-sdl3` suits most computers), or cmoski's original from upstream's [Releases](https://github.com/cmoski/vworlds-revival-pub/releases)
 2. Extract the zip anywhere
 3. Run `install.bat` as Administrator — this registers the COM DLLs (auto-detecting 32-bit vs. 64-bit PE architecture, including `d2d.dll`), sets up registry paths, and checks the VC++ runtime
-4. Run `launch_webclient_wv2.bat` (modern Edge WebView2 client), `launch.bat` (`renderhost.exe`), or `launch_webclient.bat` (classic 1999 IE client) to enter the Gallery world
-5. Run `launch.bat DesktopWorld` for the full lobby with music garden
-6. Run `launch_multiuser.bat` to test two clients seeing each other
+4. Open `VWorlds.exe` (**VWorlds Tools** in the Start menu): it makes a sample world, starts a server and opens any of the clients. It also builds meshes and avatars; see [docs/tools-gui.md](docs/tools-gui.md)
+5. Or run `launch_webclient_wv2.bat` (modern Edge WebView2 client), `launch.bat` (`renderhost.exe`), or `launch_webclient.bat` (classic 1999 IE client) to enter the Gallery world
+6. Run `launch.bat DesktopWorld` for the full lobby with music garden
+7. Run `launch_multiuser.bat` to test two clients seeing each other
 
 No need to install Visual Studio, configure CMake, or register anything manually. The installer handles everything.
 
@@ -36,6 +39,8 @@ No need to install Visual Studio, configure CMake, or register anything manually
 - **Modern Edge WebView2 clients & Classic IE clients** — all three interfaces (**Basic**, **Authoring**, **MUD**) run both in the original 1999 IE host (`webclient.exe` / `content/Client/`) and in the modern Edge WebView2 HTML5/ES6 host (`webclient-wv2.exe` / `content/Client-WV2/`)
 - **VBScript & embedded QuickJS-ng scripting** — live Command Window (`World.Global.DefaultRoom.Fog = True`), in-world `IActiveScript` VBScript, plus an embedded QuickJS-ng (`vwscript_js/`) runtime with a recursive-descent VBScript→JS transpiler (passing 35/35 in-world `.vbs`/`.scr` modules) and Python WSH utility replacements (`scripts/py/`)
 - **Object Explorer** — tree view + live property editing of all world objects
+- **Desktop tools** — `VWorlds.exe`, or `python VWorlds.pyw` from source: start a server and clients, make objects from eleven shapes and nine textures, and avatars with 27 frames; see [docs/tools-gui.md](docs/tools-gui.md)
+- **Networking** — the original protocol over TCP. `VWORLDS_NET_MODE=modern`, or **Modern TCP** in the desktop tools, adds IPv6, name lookup and keep-alives of today, and a server that only this computer can reach; see [docs/modern-network.md](docs/modern-network.md). Nothing is encrypted
 - **World persistence** — Ctrl+S saves to `.vwc` checkpoint files, worlds reload on restart
 - **Sound** — DirectSound playback, ambient room audio, 3D positional sound
 - **Studio editing tools** — translate, rotate, scale objects, boundary editing

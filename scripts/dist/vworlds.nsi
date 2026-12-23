@@ -4,6 +4,7 @@
 ; architecture-matched regsvr32.exe and writes Software\Microsoft\V-Worlds\Paths.
 
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
 !include "x64.nsh"
 
 !ifndef VERSION
@@ -44,6 +45,11 @@ SetCompressor zlib
 
 Var NotRegistered
 Var SafeDir
+
+; What the uninstaller takes away: every file as it was installed. The list is made here and compiled into it, so it
+; needs no Python and trusts no list in the installed folder. This needs Python 3 for Windows.
+!tempfile REMOVE_LIST
+!system 'python -B build_uninstall.py "${REMOVE_LIST}" "${STAGE_DIR}"' = 0
 
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_WELCOME
@@ -210,6 +216,7 @@ Section "VWorlds Revival (${VARIANT})" SecMain
   RMDir /r "$SMPROGRAMS\VWorlds Revival (${VARIANT})"
   SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\VWorlds Revival (${VARIANT})"
+  CreateShortcut "$SMPROGRAMS\VWorlds Revival (${VARIANT})\VWorlds Tools.lnk" "$INSTDIR\VWorlds.exe"
   CreateShortcut "$SMPROGRAMS\VWorlds Revival (${VARIANT})\VWorlds WebView2 Client (Gallery).lnk" "$INSTDIR\launch_webclient_wv2.bat" "Gallery basic" "$INSTDIR\bin\webclient-wv2.exe" 0
   CreateShortcut "$SMPROGRAMS\VWorlds Revival (${VARIANT})\VWorlds RenderHost (Gallery).lnk" "$INSTDIR\launch.bat" "Gallery" "$INSTDIR\bin\renderhost.exe" 0
   CreateShortcut "$SMPROGRAMS\VWorlds Revival (${VARIANT})\VWorlds Classic IE Client (Gallery).lnk" "$INSTDIR\launch_webclient.bat" "Gallery" "$INSTDIR\bin\webclient.exe" 0
@@ -220,6 +227,37 @@ Section "VWorlds Revival (${VARIANT})" SecMain
     SetErrorLevel 2
   ${EndIf}
 SectionEnd
+
+; Takes a file away if it is still as it was installed: $0 is its path, $1 its MsiGetFileHash. Never by way of a link
+; to another folder.
+Function un.RemoveUnchanged
+  StrCpy $2 $0
+  ${Do}
+    System::Call "kernel32::GetFileAttributesW(w r2) i.r3"
+    IntOp $3 $3 & 0x400                         ; FILE_ATTRIBUTE_REPARSE_POINT; there too if nothing is there
+    ${If} $3 <> 0
+    ${OrIf} $2 == ""
+      Return
+    ${EndIf}
+    ${If} $2 == $INSTDIR
+      ${Break}
+    ${EndIf}
+    ${GetParent} "$2" $2
+  ${Loop}
+  System::Call "*(i 20, i, i, i, i) p.r2"
+  System::Call "msi::MsiGetFileHashW(w r0, i 0, p r2) i.r3"
+  ${If} $3 == 0
+    System::Call "*$2(i, i.r3, i.r4, i.r5, i.r6)"
+    IntFmt $3 "%08X" $3
+    IntFmt $4 "%08X" $4
+    IntFmt $5 "%08X" $5
+    IntFmt $6 "%08X" $6
+    ${If} "$3$4$5$6" == $1
+      Delete "$0"
+    ${EndIf}
+  ${EndIf}
+  System::Free $2
+FunctionEnd
 
 Section "Uninstall"
   DetailPrint "Unregistering COM DLLs (${ARCH})..."
@@ -240,27 +278,13 @@ Section "Uninstall"
   !insertmacro DeletePaths HKCU
   !insertmacro DeletePaths HKLM
 
-  ; Remove installed tree (preserving people's worlds and avatars)
-  ; Only if the folder is really ours: others use names such as bin and scripts too.
-  IfFileExists "$INSTDIR\content\Client-WV2\shared\bridge.js" 0 +4
-  RMDir /r "$INSTDIR\bin"
-  RMDir /r "$INSTDIR\content"
-  RMDir /r "$INSTDIR\scripts"
-  Delete "$INSTDIR\install.bat"
-  Delete "$INSTDIR\uninstall.bat"
-  Delete "$INSTDIR\launch.bat"
-  Delete "$INSTDIR\launch_multiuser.bat"
-  Delete "$INSTDIR\launch_webclient.bat"
-  Delete "$INSTDIR\launch_webclient_wv2.bat"
-  Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
-  Delete "$INSTDIR\license.txt"
-  Delete "$INSTDIR\readme.txt"
-  Delete "$INSTDIR\FORK.md"
-  Delete "$INSTDIR\README-PORTABLE.txt"
+  ; People's worlds and avatars stay, and so does whatever they have added or changed.
+  SetOutPath "$TEMP"
+  RMDir /r "$INSTDIR\tools\agent\vworlds_agent\__pycache__"     ; Python's, from running the scripts
+  RMDir /r "$INSTDIR\scripts\py\__pycache__"
+  !include /CHARSET=UTF8 "${REMOVE_LIST}"
   Delete "$INSTDIR\Uninstall.exe"
-  Delete "$INSTDIR\worlds\README.txt"
-  Delete "$INSTDIR\avatars\README.txt"
-  RMDir "$INSTDIR\worlds"
-  RMDir "$INSTDIR\avatars"
   RMDir "$INSTDIR"
 SectionEnd
+
+!delfile "${REMOVE_LIST}"

@@ -30,6 +30,31 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const CLIENT_WV2 = path.join(REPO_ROOT, 'content', 'Client-WV2');
 
+test('Authoring uses the chosen server, world and name, including edits', async (t) => {
+  const controls = new Map();
+  function control() {
+    return { value: '', addEventListener(event, fn) { this[event] = fn; }, appendChild() {} };
+  }
+  const html = fs.readFileSync(path.join(CLIENT_WV2, 'authoring', 'index.html'), 'utf8');
+  for (const [, id] of html.matchAll(/id="([^"]+)"/g)) controls.set(id, control());
+  globalThis.document = { getElementById: id => controls.get(id), createElement: control };
+  t.after(() => { delete globalThis.document; });
+  const config = { server: '[::1]', world: 'Home', user: 'Sam' };
+  const calls = [];
+  t.mock.method(VWorldsBridgeClient.prototype, 'call', async (method, params) => {
+    if (method === 'getConfig') return config;
+    if (method === 'connect') {
+      calls.push(params);
+      throw new Error('No live server in the test');
+    }
+  });
+  await import('../../content/Client-WV2/authoring/app.js');
+  await controls.get('btn-connect').click();
+  controls.get('in-server').value = '  example.test  ';
+  await controls.get('btn-connect').click();
+  assert.deepEqual(calls, [config, { ...config, server: 'example.test' }]);
+});
+
 test('HTML5 clients are modern and free of legacy IE/ActiveX/VBScript quirks', () => {
   const pages = [
     path.join(CLIENT_WV2, 'mud', 'index.html'),

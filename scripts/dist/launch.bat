@@ -23,11 +23,6 @@ echo   VWorlds Revival: %WORLD% (%ARCH%)
 echo ============================================
 echo.
 
-REM Kill any existing instances
-taskkill /f /im renderhost.exe 2>nul
-taskkill /f /im serverV2.exe 2>nul
-timeout /t 1 /nobreak >nul
-
 REM Create world if .vwc doesn't exist
 if not exist "%WORLDS%\%WORLD%.vwc" (
     echo Creating %WORLD%...
@@ -51,9 +46,13 @@ if not exist "%WORLDS%\%WORLD%.vwc" (
     )
 )
 
-echo Starting server...
-start "VWorlds Server" "%BIN%\serverV2.exe"
-timeout /t 3 /nobreak >nul
+REM A server that is running already goes on, with whoever is in it.
+tasklist /FI "IMAGENAME eq serverV2.exe" /NH 2>nul | find /I "serverV2.exe" >nul
+if errorlevel 1 (
+    echo Starting server...
+    start "VWorlds Server" "%BIN%\serverV2.exe"
+    timeout /t 3 /nobreak >nul
+)
 
 echo Launching renderer...
 echo.
@@ -65,4 +64,4 @@ echo     Command Window - Type VBScript or JavaScript commands
 echo.
 "%BIN%\renderhost.exe" --autoconnect --server localhost --world %WORLD% --user Explorer --avatar alice.spr --cmdwin
 
-taskkill /f /im serverV2.exe 2>nul
+echo The server goes on running. Close its window when everybody has left.

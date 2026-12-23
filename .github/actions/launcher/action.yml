@@ -1,0 +1,28 @@
+name: VWorlds Tools
+description: >
+  Make dist/gui/VWorlds.exe, the window with the desktop tools, which needs no Python. Used by CI on every push and
+  by the release workflow. It leaves this job with the Python that the program contains.
+
+inputs:
+  arch:
+    description: x64 or x86, like the programs beside it
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
+        architecture: ${{ inputs.arch }}
+
+    - shell: pwsh
+      run: |
+        python -m pip install --quiet --disable-pip-version-check pyinstaller==6.22.3
+        python -m PyInstaller --log-level WARN --onefile --windowed --paths tools/agent `
+          --distpath dist/gui --workpath dist/freeze --specpath dist VWorlds.pyw
+        if ($LASTEXITCODE) { throw "Could not make VWorlds.exe" }
+        # Its windows, opened once and closed again.
+        $tools = Start-Process dist/gui/VWorlds.exe --smoke-test -PassThru
+        if (-not $tools.WaitForExit(90000)) { $tools.Kill($true); throw "VWorlds.exe doesn't end" }
+        if ($tools.ExitCode) { throw "VWorlds.exe ended with $($tools.ExitCode)" }

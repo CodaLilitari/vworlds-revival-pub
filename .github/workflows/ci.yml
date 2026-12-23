@@ -102,6 +102,11 @@ jobs:
           & .\build\vwscript_js\Release\vwscript_js_tests.exe content
           if ($LASTEXITCODE -ne 0) { throw "vwscript_js_tests failed with exit code $LASTEXITCODE" }
 
+      # Nothing here needs them, but OpenVWorlds builds them from this source.
+      - name: Build the server and the viewer that need no installation
+        if: matrix.arch == 'x64' && matrix.config == 'Release'
+        run: cmake --build build --config Release --target openvworlds_server openvworlds_view -- /m
+
       - name: Exercise TCP and COM connections on loopback
         if: matrix.config == 'Release'
         shell: pwsh
@@ -130,6 +135,12 @@ jobs:
           python tools/fuzz/test_wdbtest_hostile.py .\build\Release\wdbtest.exe
           if ($LASTEXITCODE -ne 0) { throw "x64 wdbtest hostile corpus failed" }
 
+      - name: Make VWorlds Tools
+        if: matrix.config == 'Release'
+        uses: ./.github/actions/launcher
+        with:
+          arch: ${{ matrix.arch == 'x64' && 'x64' || 'x86' }}
+
       - name: Stage and verify portable zip and NSIS installer
         if: matrix.config == 'Release'
         shell: pwsh
@@ -138,6 +149,7 @@ jobs:
           $archTag = if ("${{ matrix.arch }}" -eq "x64") { "x64" } else { "x86" }
           $zipPath = "dist/VWorlds-$variant.zip"
           python scripts/dist/stage_release.py `
+            --launcher dist/gui/VWorlds.exe `
             --build-dir build/Release `
             --variant $variant `
             --out-dir dist/stage `
@@ -156,6 +168,13 @@ jobs:
           $outAbs = Join-Path (Resolve-Path "dist").Path "VWorlds-Setup-$variant.exe"
           & $makensis "/DVERSION=ci" "/DVARIANT=$variant" "/DARCH=$archTag" "/DSTAGE_DIR=$stageAbs" "/DOUT_FILE=$outAbs" "scripts\dist\vworlds.nsi"
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path $outAbs)) { throw "NSIS installer build failed for $variant" }
+
+      - name: Try it without an installation
+        if: matrix.config == 'Release'
+        uses: ./.github/actions/runtime-checks
+        with:
+          arch: ${{ matrix.arch == 'x64' && 'x64' || 'x86' }}
+          bin: dist\stage\bin
 
       - name: Upload binaries & portable package
         if: matrix.config == 'Release'
@@ -186,6 +205,17 @@ jobs:
 
       - name: Run d3drm_sdl3_tests (including 688 content .x files)
         run: .\build-d3drm\Release\d3drm_sdl3_tests.exe content
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Load every shape that VWorlds Tools exports
+        shell: pwsh
+        run: |
+          python d3drm_sdl3/tests/export_meshes.py meshes
+          if ($LASTEXITCODE) { throw "Could not export the meshes" }
+          & .\build-d3drm\Release\d3drm_sdl3_tests.exe --mesh (Get-ChildItem meshes\*.x).FullName
 
       - name: Run d3drm_probe against new d3drm.dll
         working-directory: build-d3drm/Release
@@ -253,16 +283,28 @@ jobs:
         working-directory: build-sdl3/Release
         run: ..\d3drm_sdl3\Release\d3drm_sdl3_probe.exe
 
+      - name: Make VWorlds Tools
+        uses: ./.github/actions/launcher
+        with:
+          arch: x86
+
       - name: Stage and verify Win32+SDL3 portable zip
         shell: pwsh
         run: |
           python scripts/dist/stage_release.py `
+            --launcher dist/gui/VWorlds.exe `
             --build-dir build-sdl3/Release `
             --variant win32-sdl3 `
             --out-dir dist/stage `
             --zip dist/VWorlds-win32-sdl3.zip `
             --version "ci-${{ github.sha }}"
           if ($LASTEXITCODE -ne 0) { throw "stage_release.py failed for win32-sdl3" }
+
+      - name: Try it without an installation
+        uses: ./.github/actions/runtime-checks
+        with:
+          arch: x86
+          bin: dist\stage\bin
 
       - name: Upload VWorlds SDL3 binaries & portable package
         uses: actions/upload-artifact@v7
@@ -341,6 +383,27 @@ jobs:
           for ($i = 0; $i -lt 300 -and -not (Test-Path C:\live\done.txt); $i++) { Start-Sleep 2 }
           Get-Content C:\live\log.txt -Encoding utf8
           if (-not (Select-String -Quiet "^All of it works" C:\live\log.txt)) { exit 1 }
+
+      - name: Remove it again, but nothing that people made
+        if: ${{ !matrix.zip }}
+        shell: pwsh
+        run: |
+          $made = @(Get-ChildItem $env:FOLDER\worlds, $env:FOLDER\avatars -Recurse -File | Where-Object Name -ne README.txt)
+          if (-not $made) { throw "The test left no world" }
+          $made += New-Item "$env:FOLDER\content\Avatar Graphics\mine.spr" -Value "mine"
+          Add-Content $env:FOLDER\launch.bat "rem changed"
+          $made += Get-Item $env:FOLDER\launch.bat
+          # From elsewhere and with _?=, so that it doesn't go on after it has said that it is done.
+          Copy-Item $env:FOLDER\Uninstall.exe $env:RUNNER_TEMP\remove.exe
+          $remove = Start-Process $env:RUNNER_TEMP\remove.exe "/S _?=$env:FOLDER" -Wait -PassThru
+          if ($remove.ExitCode) { throw "the uninstaller ended with $($remove.ExitCode)" }
+          $left = @(Get-ChildItem $env:FOLDER -Recurse -File)
+          Write-Host "Left:"; $left.FullName | Out-Host
+          $wrong = Compare-Object $made.FullName $left.FullName
+          if ($wrong) { $wrong | Out-Host; throw "That isn't what should be left" }
+          $classes = "HKLM:\SOFTWARE\Classes\VWSYSTEM.Client.1"
+          $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\VWorlds Revival (${{ matrix.variant }})"
+          foreach ($gone in $classes, $menu) { if (Test-Path -LiteralPath $gone) { throw "$gone is still there" } }
 
       - name: Upload the pictures
         if: always()

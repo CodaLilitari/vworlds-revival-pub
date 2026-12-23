@@ -731,6 +731,11 @@ def generate_bmp_texture(
     seed: int = 101,
 ) -> str:
     """Generate a procedural 24-bit BMP texture tailored for V-Worlds .x models."""
+    return write_bmp24(out_path, width, height, texture_pixels(pattern, width, height, seed))
+
+
+def texture_pixels(pattern: str, width: int, height: int, seed: int = 101) -> List[RGB]:
+    """Compute identical RGB pixels for a preview or a BMP without writing a file."""
     pat = str(pattern).lower()
     if pat not in BMP_PATTERNS:
         raise ValueError(f"Unknown BMP pattern {pattern!r}; valid: {', '.join(BMP_PATTERNS)}")
@@ -815,4 +820,4 @@ def generate_bmp_texture(
                 n = _hash2(x // 2, y // 2, seed) * 0.16
                 c = (24, 32, 46) if seam else _mix((46, 62, 84), (82, 106, 134), 0.35 + n)
             pixels.append(c)
-    return write_bmp24(out_path, width, height, pixels)
+    return pixels
