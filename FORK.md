@@ -107,7 +107,7 @@ All six checks in `docs/runtime-retest-2026-12.md` plus native 64-bit (`x64-sdl3
 
 ### Live worlds in the CI (since 21 December 2026 — Red)
 
-`tools/live/test_live.py` uses each of the three downloads on GitHub's Windows Server 2022 or 2025 (the base of Windows 11), without an administrator's rights: installed by the setup program (`x64-sdl3`, `win32-classic`) or by `install.bat` (`win32-sdl3`), then `serverV2.exe`, both chat pages of `webclient-wv2.exe`, two agents over MCP, then `renderhost.exe` with its Object Explorer and the classic Internet Explorer client, typed into with a keyboard's events. It checks what each one sees of the others, lets a crowd of agents come and go in front of the 3D client, looks for things and names in the 3D views of the older clients, greets the server 300 times, lets the world empty 40 times, closes every program by its window, and keeps pictures of the windows. Then the uninstaller has to leave the test's world and a changed file, and nothing else. [docs/languages.md](docs/languages.md) says how to run it at home.
+`tools/live/test_live.py` uses each of the three downloads on GitHub's Windows Server 2022 or 2025 (the base of Windows 11), without an administrator's rights: installed by the setup program (`x64-sdl3`, `win32-classic`) or by `install.bat` (`win32-sdl3`), then `serverV2.exe`, both chat pages of `webclient-wv2.exe`, two agents over MCP, then `renderhost.exe` with its Object Explorer and the classic Internet Explorer client, typed into with a keyboard's events. It checks what each one sees of the others, lets a crowd of agents come and go in front of the 3D client, looks for things and names in the 3D views of the older clients, greets the server 300 times, lets the world empty 40 times, does what the buttons of VWorlds Tools do (a sample world, a server for this computer only over Modern TCP, two clients), closes every program by its window, and keeps pictures of the windows. Then the uninstaller has to leave the test's world and a changed file, and nothing else. [docs/languages.md](docs/languages.md) says how to run it at home.
 
 On 22 December 2026, the six sample worlds were also photographed with Microsoft's `d3drm.dll` and with ours, with somebody standing in them: the pictures match, but for the texture of the ground far away and for thin bars in Office's windows, which only ours shows. Two of the worlds, Home and Office, ask for 13 models that Microsoft's release doesn't have, such as `tree.x` and `sofacol.x`.
 
@@ -115,7 +115,7 @@ On the same day, the six files of v0.10.0 were fetched from its release page and
 
 Since 23 December, each build is also tried with nothing registered: Coda's `tools/runtimecheck` makes a new world, and two people talk, whisper, walk and come back a second time. `tools/rendertest` opens and closes the 3D view, `tools/nettest` the connections, and the shapes that VWorlds Tools exports are loaded and drawn.
 
-None of this listens to sounds, uses the Authoring client or presses the buttons of VWorlds Tools on a real installation, and no person has tried the changes since v0.9.1 by hand.
+None of this listens to sounds or uses the Authoring client, and no person has tried the changes since v0.9.1 by hand.
 
 ## Planned work
 

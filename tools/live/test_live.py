@@ -7,11 +7,12 @@ Vespera with the Basic client, and the agents Лия and Red through the MCP ser
 alphabets and in emoji, whisper, carry things, go through a portal and log off, and everything that one of them does
 has to reach the others as it was. Then a crowd of agents comes and goes in front of Vespera. After that, somebody types
 into the two older clients, renderhost and Internet Explorer's, where she makes an avatar first and comes back with it
-later. At last 300 newcomers greet the server, and Лия is alone in the world again and again. Every program has to end
-properly when its window is closed.
+later. Then 300 newcomers greet the server, and Лия is alone in the world again and again. At last, VWorlds Tools makes a
+sample world, starts a server for this computer only, and opens two clients. Every program has to end properly when its
+window is closed.
 
 It needs an installed release, Python of the same bitness, and `pip install playwright pillow`. Nothing leaves this
-computer. The two worlds and the avatars that it makes are removed at the end.
+computer. The worlds and the avatars that it makes are removed at the end.
 It uses the mouse and the keyboard, so leave them alone while it runs.
 """
 import argparse
@@ -528,6 +529,55 @@ def older_clients(bin_dir, out):
     lia.close()
 
 
+def desktop_tools(root, out):
+    """What the buttons of VWorlds Tools do, on this installation."""
+    sys.path.insert(0, str(REPO / "tools" / "agent"))
+    from vworlds_agent import desktop as tools
+    network, here = "Modern TCP", "This PC (IPv4)"
+    renderer = "Classic" if (root / "bin" / "d3drm.dll").stat().st_size < 1_000_000 else "Modern (SDL3)"
+    worlds = tools.registered_worlds(root)
+    files = lambda world: [worlds / f"{world}.vwc", worlds / f"{world}.bak.vwc"]
+    world = next(w for w in tools.WORLDS if not any(file.exists() for file in files(w)))
+    lia, started = Agent("Лия"), []
+
+    def start(client, user):
+        command = tools.client_command(root, client, "127.0.0.1", world, user, "alice.spr", network)
+        started.append(tools.launch(command, network, renderer, here))
+        return started[-1]
+
+    try:
+        made = tools.create_sample(root, worlds, world)
+        check(f"VWorlds Tools makes the sample world {world}", made.stat().st_size > 10_000, made.stat().st_size)
+        server = tools.launch([str(root / "bin" / "serverV2.exe")], network, renderer, here)
+        started.append(server)
+        check("its server listens", until(lambda: listening(2525), 30))
+        address = socket.gethostbyname(socket.gethostname())
+        with socket.socket() as other:
+            other.settimeout(2)
+            open_to_all = other.connect_ex((address, 2525)) == 0
+        check(f"only this computer can reach it, not {address}", address.startswith("127.") or not open_to_all)
+        lia.call("vworlds_connect", world=world, user="Лия")
+        edge = start("Edge • MUD", "Мила")
+        lia.hears(kind="appeared", who="Мила", seconds=60)
+        host = start(tools.RENDERHOST, "Ольга")
+        lia.hears(kind="appeared", who="Ольга", seconds=60)
+        history = next(w for w in window(host, "VWorlds Render Host").children() if w.kind == "Edit")
+        lia.call("vworlds_say", text="Добро пожаловать 🖤")
+        check("renderhost hears it", until(lambda: "Добро пожаловать 🖤" in history.text), history.text)
+        screenshot(out / "tools.png")
+        closes(host, "VWorlds Render Host", "renderhost")
+        closes(edge, "Microsoft Virtual Worlds", "the modern MUD client")
+        lia.call("vworlds_leave")
+        closes(server, "Microsoft Virtual Worlds Server", "the server for this computer")
+    finally:
+        lia.close()
+        for process in reversed(started):
+            process.kill()
+        time.sleep(2)
+        for file in files(world):
+            file.unlink(missing_ok=True)
+
+
 def edges(left, top, right, bottom):
     """How often a row of this part of the screen goes from dark to light or back, at most. The test's rooms are black,
     and its things are white cubes, so a row with more than a few of these has somebody's name in it."""
@@ -596,6 +646,7 @@ def main():
         newcomers()
         alone()
         closes(started.pop(), "Microsoft Virtual Worlds Server", "the server")
+        desktop_tools(args.root.resolve(), args.out)
     except Exception:
         import traceback
         traceback.print_exc(file=sys.stdout)
