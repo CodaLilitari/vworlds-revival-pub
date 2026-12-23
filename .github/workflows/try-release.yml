@@ -1,0 +1,57 @@
+name: Try a release
+
+# Fetches what people download from a release's page and uses it on fresh machines, as CI does with its own builds.
+# Start it by hand once the release has its files: gh workflow run try-release.yml -f tag=v0.11.0
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release, such as v0.11.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  checksums:
+    name: Checksums
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.tag }}" --repo "$GITHUB_REPOSITORY" --dir files
+          cd files && ls -l
+          sha256sum --check --strict SHA256SUMS.txt
+          test "$(ls | wc -l)" -eq "$(($(wc -l < SHA256SUMS.txt) + 1))"      # and every file is listed
+
+  live:
+    name: ${{ matrix.variant }}, ${{ matrix.form }}, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        variant: [x64-sdl3, win32-sdl3, win32-classic]
+        form: [setup, zip]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Fetch
+        id: fetch
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag }}"
+          case "${{ matrix.form }}" in
+            setup) FILE="VWorlds-Setup-$TAG-${{ matrix.variant }}.exe" ;;
+            zip) FILE="VWorlds-Revival-$TAG-${{ matrix.variant }}.zip" ;;
+          esac
+          curl --fail --location --remote-name "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$FILE"
+          echo "file=./$FILE" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/live
+        with:
+          file: ${{ steps.fetch.outputs.file }}
+          variant: ${{ matrix.variant }}
+          pictures: live-${{ matrix.variant }}-${{ matrix.form }}-${{ matrix.os }}

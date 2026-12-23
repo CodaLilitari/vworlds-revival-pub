@@ -316,8 +316,7 @@ jobs:
             dist/VWorlds-win32-sdl3.zip
 
   # What the other jobs can't see: whether people and agents can really meet in a world, on each of the downloads.
-  # Each download as people get it: two with the setup program, and one with the zip and install.bat. Those who meet
-  # in it have no administrator's rights.
+  # Each download as people get it: two with the setup program, and one with the zip and install.bat.
   live:
     name: Live world (${{ matrix.variant }}, ${{ matrix.os }})
     needs: [build, vworlds-sdl3-win32]
@@ -327,91 +326,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { variant: x64-sdl3, os: windows-2025, artifact: vworlds-x64-release, python: x64, folder: "C:\\Program Files\\VWorlds Revival" }
-          - { variant: x64-sdl3, os: windows-2022, artifact: vworlds-x64-release, python: x64, folder: "C:\\Program Files\\VWorlds Revival" }
-          - { variant: win32-classic, os: windows-2022, artifact: vworlds-win32-release, python: x86, folder: "C:\\Program Files (x86)\\VWorlds Revival" }
-          - { variant: win32-sdl3, os: windows-2025, artifact: vworlds-sdl3-win32-release, python: x86, folder: "C:\\Мир (x86) & O'Brien", zip: true }
-    env:
-      FOLDER: ${{ matrix.folder }}
+          - { variant: x64-sdl3, os: windows-2025, artifact: vworlds-x64-release, file: VWorlds-Setup-x64-sdl3.exe }
+          - { variant: x64-sdl3, os: windows-2022, artifact: vworlds-x64-release, file: VWorlds-Setup-x64-sdl3.exe }
+          - { variant: win32-classic, os: windows-2022, artifact: vworlds-win32-release, file: VWorlds-Setup-win32-classic.exe }
+          - { variant: win32-sdl3, os: windows-2025, artifact: vworlds-sdl3-win32-release, file: VWorlds-win32-sdl3.zip }
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-          architecture: ${{ matrix.python }}
 
       - uses: actions/download-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: release
 
-      - name: Install it with the setup program
-        if: ${{ !matrix.zip }}
-        shell: pwsh
-        run: |
-          $setup = Start-Process release/dist/VWorlds-Setup-${{ matrix.variant }}.exe /S -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "the setup program ended with $($setup.ExitCode)" }
-
-      - name: Unpack the zip and install it
-        if: matrix.zip
-        shell: pwsh
-        run: |
-          Expand-Archive release/dist/VWorlds-${{ matrix.variant }}.zip $env:FOLDER
-          Set-Location -LiteralPath $env:FOLDER
-          cmd /c "echo.| call install.bat"
-          if ($LASTEXITCODE -ne 0) { throw "install.bat ended with $LASTEXITCODE" }
-
-      # The test's own way is an environment variable. In a session like this one, which is elevated, WebView2 131
-      # takes it and 158 doesn't.
-      - name: Let the test look into WebView2
-        shell: pwsh
-        run: |
-          $key = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
-          New-Item $key -Force | Out-Null
-          New-ItemProperty $key -Name webclient-wv2.exe -Value "--remote-debugging-port=9333" | Out-Null
-
-      - name: Meet in it
-        shell: pwsh
-        run: |
-          pip install --quiet playwright pillow
-          New-Item C:\live -ItemType Directory | Out-Null
-          "chcp 65001 > nul", "cd /d $PWD", "set `"PATH=$env:PATH`"",
-            "python tools\live\test_live.py `"$env:FOLDER`" --out C:\live > C:\live\log.txt 2>&1",
-            "echo done > C:\live\done.txt" | Set-Content C:\live\test.cmd
-          runas /trustlevel:0x20000 "cmd /c C:\live\test.cmd"
-          for ($i = 0; $i -lt 300 -and -not (Test-Path C:\live\done.txt); $i++) { Start-Sleep 2 }
-          Get-Content C:\live\log.txt -Encoding utf8
-          if (-not (Select-String -Quiet "^All of it works" C:\live\log.txt)) { exit 1 }
-
-      - name: Remove it again, but nothing that people made
-        if: ${{ !matrix.zip }}
-        shell: pwsh
-        run: |
-          $made = @(Get-ChildItem $env:FOLDER\worlds, $env:FOLDER\avatars -Recurse -File | Where-Object Name -ne README.txt)
-          if (-not $made) { throw "The test left no world" }
-          $made += New-Item "$env:FOLDER\content\Avatar Graphics\mine.spr" -Value "mine"
-          Add-Content $env:FOLDER\launch.bat "rem changed"
-          $made += Get-Item $env:FOLDER\launch.bat
-          # From elsewhere and with _?=, so that it doesn't go on after it has said that it is done.
-          Copy-Item $env:FOLDER\Uninstall.exe $env:RUNNER_TEMP\remove.exe
-          $remove = Start-Process $env:RUNNER_TEMP\remove.exe "/S _?=$env:FOLDER" -Wait -PassThru
-          if ($remove.ExitCode) { throw "the uninstaller ended with $($remove.ExitCode)" }
-          $left = @(Get-ChildItem $env:FOLDER -Recurse -File)
-          Write-Host "Left:"; $left.FullName | Out-Host
-          $wrong = Compare-Object $made.FullName $left.FullName
-          if ($wrong) { $wrong | Out-Host; throw "That isn't what should be left" }
-          $classes = "HKLM:\SOFTWARE\Classes\VWSYSTEM.Client.1"
-          $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\VWorlds Revival (${{ matrix.variant }})"
-          foreach ($gone in $classes, $menu) { if (Test-Path -LiteralPath $gone) { throw "$gone is still there" } }
-
-      - name: Upload the pictures
-        if: always()
-        uses: actions/upload-artifact@v7
+      - uses: ./.github/actions/live
         with:
-          name: live-${{ matrix.variant }}-${{ matrix.os }}
-          path: C:\live
-          if-no-files-found: ignore
+          file: release/dist/${{ matrix.file }}
+          variant: ${{ matrix.variant }}
+          pictures: live-${{ matrix.variant }}-${{ matrix.os }}
 
   fuzz-regression:
     name: Fuzz Regression (Linux Clang ASan+UBSan)

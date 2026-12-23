@@ -1,0 +1,95 @@
+name: A live world
+description: >
+  Install one of the downloads as people do, let people and agents meet in it (tools/live/test_live.py), and remove it
+  again. Used by CI for every build and by try-release.yml for what has been published. Those who meet have no
+  administrator's rights.
+
+inputs:
+  file:
+    description: The setup program, or the zip, which is installed with its install.bat
+    required: true
+  variant:
+    description: x64-sdl3, win32-sdl3 or win32-classic
+    required: true
+  pictures:
+    description: What to call the pictures of the windows
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
+        architecture: ${{ startsWith(inputs.variant, 'x64') && 'x64' || 'x86' }}
+
+    - name: Install it with the setup program
+      if: endsWith(inputs.file, '.exe')
+      shell: pwsh
+      run: |
+        $programs = if ("${{ inputs.variant }}" -like "x64*") { $env:ProgramFiles } else { ${env:ProgramFiles(x86)} }
+        "FOLDER=$programs\VWorlds Revival" >> $env:GITHUB_ENV
+        $setup = Start-Process "${{ inputs.file }}" /S -Wait -PassThru
+        if ($setup.ExitCode -ne 0) { throw "the setup program ended with $($setup.ExitCode)" }
+
+    - name: Unpack the zip and install it
+      if: endsWith(inputs.file, '.zip')
+      shell: pwsh
+      run: |
+        $folder = "C:\Мир (x86) & O'Brien"
+        "FOLDER=$folder" >> $env:GITHUB_ENV
+        Expand-Archive "${{ inputs.file }}" $folder
+        Set-Location -LiteralPath $folder
+        cmd /c "echo.| call install.bat"
+        if ($LASTEXITCODE -ne 0) { throw "install.bat ended with $LASTEXITCODE" }
+
+    # The test's own way is an environment variable. In a session like this one, which is elevated, WebView2 131
+    # takes it and 158 doesn't.
+    - name: Let the test look into WebView2
+      shell: pwsh
+      run: |
+        $key = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+        New-Item $key -Force | Out-Null
+        New-ItemProperty $key -Name webclient-wv2.exe -Value "--remote-debugging-port=9333" | Out-Null
+
+    - name: Meet in it
+      shell: pwsh
+      run: |
+        pip install --quiet playwright pillow
+        New-Item C:\live -ItemType Directory | Out-Null
+        "chcp 65001 > nul", "cd /d $PWD", "set `"PATH=$env:PATH`"",
+          "python tools\live\test_live.py `"$env:FOLDER`" --out C:\live > C:\live\log.txt 2>&1",
+          "echo done > C:\live\done.txt" | Set-Content C:\live\test.cmd
+        runas /trustlevel:0x20000 "cmd /c C:\live\test.cmd"
+        for ($i = 0; $i -lt 300 -and -not (Test-Path C:\live\done.txt); $i++) { Start-Sleep 2 }
+        Get-Content C:\live\log.txt -Encoding utf8
+        if (-not (Select-String -Quiet "^All of it works" C:\live\log.txt)) { exit 1 }
+
+    - name: Remove it again, but nothing that people made
+      if: endsWith(inputs.file, '.exe')
+      shell: pwsh
+      run: |
+        $made = @(Get-ChildItem $env:FOLDER\worlds, $env:FOLDER\avatars -Recurse -File | Where-Object Name -ne README.txt)
+        if (-not $made) { throw "The test left no world" }
+        $made += New-Item "$env:FOLDER\content\Avatar Graphics\mine.spr" -Value "mine"
+        Add-Content $env:FOLDER\launch.bat "rem changed"
+        $made += Get-Item $env:FOLDER\launch.bat
+        # From elsewhere and with _?=, so that it doesn't go on after it has said that it is done.
+        Copy-Item $env:FOLDER\Uninstall.exe $env:RUNNER_TEMP\remove.exe
+        $remove = Start-Process $env:RUNNER_TEMP\remove.exe "/S _?=$env:FOLDER" -Wait -PassThru
+        if ($remove.ExitCode) { throw "the uninstaller ended with $($remove.ExitCode)" }
+        $left = @(Get-ChildItem $env:FOLDER -Recurse -File)
+        Write-Host "Left:"; $left.FullName | Out-Host
+        $wrong = Compare-Object $made.FullName $left.FullName
+        if ($wrong) { $wrong | Out-Host; throw "That isn't what should be left" }
+        $classes = "HKLM:\SOFTWARE\Classes\VWSYSTEM.Client.1"
+        $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\VWorlds Revival (${{ inputs.variant }})"
+        foreach ($gone in $classes, $menu) { if (Test-Path -LiteralPath $gone) { throw "$gone is still there" } }
+
+    - name: Upload the pictures
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.pictures }}
+        path: C:\live
+        if-no-files-found: ignore
