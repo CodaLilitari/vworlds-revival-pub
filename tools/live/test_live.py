@@ -52,6 +52,7 @@ SPEC = {
 }
 
 failures = []
+PICTURES = Path("live-out")
 
 
 def until(find, seconds=15.0, pause=0.25):
@@ -159,7 +160,24 @@ def attach(playwright):
 
 def window(process, title):
     import keyboard
-    return until(lambda: next((w for w in keyboard.windows(process.pid) if w.title.startswith(title)), None), 40)
+    found = until(lambda: next((w for w in keyboard.windows(process.pid) if w.title.startswith(title)), None), 40)
+    if not found:
+        others = [w.title for w in keyboard.windows(process.pid)]
+        stacks(process)
+        raise RuntimeError(f"{Path(process.args[0]).name} has no window {title!r}, only {others}, exit code {process.poll()}")
+    return found
+
+
+def stacks(process):
+    """What a program that doesn't answer is waiting for, if Microsoft's debugger is here, as on GitHub's machines."""
+    debugger = Path(os.environ.get("ProgramFiles(x86)", "C:\\")) / "Windows Kits/10/Debuggers/x64/cdb.exe"
+    if process.poll() is None and debugger.is_file():
+        try:
+            done = subprocess.run([debugger, "-pv", "-p", str(process.pid), "-c", ".symfix; .reload; ~*kb 60; !locks; lm; qd"],
+                                  capture_output=True, text=True, errors="replace", timeout=300)
+            (PICTURES / f"stacks-{process.pid}.txt").write_text(done.stdout, encoding="utf-8")
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print("     no stacks:", error, flush=True)
 
 
 def closes(process, title, name):
@@ -608,6 +626,8 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("live-out"), help="where the pictures go")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
+    global PICTURES
+    PICTURES = args.out
     args.out.mkdir(parents=True, exist_ok=True)
     bin_dir, worlds = args.root / "bin", args.root / "Worlds"
     started, made, before = [], [], avatars()

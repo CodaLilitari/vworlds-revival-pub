@@ -111,7 +111,7 @@ All six checks in `docs/runtime-retest-2026-12.md` plus native 64-bit (`x64-sdl3
 
 On 22 December 2026, the six sample worlds were also photographed with Microsoft's `d3drm.dll` and with ours, with somebody standing in them: the pictures match, but for the texture of the ground far away and for thin bars in Office's windows, which only ours shows. Two of the worlds, Home and Office, ask for 13 models that Microsoft's release doesn't have, such as `tree.x` and `sofacol.x`.
 
-On the same day, the six files of v0.10.0 were fetched from its release page and went through the whole test on both.
+After each release, its six files are fetched from the release page and go through the whole test on both, with `gh workflow run try-release.yml -f tag=v0.11.0` or the button **Try a release** under Actions. v0.10.0 and v0.11.0 did. Once, on 23 December 2026, the classic client's window stayed white for the 40 seconds that the test waits. 600 more starts, 48 of them the first on a fresh machine, all took less than four seconds, so the reason is unknown. If it happens again, the test writes down what the program was waiting for.
 
 Since 23 December, each build is also tried with nothing registered: Coda's `tools/runtimecheck` makes a new world, and two people talk, whisper, walk and come back a second time. `tools/rendertest` opens and closes the 3D view, `tools/nettest` the connections, and the shapes that VWorlds Tools exports are loaded and drawn.
 
