@@ -1287,7 +1287,8 @@ void TestRealXCorpus(const fs::path& contentDir, bool exportedMesh = false) {
                 rm->CreateFrame(sc, &mf);
                 mf->AddVisual(mb);
                 mf->SetPosition(sc, -cx, -cy, -cz);
-                cm->SetPosition(sc, 0, 0, -span * 2.0f);
+                // Somewhat from above, because the desktop tools make a floor, too.
+                cm->SetPosition(sc, 0, exportedMesh ? span : 0, -span * 2.0f);
                 cm->LookAt(sc, sc, D3DRMCONSTRAIN_Z);
                 sc->SetSceneBackgroundRGB(0.0f, 0.0f, 0.0f);
                 LPDIRECT3DRMLIGHT amb = nullptr;

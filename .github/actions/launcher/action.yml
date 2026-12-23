@@ -24,5 +24,6 @@ runs:
         if ($LASTEXITCODE) { throw "Could not make VWorlds.exe" }
         # Its windows, opened once and closed again.
         $tools = Start-Process dist/gui/VWorlds.exe --smoke-test -PassThru
+        $null = $tools.Handle                     # or else its exit code is lost
         if (-not $tools.WaitForExit(90000)) { $tools.Kill($true); throw "VWorlds.exe doesn't end" }
         if ($tools.ExitCode) { throw "VWorlds.exe ended with $($tools.ExitCode)" }
