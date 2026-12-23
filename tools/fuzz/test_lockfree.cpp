@@ -11,8 +11,6 @@
 #define ASSERT(x) assert(x)
 #include "../../fastcomm/toolkit/lockfree.h"
 
-CSystemAllocator CLockFreeStackPool::CStackPoolNode::m_SystemAllocator;
-
 namespace {
 
 constexpr int kNumbers = 12;
