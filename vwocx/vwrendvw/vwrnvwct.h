@@ -299,7 +299,7 @@ protected:
 	BOOL				m_ToolTipShown;
 	BOOL				m_CursorToolTipShown;
 	BOOL				m_bRendererInitialized;
-	BOOL				m_bQuit;
+	volatile LONG		m_bQuit;  // Interlocked stop request, never a completion signal
 	BOOL				m_bHaltRendering;
 	BOOL				m_bRenderingHasHalted;
 	BOOL				m_bWaitOneFrame;

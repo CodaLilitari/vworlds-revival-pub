@@ -298,6 +298,7 @@ CVWRenderViewCtrl::CVWRenderViewCtrl() : m_boundaryArray()
 	// TODO: Initialize your control's instance data here.
 	m_VWClient = NULL;
 	m_pPaintThread = NULL;
+	m_hGraphicsEnabled = NULL;
 	m_bQuit = FALSE;
 	m_hDC = NULL;
 	m_pVWRenderRoot = NULL;
@@ -347,7 +348,10 @@ CVWRenderViewCtrl::CVWRenderViewCtrl() : m_boundaryArray()
 
 CVWRenderViewCtrl::~CVWRenderViewCtrl()
 {
-	// TODO: Cleanup your control's instance data here.
+	// The interpolation mutex belongs to the object, even when an OLE
+	// client releases it without ever creating a control window.
+	if (m_hInterpMutex)
+		CloseHandle(m_hInterpMutex);
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -411,6 +415,9 @@ CVWRenderViewCtrl::DoCreateTooltip()
 
 void CVWRenderViewCtrl::OnSize(UINT nType, int cx, int cy) 
 {
+	// A synchronous size message may arrive while the window joins its renderer.
+	if (InterlockedCompareExchange(&m_bQuit, FALSE, FALSE))
+		return;
 	if (m_bRendererInitialized) 
 	{
 //		TRACE("OnSize() cx = %d, cy = %d\n", cx, cy);
@@ -451,23 +458,39 @@ void CVWRenderViewCtrl::OnSize(UINT nType, int cx, int cy)
 
 void CVWRenderViewCtrl::OnDestroy()
 {
-	if (!m_bQuit)
+	if (InterlockedExchange(&m_bQuit, TRUE))
+		return;
+
+	if (m_pPaintThread)
 	{
-		m_bQuit = TRUE;
-
-		// Make sure that the event is set (in case it hasn't been yet) so the paint thread can stop 
-		// waiting and see that it is time to quit.
+		// Wake a renderer that never received its first connection. The thread
+		// handle signals on every exit, including a failed CoInitialize.
 		SetEvent(m_hGraphicsEnabled);
+		HANDLE thread = m_pPaintThread->m_hThread;
+		for (;;)
+		{
+			DWORD result = ::MsgWaitForMultipleObjectsEx(
+				1, &thread, INFINITE, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
+			if (result == WAIT_OBJECT_0)
+				break;
+			if (result != WAIT_OBJECT_0 + 1)
+			{
+				// Never free the render objects underneath a running thread.
+				ASSERT(FALSE);
+				::WaitForSingleObject(thread, INFINITE);
+				break;
+			}
 
-		// wait for paint thread to die
-		while (m_bQuit == TRUE)
-			Sleep(100);
-
-		m_bQuit = TRUE;
+			// The last frame may synchronously call the window that owns it.
+			// Service sent messages only. Leave queued input and WM_QUIT alone.
+			MSG msg;
+			::PeekMessage(&msg, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+		}
+		delete m_pPaintThread;
+		m_pPaintThread = NULL;
 	}
 
 	CVWUIView::OnDestroy();
-
 	RenderRelease();
 }
 
@@ -706,8 +729,18 @@ int CVWRenderViewCtrl::OnCreate(LPCREATESTRUCT lpCreateStruct)
 	// Our parent should remain the same for the lifetime of the control.
 	m_hwndParent = ::GetParent(m_hWnd);
 
-	// create paint thread
-	m_pPaintThread = AfxBeginThread(PaintThread, this, THREAD_PRIORITY_BELOW_NORMAL);
+	// Own the thread until OnDestroy joins it. It might otherwise finish
+	// and auto-delete before the creating thread can even inspect the handle.
+	InterlockedExchange(&m_bQuit, FALSE);
+	m_pPaintThread = AfxBeginThread(PaintThread, this, THREAD_PRIORITY_BELOW_NORMAL,
+									0, CREATE_SUSPENDED);
+	if (!m_pPaintThread)
+	{
+		hr = -1;
+		goto EXIT_FAIL;
+	}
+	m_pPaintThread->m_bAutoDelete = FALSE;
+	m_pPaintThread->ResumeThread();
 	
 	m_hAccelerator = LoadAccelerators(lpCreateStruct->hInstance, MAKEINTRESOURCE(IDR_ACCELERATOR));
 	ASSERT(m_hAccelerator);
@@ -752,8 +785,11 @@ CVWRenderViewCtrl::RenderRelease()
 	SAFERELEASE(m_pRenderingContext);
 	SAFERELEASE(m_pVWNavigationTool);
 	SAFERELEASE(m_pVWPickTool);
-	CloseHandle(m_hGraphicsEnabled);
-	CloseHandle(m_hInterpMutex);
+	if (m_hGraphicsEnabled)
+	{
+		CloseHandle(m_hGraphicsEnabled);
+		m_hGraphicsEnabled = NULL;
+	}
 	pos = m_DoneMethodMap.GetStartPosition();
 	while (pos!=NULL)
 	{
@@ -1810,7 +1846,7 @@ UINT PaintThread(void *pvParam)
 
 	for(;;)
 	{
-		if (pctrl->m_bQuit)
+		if (InterlockedCompareExchange(&pctrl->m_bQuit, FALSE, FALSE))
 			break;
 
 		pctrl->RenderDoProcessing();
@@ -1821,7 +1857,6 @@ UINT PaintThread(void *pvParam)
 
 	CoUninitialize();
 
-	pctrl->m_bQuit = FALSE;
 	return FALSE;
 }
 
