@@ -6,29 +6,33 @@ permissions:
   contents: read
 jobs:
   classic:
-    name: Classic starts (${{ matrix.tag }}, ${{ matrix.os }}, ${{ matrix.n }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    name: First start ${{ matrix.n }}
+    runs-on: windows-2025
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-2022]
-        tag: [v0.11.0, v0.10.0]
-        n: [1, 2]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with: {python-version: "3.12"}
       - shell: pwsh
         run: |
-          curl.exe --fail --silent --show-error --location -o setup.exe "https://github.com/${{ github.repository }}/releases/download/${{ matrix.tag }}/VWorlds-Setup-${{ matrix.tag }}-x64-sdl3.exe"
+          curl.exe --fail --silent --show-error --location -o setup.exe "https://github.com/${{ github.repository }}/releases/download/v0.11.0/VWorlds-Setup-v0.11.0-x64-sdl3.exe"
           Start-Process ./setup.exe /S -Wait
           pip install --quiet pillow
-          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" | Select-Object FullName | Out-Host
-          python -u explore_classic.py "C:\Program Files\VWorlds Revival" 70
+          New-Item C:\live -ItemType Directory | Out-Null
+          "chcp 65001 > nul", "cd /d $PWD", "set `"PATH=$env:PATH`"",
+            "python -u explore_classic.py `"C:\Program Files\VWorlds Revival`" C:\live > C:\live\log.txt 2>&1",
+            "echo done > C:\live\done.txt" | Set-Content C:\live\test.cmd
+          runas /trustlevel:0x20000 "cmd /c C:\live\test.cmd"
+          for ($i = 0; $i -lt 300 -and -not (Test-Path C:\live\done.txt); $i++) { Start-Sleep 2 }
+          Get-Content C:\live\log.txt -Encoding utf8
+          if (-not (Select-String -Quiet "^It started" C:\live\log.txt)) { exit 1 }
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: failure()
         with:
-          name: classic-${{ matrix.tag }}-${{ matrix.os }}-${{ matrix.n }}
-          path: out
+          name: stuck-${{ matrix.n }}
+          path: C:\live
           if-no-files-found: ignore
