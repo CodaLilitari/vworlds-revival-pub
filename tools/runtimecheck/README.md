@@ -14,7 +14,7 @@ From an **x64 Native Tools** prompt, use 64-bit CPython.
 python -I -B tools\runtimecheck\run.py --bin D:\VWorlds\portable64 --scratch D:\Scratch --cross-host
 ```
 
-The check uses the standard library, `cl.exe` and `mt.exe`. It reads the PE headers of all copied DLLs and the compiled worker before launch, rejecting any mismatch with the Python interpreter. It does not require elevation, registration, pywin32 or an existing world. Use a short local scratch path that works with the legacy ANSI file APIs.
+The check uses the standard library, `cl.exe` and `mt.exe`. It reads the PE headers of all copied DLLs and the compiled worker before launch, rejecting any mismatch with the Python interpreter. It does not require elevation, registration, pywin32 or an existing world. The scratch path should be short. It can have letters of any language: the manifest gives the programs UTF-8 for the engine's 8-bit file functions, on Windows 10 version 1903 and later.
 
 ## What passes
 

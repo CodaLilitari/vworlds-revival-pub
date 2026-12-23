@@ -14,12 +14,17 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: A home with a name that no Western code page can hold
+      shell: pwsh
+      run: |
+        $folder = New-Item "$env:RUNNER_TEMP\Дом 🖤 ねこ" -ItemType Directory
+        "VW_HOME=$($folder.FullName)" >> $env:GITHUB_ENV
+
     - name: A server, and people who talk, whisper, walk and come back
       shell: cmd
       run: |
         call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" ${{ inputs.arch }} || exit /b 1
-        mkdir "%RUNNER_TEMP%\vw" || exit /b 1
-        python -I -B tools\runtimecheck\run.py --bin "${{ inputs.bin }}" --scratch "%RUNNER_TEMP%\vw" --cross-host
+        python -I -B tools\runtimecheck\run.py --bin "${{ inputs.bin }}" --scratch "%VW_HOME%" --cross-host
 
     - name: A 3D view that never opens a window leaves nothing behind
       shell: cmd

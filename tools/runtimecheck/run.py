@@ -71,6 +71,11 @@ def build_manifest(folder, *, progids=PROGIDS, libraries=LIBRARIES):
             raise ValueError(f"Missing type library in {idl}")
     if required:
         raise ValueError(f"Missing classes in the source IDLs: {sorted(required)}")
+    # UTF-8 for the engine's 8-bit paths, as in compat/utf8.manifest: a home can have a name in any language.
+    settings = ET.SubElement(ET.SubElement(assembly, "application", xmlns="urn:schemas-microsoft-com:asm.v3"),
+                             "windowsSettings")
+    ET.SubElement(settings, "activeCodePage",
+                  xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings").text = "UTF-8"
     ET.ElementTree(assembly).write(folder / "runtime.manifest", encoding="utf-8",
                                    xml_declaration=True)
 
