@@ -42,7 +42,7 @@ def private_run(args):
         startup, proc = Startup(), Process()
         startup.size, startup.desktop = c.sizeof(startup), name
         command = [sys.executable, "-I", "-B", str(Path(__file__).resolve()),
-                   str(args.runtime), str(args.ocx), str(args.scratch), "--desktop", name]
+                   str(args.lab), str(args.runtime), str(args.ocx), str(args.scratch), "--desktop", name]
         buffer = c.create_unicode_buffer(subprocess.list2cmdline(command))
         if not kernel.CreateProcessW(sys.executable, buffer, None, None, False,
                                      subprocess.CREATE_NO_WINDOW, None, str(args.scratch),
@@ -84,9 +84,8 @@ def exercise(args):
     ok = user.GetUserObjectInformationW(w.HANDLE(desktop), 2, proof, c.sizeof(proof), c.byref(w.DWORD()))
     verify(ok and proof.value == args.desktop and proof.value.startswith("Lab-Paint-"),
            "Refusing to launch outside the test desktop")
-    source = Path(__file__).resolve().parents[1] / "localworld"
-    sys.path.insert(0, str(source))
-    controller = runpy.run_path(str(source / "lab.pyw"))["LocalWorld"]
+    sys.path.insert(0, str(args.lab))
+    controller = runpy.run_path(str(args.lab / "lab.pyw"))["LocalWorld"]
 
     class Session(controller):
         def host(self, root):
@@ -126,7 +125,8 @@ def exercise(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("runtime", type=lambda s: Path(s).resolve(strict=True))
+    parser.add_argument("lab", type=lambda s: Path(s).resolve(strict=True), help="OpenVWorlds' folder lab")
+    parser.add_argument("runtime", type=lambda s: Path(s).resolve(strict=True), help="a built Lab's folder runtime")
     parser.add_argument("ocx", type=lambda s: Path(s).resolve(strict=True))
     parser.add_argument("scratch", type=lambda s: Path(s).resolve(strict=True))
     parser.add_argument("--desktop", help=argparse.SUPPRESS)

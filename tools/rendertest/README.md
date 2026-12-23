@@ -32,7 +32,8 @@ The test measures total process handles. It does not identify handle types, exer
 ## Paint thread shutdown
 
 Use an x64 Windows development machine with Python, Tk, the Revival
-toolchain and a complete extracted OpenVWorlds Lab. The two probes use
+toolchain, a checkout of [OpenVWorlds](https://github.com/CodaLilitari/OpenVWorlds)
+for the scripts of its Lab, and a Lab that is built. The two probes use
 a disposable build. Keep the test build private. Never register the
 instrumented control or ship it with the application.
 
@@ -48,7 +49,7 @@ the same compiler settings as the control under test. Use a writable
 scratch folder outside any Git checkout for the private sessions.
 
 ```powershell
-python -I -B tools\rendertest\check_paint.py "E:\Lab\runtime" E:\scratch\test-build\vwrendvw.dll E:\scratch
+python -I -B tools\rendertest\check_paint.py E:\OpenVWorlds\lab "E:\Lab\runtime" E:\scratch\test-build\vwrendvw.dll E:\scratch
 ```
 
 The script uses a private Windows desktop and a copy of the runtime.

@@ -192,7 +192,10 @@ HRESULT CServerV2Doc::HandleOnAvailableWorld(CString strName, int iNoUsers)
 	ASSERT(strName!="");
 	
 	newTitle = strName;
-
+#ifdef OPENVWORLDS_MANAGER
+	// The local directory's listing does not make the world reachable on a LAN.
+	newTitle += " (this PC only)";
+#else
 	if(m_strNameOfWorld!="")
 	{
 		BOOL	bIsInDS = FALSE;
@@ -222,6 +225,7 @@ HRESULT CServerV2Doc::HandleOnAvailableWorld(CString strName, int iNoUsers)
 		}
 	}
 
+#endif
 	if(m_bOffline==TRUE)
 	{
 		newTitle += ": Offline";

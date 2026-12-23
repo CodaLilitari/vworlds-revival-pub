@@ -20,6 +20,27 @@
 #include "..\vwsystem\vwsystem_i.c"
 #include <io.h>
 #include "..\vwcommon\global.h"
+#ifdef OPENVWORLDS_MANAGER
+#include "portable_server.h"
+#endif
+
+#ifdef OPENVWORLDS_MANAGER
+// The server's GlobDoc owns a list view and a statistics edit view.
+// Only send list commands to the list. GlobDoc is not a CServerV2Doc.
+static bool ManagerReport(CDocument* doc, const CString& text)
+{
+	if (!doc) return false;
+	POSITION position = doc->GetFirstViewPosition();
+	while (position) {
+		CView* view = doc->GetNextView(position);
+		if (auto* log = DYNAMIC_DOWNCAST(CServerV2View, view)) {
+			log->HandleOnReport(text, 0);
+			return true;
+		}
+	}
+	return false;
+}
+#endif
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -60,7 +81,9 @@ END_MESSAGE_MAP()
 
 CServerV2App::CServerV2App() : m_pServer(NULL), m_iCurrentTasks(0), m_bShutdown(FALSE)
 {
+#ifndef OPENVWORLDS_MANAGER
 	::OleInitialize(0);
+#endif
 	m_bAppend = true;
 }
 
@@ -147,7 +170,11 @@ void CServerV2App::RegisterWindowClass()
       wndcls.lpszMenuName = NULL;
       
 	  // Specify our own class name for using FindWindow later
+#ifdef OPENVWORLDS_MANAGER
+      wndcls.lpszClassName = "OpenVWorlds Manager";
+#else
       wndcls.lpszClassName = _T("VWS Server Uniqueness Window Class");
+#endif
       
 	  // Register new class and exit if it fails
       if(!AfxRegisterClass(&wndcls))          
@@ -175,7 +202,12 @@ BOOL CServerV2App::InitInstance()
 		return 0;
 	}
 */
-	if (!FirstInstance()) 
+#ifdef OPENVWORLDS_MANAGER
+	// Independent sessions must not activate another server window.
+	if (!portable_server::initialize() || FAILED(::OleInitialize(nullptr)))
+#else
+	if (!FirstInstance())
+#endif
 	{
 		m_bShutdown = TRUE;
 		return FALSE;
@@ -245,7 +277,9 @@ BOOL CServerV2App::InitInstance()
 	HRESULT hr = CreateServer();
 	if(FAILED(hr))
 	{
+#ifndef OPENVWORLDS_MANAGER
 		AfxMessageBox("Server creation failed.  Please make sure all VWorlds components are registered properly.  Shutting down.");
+#endif
 		m_bShutdown = TRUE;
 		return FALSE;
 	}
@@ -273,16 +307,35 @@ BOOL CServerV2App::InitInstance()
 		curTemplate->GetDocString(str, CDocTemplate::docName);
 		if(str == _T("Glob"))
 		{			
+#ifdef OPENVWORLDS_MANAGER
+			m_pdocServerScope = curTemplate->OpenDocumentFile("Server Log and Statistics");
+			if (!ManagerReport(m_pdocServerScope, "Local session. Use Save copy in the Lab to keep changes.")) {
+				Terminate();
+				return FALSE;
+			}
+			ManagerReport(m_pdocServerScope, "Closing this window minimizes it. Close the Lab to stop.");
+#else
 			m_pdocServerScope = (CServerV2Doc *)curTemplate->OpenDocumentFile("Server Log and Statistics");
 			ASSERT(m_pdocServerScope);
 	
 			m_pdocServerScope->HandleOnReport("Server is ready to receive users.", 0);
+#endif
 		}
 	}
 
 //	m_pMainFrame->MDITile(MDITILE_HORIZONTAL);
 	m_pMainFrame->MDICascade();
-
+#ifdef OPENVWORLDS_MANAGER
+	CString title;
+	title.Format("OpenVWorlds Server Manager  |  127.0.0.1:%d", portable_server::port);
+	m_pMainFrame->SetTitle(title);
+	m_pMainFrame->SetWindowPos(nullptr, 0, 0, 840, 620, SWP_NOZORDER | SWP_NOMOVE);
+	if (!portable_server::announce(m_pMainFrame->m_hWnd))
+	{
+		Terminate();
+		return FALSE;
+	}
+#endif
 	return TRUE;
 }
 
@@ -363,10 +416,16 @@ HRESULT CServerV2App::HandleOnAvailableWorld(BSTR bstrName, int iNoUsers)
 		//todo: reduce conversions.
 		pDoc = (CServerV2Doc *)OpenDocumentFile(temp+".vwc");
 		ASSERT(pDoc);
+#ifdef OPENVWORLDS_MANAGER
+		if (!pDoc) return E_FAIL;
+#endif
 		m_MapOfDocs.SetAt(temp,pDoc);
 		pDoc->HandleOnAvailableWorld(temp, iNoUsers);
 
 		pDoc->HandleOnReport("World is ready to receive users.", 0);
+#ifdef OPENVWORLDS_MANAGER
+		m_pMainFrame->MDITile(MDITILE_HORIZONTAL);
+#endif
 
 	}
 
@@ -435,7 +494,11 @@ HRESULT CServerV2App::HandleOnReport(CString strWorldName, CString strMessage, i
 	{
 		if(strWorldName=="")
 		{
+#ifdef OPENVWORLDS_MANAGER
+			ManagerReport(m_pdocServerScope, strMessage);
+#else
 			m_pdocServerScope->HandleOnReport(strMessage, 0);
+#endif
 		}
 		else
 		{
@@ -485,7 +548,11 @@ HRESULT CServerV2App::CreateServer()
 	AtlAdvise(pServer, pServerSink->GetUnknown(), IID_DVWServerEvents, &ServerSinkCookie);
 
 	// now call it to accept
+#ifdef OPENVWORLDS_MANAGER
+	hr = pServer->Accept(portable_server::port, HandleToLong(m_pMainFrame->m_hWnd));
+#else
 	hr = pServer->Accept(2525, (int)(INT_PTR)(m_pMainFrame->m_hWnd));
+#endif
 	if(FAILED(hr))
 	{
 		ASSERT(0);
