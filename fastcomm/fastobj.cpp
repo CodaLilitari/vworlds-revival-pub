@@ -44,6 +44,10 @@ CFastCommObject::~CFastCommObject()
 	TRACE("CFastCommObject::~CFastCommObject, this 0x%0x\n", this);
 #endif
 	Terminate();
+	// Pending AcceptEx cancellations invoke OnDisconnect on worker threads.
+	// Those callbacks still enter the locks until GlobalCleanup has joined them.
+	DeleteCriticalSection(&m_ConnectionsCS);
+	DeleteCriticalSection(&m_MessagesCS);
 }
 
 STDMETHODIMP CFastCommObject::Initialize(IVWCommSite *pCommSite)
@@ -52,8 +56,13 @@ STDMETHODIMP CFastCommObject::Initialize(IVWCommSite *pCommSite)
 	TRACE("CFastCommObject::Initialize, this 0x%0x\n", this);
 #endif
 
+	if (m_initialized)
+		return VWCOMM_E_IMPROPERSTATE;
+	HRESULT hr = CConnection::GlobalInitialize();
+	if (FAILED(hr))
+		return hr;
 	m_pCommSite = pCommSite;
-	CConnection::GlobalInitialize();
+	m_initialized = true;
 
 	return S_OK;
 }
@@ -63,6 +72,10 @@ STDMETHODIMP CFastCommObject::Terminate()
 #ifdef TRACE_ALLOCATION
 	TRACE("CFastCommObject::Terminate, this 0x%0x\n", this);
 #endif
+
+	if (!m_initialized)
+		return S_OK;
+	m_initialized = false;
 
 	// Disconnect listener.
 	if (m_pListener)
@@ -90,9 +103,6 @@ STDMETHODIMP CFastCommObject::Terminate()
 	}
 	LeaveCriticalSection(&m_MessagesCS);
 
-	DeleteCriticalSection(&m_ConnectionsCS);
-	DeleteCriticalSection(&m_MessagesCS);
-
 	CConnection::GlobalCleanup();
 
 	return S_OK;
@@ -110,6 +120,13 @@ STDMETHODIMP CFastCommObject::DisconnectAll()
 	{
 		oldpos = pos;
 		pFastCommConnection = m_pConnections.GetNext(pos);
+		// Pending AcceptEx sockets are listener resources, not connected users.
+		// Closing one first can make an IO worker tear down the listener while
+		// its owner is releasing the callback. Terminate closes the listener
+		// first and then drains all remaining sockets.
+		if (m_initialized && pFastCommConnection->m_pConnector &&
+			pFastCommConnection->m_pConnector->GetConnectionType() == CConnection::ct_ACCEPTOR_SOCKET)
+			continue;
 		pFastCommConnection->Disconnect();
 		// Disconnect will fire OnDisconnect which will release the CFastCommConnection
 		// and remove it from the list.

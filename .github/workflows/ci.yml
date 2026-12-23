@@ -102,6 +102,16 @@ jobs:
           & .\build\vwscript_js\Release\vwscript_js_tests.exe content
           if ($LASTEXITCODE -ne 0) { throw "vwscript_js_tests failed with exit code $LASTEXITCODE" }
 
+      - name: Exercise TCP and COM connections on loopback
+        if: matrix.config == 'Release'
+        shell: pwsh
+        run: |
+          cmake -S tools/nettest -B build-net -G "Visual Studio 17 2022" -A "${{ matrix.arch }}" "-DVWSYSTEM_DLL=$PWD/build/Release/vwsystem.dll"
+          if ($LASTEXITCODE) { throw "Could not configure TCP tests" }
+          cmake --build build-net --config Release
+          if ($LASTEXITCODE) { throw "Could not build TCP tests" }
+          ctest --test-dir build-net -C Release --output-on-failure --no-tests=error
+
       - name: Run x64 headless wdbtest.exe + d3drm_probe against 64-bit SDL3 d3drm.dll
         if: matrix.arch == 'x64' && matrix.config == 'Release'
         shell: pwsh

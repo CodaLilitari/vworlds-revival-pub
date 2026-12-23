@@ -270,7 +270,9 @@ STDMETHODIMP CFastCommConnection::Disconnect()
 		return ReportConnectionError(VWCOMM_E_IMPROPERSTATE);
 
 	m_bDirtyDisconnect = FALSE;
-	m_pConnector->Disconnect();
+	// OnDisconnect can release the list's last reference to this wrapper.
+	SmartPtr<CConnection> connector(m_pConnector);
+	connector->Disconnect();
 
 	return S_OK;
 }
@@ -337,12 +339,10 @@ void CFastCommConnection::OnAccept(SmartPtr<CConnection> &pNewConnection, SmartP
 	// This had better match up!
 	ASSERT(pNewConnection == m_pConnector);
 
-	// Just enqueue an empty Connect message.
-	EnqueueMessage(CFastCommMessage::statusConnect, this, NULL, 0, 0);
-
-	// Assume from now on that unless we are explicity told to disconnect, a disconnect will
-	// be a dirty one.
+	// Publish an active connection. The site can disconnect synchronously
+	// from its notification, so do not write to this wrapper afterwards.
 	m_bDirtyDisconnect = TRUE;
+	EnqueueMessage(CFastCommMessage::statusConnect, this, NULL, 0, 0);
 }
 
 void CFastCommConnection::OnDataAvailable(SmartPtr<CConnection> &pThis, BYTE *pBuffer, ULONG ulSize)

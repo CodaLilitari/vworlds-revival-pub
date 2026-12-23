@@ -13,6 +13,7 @@
 #include <limits.h>
 #include <new>
 #include <vw_wire_guard.h>
+#include <vw_tcp.h>
 
 typedef CComObject<CUnMarshallBufferObject> CComUnMarshallBuffer;
 
@@ -201,9 +202,11 @@ HRESULT CVWCommObject::CommInit()
 	int nRet;
 	WSADATA wsa;
 
-	nRet = WSAStartup(MAKEWORD(1,1), &wsa);
+	m_modernTcp = VWNet::ModernEnabled();
+	nRet = WSAStartup(m_modernTcp ? MAKEWORD(2,2) : MAKEWORD(1,1), &wsa);
 	if (nRet!=0)
 		return VWCOMM_E_WINSOCKERROR;
+	m_winsockStarted = true;
 
 	// create write q events
 	m_heventDataInWriteQueue = CreateEvent(NULL, FALSE, FALSE, NULL);
@@ -227,14 +230,34 @@ HRESULT CVWCommObject::CommTerminate()
 {
 	int ithread;
 
-	// ignore errors here - try as hard as possible to terminate
+	// Stop accepting before walking the lists. Otherwise the accept thread
+	// can publish another reader or writer while its siblings are leaving.
+	if (m_sockBase != INVALID_SOCKET)
+	{
+		closesocket(m_sockBase);
+		m_sockBase = INVALID_SOCKET;
+	}
+	if (m_pthreadAccept)
+	{
+		if (!WaitForEvent(m_pthreadAccept->m_hThread))
+			return E_FAIL;
+		delete m_pthreadAccept;
+		m_pthreadAccept = NULL;
+	}
 
-	// first, disconnect everything
+	// Disconnect active sockets while their readers can still cancel I/O.
 	CommDisconnectAll();
 
-	// kill any pending (NT) read threads.
+	// Initialize may follow Terminate on this same IVWComm. Do not let a
+	// stopped slot count as a reader in the next lifetime, or mark the
+	// object reusable while an earlier worker can still reach it.
+	HRESULT workers = S_OK;
 	for (ithread=0; ithread<cThreadReadMax; ithread++)
-		m_rgThreadInfo[ithread].Terminate();
+	{
+		HRESULT hr = m_rgThreadInfo[ithread].Terminate();
+		if (FAILED(hr))
+			workers = hr;
+	}
 
 	// kill write threads
 
@@ -254,16 +277,26 @@ HRESULT CVWCommObject::CommTerminate()
 		{
 			if (m_rgpthreadWrite[ithread] != NULL)
 			{
-				// wait for thread to disapper
-				WaitForEvent(m_rgpthreadWrite[ithread]->m_hThread);
-
+				if (!WaitForEvent(m_rgpthreadWrite[ithread]->m_hThread))
+				{
+					workers = E_FAIL;
+					continue;
+				}
 				delete m_rgpthreadWrite[ithread];
 				m_rgpthreadWrite[ithread] = NULL;
 			}
 		}
-		m_cthreadWrite = 0;
+	}
 
-		// nuke handle
+	// Failed joins must be retried before releasing shared events, queues,
+	// Winsock or the cancellation library. Joined workers are already null.
+	if (FAILED(workers))
+		return workers;
+	m_cThreadRead = 0;
+	m_cthreadWrite = 0;
+
+	if (m_heventDataInWriteQueue)
+	{
 		CloseHandle(m_heventDataInWriteQueue);
 		m_heventDataInWriteQueue = NULL;
 	}
@@ -272,26 +305,6 @@ HRESULT CVWCommObject::CommTerminate()
 	{
 		CloseHandle(m_heventWriteQueueBelowThreshold);
 		m_heventWriteQueueBelowThreshold = NULL;
-	}
-
-	// close base socket to close accept thread
-	if (m_sockBase != INVALID_SOCKET)
-	{
-		closesocket(m_sockBase);
-		m_sockBase = INVALID_SOCKET;
-
-		ASSERT(m_pthreadAccept != NULL);
-
-		// wait for thread to disappear
-		WaitForEvent(m_pthreadAccept->m_hThread);
-
-		// pause, to give the thread a chance to 
-		// completely clean up
-		// REVIEW: should fine a way to avoid this
-		Sleep(100);
-
-		delete m_pthreadAccept;
-		m_pthreadAccept = NULL;
 	}
 
 	// release kernel library
@@ -334,6 +347,12 @@ HRESULT CVWCommObject::CommTerminate()
 	}
 	CommUnlockWriteQueue();
 
+	// Terminate may run explicitly and again from the destructor.
+	if (m_winsockStarted)
+	{
+		WSACleanup();
+		m_winsockStarted = false;
+	}
 	return S_OK;
 }
 
@@ -465,11 +484,9 @@ HRESULT CVWCommObject::CommAssignReadThread(CVWCommConnection* pconn)
 	// if haven't created all read threads, just create another one
 	if( m_cThreadRead < cThreadReadMax )
 	{
-		// peg and bump
-		iThreadRead = m_cThreadRead++;
-		pti = &m_rgThreadInfo[iThreadRead];
+		// Publish the slot only when its worker has been assigned.
+		pti = &m_rgThreadInfo[m_cThreadRead];
 
-		// initialize tht thread info
 		hr = pti->Initialize(this);
 		if (FAILED(hr))
 			return hr;
@@ -482,7 +499,10 @@ HRESULT CVWCommObject::CommAssignReadThread(CVWCommConnection* pconn)
 			pthread = AfxBeginThread(CommNTReadThread, (void *) pti);
 
 		if (pthread==NULL)
+		{
+			pti->Terminate();
 			return E_FAIL;
+		}
 
 		// specify that thread not disappear
 		pthread->m_bAutoDelete = FALSE;
@@ -491,6 +511,7 @@ HRESULT CVWCommObject::CommAssignReadThread(CVWCommConnection* pconn)
 		hr = pti->SetThread(pthread, m_bOnWindows95);
 		if (FAILED(hr))
 			return hr;
+		++m_cThreadRead;
 	}
 	else
 	{
@@ -725,105 +746,70 @@ HRESULT CVWCommObject::CommGetMessage(IVWCommMessage **ppmess)
 	return S_OK;
 }
 
+// Keep the original IPv4 path available. Resolve names before opening the
+// socket and use numeric addresses directly, even without a reverse DNS entry.
+static SOCKET ConnectLegacyIPv4(LPCTSTR host, int port, sockaddr_storage& peer)
+{
+	SOCKADDR_IN sa = {};
+	sa.sin_family = AF_INET;
+	sa.sin_port = htons(static_cast<u_short>(port));
+	sa.sin_addr.s_addr = inet_addr(host);
+	if (sa.sin_addr.s_addr == INADDR_NONE)
+	{
+		PHOSTENT entry = gethostbyname(host);
+		if (!entry || entry->h_length != sizeof(sa.sin_addr) || !entry->h_addr)
+			return INVALID_SOCKET;
+		memcpy(&sa.sin_addr, entry->h_addr, sizeof(sa.sin_addr));
+	}
+
+	SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+	if (s == INVALID_SOCKET)
+		return INVALID_SOCKET;
+
+#if defined(NONAGLYALGORITHM) || defined(WINSOCKKEEPALIVE)
+	BOOL enabled = TRUE;
+#endif
+#ifdef NONAGLYALGORITHM
+	if (setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char*)&enabled, sizeof(enabled)))
+		goto failed;
+#endif
+#ifdef NOLINGER
+	{
+		LINGER linger = {1, 0};
+		if (setsockopt(s, SOL_SOCKET, SO_LINGER, (const char*)&linger, sizeof(linger)))
+			goto failed;
+	}
+#endif
+#ifdef WINSOCKKEEPALIVE
+	if (setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, (const char*)&enabled, sizeof(enabled)))
+		goto failed;
+#endif
+	if (connect(s, (PSOCKADDR)&sa, sizeof(sa)) == SOCKET_ERROR)
+		goto failed;
+	memcpy(&peer, &sa, sizeof(sa));
+	return s;
+failed:
+	closesocket(s);
+	return INVALID_SOCKET;
+}
+
 HRESULT CVWCommObject::CommConnect(LPCTSTR pszRemote, int nPort, VARIANT_BOOL bTunnel, CVWCommConnection **ppconn)
 {
-	HRESULT		hr;
-	SOCKET		sockNew;
-	SOCKADDR_IN	sa;
-	PHOSTENT	phe;
-	ULONG		ulAddr;
-	BOOL		bTrue = TRUE;
-	CString		strServer;
-	int			nPortServer;
+	HRESULT hr;
+	sockaddr_storage sa = {};
 
 	ASSERT(ppconn);
 	*ppconn = NULL;
 
-	// set defaults
-	strServer = pszRemote;
-	nPortServer = nPort;
-
-	// if we're tunneling, check the registry to get
-	// proxy information
-	if (bTunnel==VARIANT_TRUE)
-	{
-		// Tunneling NOT supported by FastComm (Virtual Worlds V1.5)!
+	// Tunneling is not supported by FastComm (Virtual Worlds V1.5).
+	if (bTunnel == VARIANT_TRUE)
 		return E_INVALIDARG;
 
-		BOOL bUseProxy;
-		CString strProxy;
-		int nPortProxy;
-
-		if (FAILED(CommGetProxyServer(pszRemote, bUseProxy, strProxy, nPortProxy)))
-			return E_FAIL;
-
-		if (bUseProxy)
-		{
-			strServer = strProxy;
-			nPortServer = nPortProxy;
-		}
-
-	}
-
-	// create unbound socket
-	sockNew = socket( AF_INET, SOCK_STREAM, 0);
-	if (sockNew == INVALID_SOCKET )
+	SOCKET sockNew = m_modernTcp
+		? VWNet::Connect(pszRemote, nPort, sa)
+		: ConnectLegacyIPv4(pszRemote, nPort, sa);
+	if (sockNew == INVALID_SOCKET)
 		return VWCOMM_E_WINSOCKERROR;
-
-#ifdef NONAGLYALGORITHM
-	if (setsockopt( sockNew, IPPROTO_TCP, TCP_NODELAY, (const char *) &bTrue, sizeof(BOOL)) != 0)
-		return VWCOMM_E_WINSOCKERROR;
-#endif
-
-#ifdef NOLINGER
-	LINGER linger;
-
-	linger.l_onoff = 1;
-	linger.l_linger = 0;
-	if (setsockopt(sockNew, SOL_SOCKET, SO_LINGER, (const char *) &linger, sizeof(linger) )!= 0)
-		return VWCOMM_E_WINSOCKERROR;
-#endif
-
-#ifdef WINSOCKKEEPALIVE
-	if (setsockopt(sockNew, SOL_SOCKET, SO_KEEPALIVE, (const char *) &bTrue, sizeof(BOOL)) != 0)
-		return VWCOMM_E_WINSOCKERROR;
-#endif
-
-	// compute the address of the socket
-
-	// first, see if a dotted address
-	ulAddr = inet_addr( strServer );
-
-	if( ulAddr == 0xFFFFFFFF )
-	{
-		// nope, try by name
-		phe = gethostbyname( strServer );
-	}
-	else
-	{
-		// yep, do by addr
-		phe = gethostbyaddr( (const char *) &ulAddr, sizeof(ulAddr), PF_INET );
-	}
-
-	if( phe == NULL )
-	{
-		// invalid remote name
-		return VWCOMM_E_WINSOCKERROR;
-	}
-	
-	// set the network address
-	sa.sin_family = AF_INET;
-	memcpy ((void *) &(sa.sin_addr), phe->h_addr, phe->h_length);
-
-	// set the port number (hardwired)
-	sa.sin_port = htons(nPortServer);
-
-	// connect to server
-	if (connect(sockNew, (PSOCKADDR) &sa, sizeof(sa)) < 0)
-	{
-		closesocket(sockNew);
-		return VWCOMM_E_WINSOCKERROR;
-	}
 
 	// create and initialize a connection object
 	typedef CComObject<CVWCommConnection> CComCommConnection;
@@ -841,7 +827,13 @@ HRESULT CVWCommObject::CommConnect(LPCTSTR pszRemote, int nPort, VARIANT_BOOL bT
 
 	// set stuff and prepare request header
 	CString strHeader;
-	pconn->Initialize(this, sockNew, (PSOCKADDR) &sa, pszRemote, nPort, TRUE);
+	hr = pconn->Initialize(this, sockNew, (PSOCKADDR) &sa, pszRemote, nPort, TRUE);
+	if (FAILED(hr))
+	{
+		CommCloseConn(pconn);
+		CommRemoveConnection(pconn);
+		return hr;
+	}
 	if (bTunnel==VARIANT_TRUE)
 	{
 		CString strFormat =		"GET http://%s:%d/PRIMARY HTTP/1.0\r\n"
@@ -1648,6 +1640,19 @@ ERROR_ENCOUNTERED:
 /////////////////////////////////////////////////////////////////////
 // Thread functions
 
+namespace {
+// Balance both S_OK and S_FALSE. A failed initialization owns no apartment
+// reference. Locals declared after this guard release their COM objects first.
+struct CommWorkerApartment
+{
+	const HRESULT result;
+	CommWorkerApartment() : result(CoInitialize(NULL)) {}
+	~CommWorkerApartment() { if (SUCCEEDED(result)) CoUninitialize(); }
+	CommWorkerApartment(const CommWorkerApartment&) = delete;
+	CommWorkerApartment& operator=(const CommWorkerApartment&) = delete;
+};
+}
+
 UINT CVWCommObject::CommAcceptThread(void *pv)
 {
 	// this is a static function, but we pass in the this as pv
@@ -1659,7 +1664,8 @@ UINT CVWCommObject::CommAcceptThread(void *pv)
 	int			cbsa;
 
 	// initialize OLE in case others need it
-	if (FAILED(CoInitialize(NULL)))
+	CommWorkerApartment apartment;
+	if (FAILED(apartment.result))
 	{
 		ASSERT(FALSE);
 		return 1;
@@ -1765,7 +1771,8 @@ UINT CVWCommObject::CommW95ReadThread(void *pv)
 	CReadThreadInfo *pti = (CReadThreadInfo *) pv;
 
 	// initialize OLE (in case needed later
-	if (FAILED(CoInitialize(NULL)))
+	CommWorkerApartment apartment;
+	if (FAILED(apartment.result))
 	{
 		// REVIEW: report?
 		ASSERT(FALSE);
@@ -1865,7 +1872,8 @@ UINT CVWCommObject::CommNTReadThread(void *pv)
 	CReadThreadInfo *pti = (CReadThreadInfo *) pv;
 
 	// initialize OLE (in case needed later
-	if (FAILED(CoInitialize(NULL)))
+	CommWorkerApartment apartment;
+	if (FAILED(apartment.result))
 	{
 		// REVIEW: report?
 		ASSERT(FALSE);
@@ -3466,7 +3474,7 @@ HRESULT CVWCommObject::CommEstablishPartner(CVWCommConnection *pconn)
 #endif
 
 	// connect to server
-	if (connect(sockNew, (PSOCKADDR) &pconn->m_sockaddr, sizeof(pconn->m_sockaddr)) < 0)
+	if (connect(sockNew, (PSOCKADDR) &pconn->m_sockaddr, sizeof(SOCKADDR_IN)) < 0)
 	{
 		closesocket(sockNew);
 		return VWCOMM_E_WINSOCKERROR;

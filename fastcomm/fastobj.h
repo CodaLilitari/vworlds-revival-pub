@@ -218,6 +218,7 @@ protected:
 
 	HRESULT SendExt(IMarshallBuffer *pcb, int cConnection, IVWCommConnection *rgpConnection[], BYTE chSynchSerial, BYTE chMsgType);
 
+	bool m_initialized = false;
 	int							m_cMessagesInQueue;
 	CFastCommMessage			*m_pMessHead;
 	CFastCommMessage			*m_pMessTail;

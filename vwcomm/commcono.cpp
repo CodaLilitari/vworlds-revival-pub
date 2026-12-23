@@ -8,6 +8,7 @@
 #include <vwcomm.h>
 #include <vwbuffer.h>
 #include "commobj.h"
+#include <vw_tcp.h>
 #include <new>
 
 //#define TRACE_ALLOCATION
@@ -72,7 +73,8 @@ CVWCommConnection::~CVWCommConnection()
 	if (m_pbRead!=NULL)
 		delete [] m_pbRead;
 
-	CloseHandle(m_heventHaveData);
+	if (m_heventHaveData)
+		CloseHandle(m_heventHaveData);
 }
 
 HRESULT CVWCommConnection::Initialize(CVWCommObject *pcomm, SOCKET sock, PSOCKADDR psa, LPCTSTR pszServer, int iPort, BOOL bClientSide)
@@ -89,7 +91,7 @@ HRESULT CVWCommConnection::Initialize(CVWCommObject *pcomm, SOCKET sock, PSOCKAD
 
 	m_sock = sock;
 	m_bClientSide = bClientSide;
-	memcpy(&m_sockaddr, psa, sizeof(SOCKADDR_IN));
+	memcpy(&m_sockaddr, psa, VWNet::AddressSize(psa->sa_family));
 	if (pszServer!=NULL)
 		m_strServer = pszServer;
 	m_iPort = iPort;
@@ -219,7 +221,10 @@ STDMETHODIMP CVWCommConnection::get_SocketAddress(BSTR* pbstrVal)
 	if (m_sock==INVALID_SOCKET || m_pcomm==NULL)
 		return ReportConnectionError(VWCOMM_E_NOTINITIALIZED);
 
-	bstrSockAddr = inet_ntoa(m_sockaddr.sin_addr);
+	char host[128];
+	if (VWNet::NumericHost(m_sockaddr, host, sizeof(host)) != 0)
+		return ReportConnectionError(VWCOMM_E_WINSOCKERROR);
+	bstrSockAddr = host;
 	*pbstrVal = bstrSockAddr.Copy();
 
 	return S_OK;

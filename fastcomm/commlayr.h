@@ -16,6 +16,7 @@
 #include "stdafx.h"
 #include "toolkit\tools.h"
 #include <vw_wire_guard.h>
+#include <vw_tcp.h>
 #include "queue"
 #include "list"
 
@@ -24,10 +25,9 @@
 /////////////////////////////////////////////////////////////////////////////
 
 /////////////////////////////////////////////////////////////////////////////
-//This *has* to bigger than 2*(sizeof(SOCKADDR_IN)+16).
-//const int BUFFER_SIZE = 3*(sizeof(SOCKADDR_IN)+16);
-/////////////////////////////////////////////////////////////////////////////
 const int BUFFER_SIZE = 1024;
+static_assert(BUFFER_SIZE >= 2 * (sizeof(sockaddr_storage) + 16),
+	"AcceptEx requires room for both addresses and 16 bytes per address");
 
 /////////////////////////////////////////////////////////////////////////////
 //Number of ACCEPTORS per listener.
@@ -254,11 +254,6 @@ public:
 
 	bool HasFramingError() const { return m_bFramingError; }
 
-	static void GlobalCleanup(void)
-	{
-		m_SystemAllocator.~CSystemAllocator();
-	}
-
 private:
 	//output framed buffer.
 	BYTE * m_pFramedBuffer;
@@ -331,14 +326,15 @@ public:
 	//Static fcns for global initialization and cleanup.
 	
 	//Call before you begin any CConnection activity.
-	static void GlobalInitialize(void);
+	static HRESULT GlobalInitialize(void);
 
 	//Call when you're done with all CConnection activity.
 	static void GlobalCleanup(void);
 
 	static CSystemAllocator m_SystemAllocator;
 
-	enum ConnectionType {ct_LISTENER_SOCKET, ct_ACCEPTOR_SOCKET, ct_NORMAL_SOCKET, 
+	// The transitions use InterlockedCompareExchange.
+	enum ConnectionType : LONG {ct_LISTENER_SOCKET, ct_ACCEPTOR_SOCKET, ct_NORMAL_SOCKET,
 		ct_CONNECTOR_SOCKET, ct_EMPTY};
 
 	//Can use this variable for throttling.
@@ -350,9 +346,7 @@ public:
 		*plNoAsyncSendsInWinsockQueue = m_lNoAsyncSendsInWinsockQueue;
 	}
 
-#ifdef _DEBUG
-	ConnectionType GetConnectionType(){ return m_ConnectType;}
-#endif
+	ConnectionType GetConnectionType() const { return m_ConnectType; }
 
 private:
 
@@ -447,7 +441,8 @@ private:
 	void _Trace(CString str, DWORD dwError);
 
 	//Fully initialize connection.
-	int _Initialize(HANDLE hIoPort, ICallback *pCallback, ReceiveMode rcvMode);
+	int _Initialize(HANDLE hIoPort, ICallback *pCallback, ReceiveMode rcvMode,
+		VWNet::SocketKind kind = VWNet::SocketKind::Legacy);
 	int _CreateAndAddAcceptor();
 
 	int _SendAsync(BYTE *pBuffer, ULONG ulSize);
@@ -466,15 +461,12 @@ private:
 	//change mode from acceptor to normal socket mode.
 	int _ChangeToNormalModeAndInheritProperties(SmartPtr<CConnection> pListener);
 
-	//fills the *pSocketAddress with the host computer's address with network
-	//byte ordering. Used for listen().
-	void _FillSocketAddress(USHORT nPort, PSOCKADDR_IN pSocketAddress);
-
 	//call to make a fresh socket (with only create called above) a listener.
 	int _InitAsListener(USHORT nPort);
 
 	//Read queue management functions.
-	int _StartReceiving(void);
+	int _StartReceiving(SmartPtr<CConnection> listener = nullptr);
+	int _SetLegacyBuffers(void);
 	
 	int _PostRcv(void);
 
@@ -502,6 +494,7 @@ private:
 
 	//socket.
 	SOCKET m_hSocket;
+	VWNet::SocketKind m_socketKind = VWNet::SocketKind::Legacy;
 
 	//socket-level callback for work q.
 	//msg-level is cdataexchanger

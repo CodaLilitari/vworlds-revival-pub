@@ -8,6 +8,7 @@
 #include <vwobject.h>
 #include <propbase.h>
 #include "urlhelp.h"
+#include <vw_tcp.h>
 
 // parse out server and world from URL
 // trim off protocol if present
@@ -84,9 +85,19 @@ HRESULT ParseURLHelper(BSTR bstrURL, BSTR* pbstrOut, BSTR* pbstrProtocol, BSTR* 
 		}
 	}
 
-	// see if server name has port number on it
+	// A bracketed IPv6 literal can contain many colons. Keep the brackets
+	// until resolution so the original native request remains a valid URL.
 	ich = strServer.Find(':');
-	if (ich >= 0)
+	if (VWNet::ModernEnabled() && (pnPort || strServer.Left(1) == "["))
+	{
+		int hostLength, port = nDefaultSocketPort;
+		if (!VWNet::SplitAuthority(strServer, hostLength, port))
+			return E_INVALIDARG;
+		strServer = strServer.Left(hostLength);
+		if (pnPort)
+			*pnPort = port;
+	}
+	else if (ich >= 0)
 	{
 		CString strPort;
 

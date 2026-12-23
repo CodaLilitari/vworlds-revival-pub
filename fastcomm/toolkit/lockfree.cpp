@@ -14,4 +14,4 @@
 //#include "stdafx.h"
 #include "lockfree.h"
 
-CSystemAllocator CLockFreeStackPool::CStackPoolNode::m_SystemAllocator;
+// Pool nodes use the process heap directly, including at DLL unload.

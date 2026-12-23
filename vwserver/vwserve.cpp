@@ -667,11 +667,13 @@ HRESULT CVWServer::ShutDown_T2()
 	// Disconnect from client UI.
 	if (m_pcomm != NULL)
 	{
-		m_pcomm->DisconnectAll();		
-
-		//clear all requests.
+		m_pcomm->DisconnectAll();
+		// Drop queued messages before waiting for their connection references.
 		m_queue.Terminate();
-		
+
+		// Drain FastComm while this thread still owns its reference. Otherwise
+		// an IO completion thread can become the last owner and join itself.
+		m_pcomm->Terminate();
 		m_pcomm->Release();
 		m_pcomm = NULL;
 	}
